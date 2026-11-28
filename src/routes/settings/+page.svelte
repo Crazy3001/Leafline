@@ -40,6 +40,7 @@
   import { changeSettings, display, hotkey, keyHint, keyName, usesNumpad, watchSettings } from "$lib/settings.svelte";
   import { watchTyping } from "$lib/typing";
   import Segmented from "$lib/ui/Segmented.svelte";
+  import { websiteDesk } from "$lib/website/desk.svelte";
   import ThemePicker from "$lib/ui/ThemePicker.svelte";
   import type {
     RecordsSummary,
@@ -488,7 +489,7 @@
 <div class="page">
   <nav class="nav" aria-label="Settings sections">
     <div class="brand"><Logo size={18} /><span>Settings</span></div>
-    {#if isWeb}<a href="{base}/">← Back to Leafline</a>{/if}
+    {#if isWeb}<a href={import.meta.env.DEV && !__LEAFLINE_WEB__ ? `${base}/desk${location.search}` : `${base}/`}>← Back to Leafline</a>{/if}
     {#each SECTIONS as section (section.id)}
       <a href="#{section.id}" class:on={reading === section.id} aria-current={reading === section.id ? "true" : undefined}
         >{section.title}</a
@@ -901,7 +902,7 @@
 
     <section id="look">
       <h2>Look</h2>
-      <p class="lead">Four looks over the same layout. Pick one; every Leafline window changes at once.</p>
+      <p class="lead">{websiteDesk() ? "Choose a theme for the website." : "Four looks over the same layout. Pick one; every Leafline window changes at once."}</p>
       <ThemePicker />
     </section>
 

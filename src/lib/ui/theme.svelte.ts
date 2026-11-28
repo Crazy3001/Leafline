@@ -2,6 +2,8 @@
 // over the same layout (app.css for Ember Dark, ui/themes.css for the rest). Focus is the default.
 
 import { display, settingsLoad, watchSettings } from "$lib/settings.svelte";
+import { palette, WEBSITE_THEMES } from "./themes";
+import { websiteDesk } from "$lib/website/desk.svelte";
 import type { Theme } from "$lib/types";
 
 export interface ThemeChoice {
@@ -21,9 +23,24 @@ export const THEMES: ThemeChoice[] = [
   { id: "sprout-dark", name: "Sprout Dark", line: "Plum, ink and stickers", dark: true },
 ];
 
+/** Theme choices and stored ID for the surface currently open. */
+export function choices() {
+  return websiteDesk() ? WEBSITE_THEMES : THEMES;
+}
+
+export function selectedTheme(): Theme {
+  const theme = currentTheme();
+  return websiteDesk() ? palette(theme) : theme;
+}
+
+export function themeAttribute(theme: Theme): string {
+  return websiteDesk() ? (palette(theme) === "focus-light" ? "website-light" : "website-dark") : theme;
+}
+
 /** Whether the look in use is a dark one. */
 export function darkLook(): boolean {
-  return THEMES.find((t) => t.id === display.theme)?.dark ?? true;
+  const theme = currentTheme();
+  return THEMES.find((t) => t.id === theme)?.dark ?? true;
 }
 
 /** The same look's other half: Focus Dark and Focus Light, Ember Dark and Ember Light, and so on. */
@@ -38,7 +55,10 @@ const OTHER: Record<Theme, Theme> = {
 
 /** What the sun/moon button says and switches to. */
 export function lightSwitch(): { label: string; to: Theme } {
-  const to = OTHER[known(display.theme) ? display.theme : "focus-dark"];
+  if (websiteDesk()) {
+    return darkLook() ? { label: "Switch to Light", to: "focus-light" } : { label: "Switch to Dark", to: "focus-dark" };
+  }
+  const to = OTHER[currentTheme()];
   const name = THEMES.find((t) => t.id === to)?.name ?? "";
   return { label: `Switch to ${name}`, to };
 }
@@ -59,8 +79,16 @@ function remembered(): Theme | null {
   }
 }
 
-function apply(theme: Theme) {
-  document.documentElement.dataset.theme = theme;
+/** Use the last visible choice while the records worker is opening. */
+function currentTheme(): Theme {
+  if (!settingsLoad.done) {
+    const first = remembered();
+    if (first) return first;
+  }
+  return known(display.theme) ? display.theme : "focus-dark";
+}
+
+function remember(theme: Theme) {
   try {
     localStorage.setItem(KEY, theme);
   } catch {
@@ -74,12 +102,11 @@ function apply(theme: Theme) {
  */
 export function followTheme() {
   if (typeof document === "undefined") return;
-  // Before the settings load, the look this window had last time. From then on the setting wins.
-  const first = remembered();
-  if (first) document.documentElement.dataset.theme = first;
+  document.documentElement.dataset.theme = themeAttribute(currentTheme());
   watchSettings();
   $effect(() => {
-    const theme = known(display.theme) ? display.theme : "focus-dark";
-    if (settingsLoad.done || !first) apply(theme);
+    const theme = currentTheme();
+    document.documentElement.dataset.theme = themeAttribute(theme);
+    if (settingsLoad.done) remember(theme);
   });
 }

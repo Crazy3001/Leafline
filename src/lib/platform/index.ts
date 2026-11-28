@@ -7,15 +7,15 @@ import { isTauri } from "@tauri-apps/api/core";
 import type { Backend } from "../api";
 import { canRead } from "./capture";
 
-/** Built for the website: `npm run build:web` or `npm run dev:web` (Vite mode "web"). */
-export const isWeb: boolean = __LEAFLINE_WEB__;
-
 /**
  * The dev mock dressed as the website, for UI work on its controls (the Share button): `?web` on a
  * dev-server address in a plain browser. Production builds leave it out.
  */
 const mockWeb =
   import.meta.env.DEV && !__LEAFLINE_WEB__ && typeof location !== "undefined" && !isTauri() && new URLSearchParams(location.search).has("web");
+
+/** The website interface, including its standalone, local browser review. */
+export const isWeb: boolean = __LEAFLINE_WEB__ || (mockWeb && new URLSearchParams(location.search).has("review"));
 
 /** What this copy of Leafline can do. The website has no windows of its own or hotkeys, and reads the
  * game only from a window the player shares with it. */

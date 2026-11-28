@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { websiteDesk } from "$lib/website/desk.svelte";
   // The desk view's map card on Now: the map you're on, its picture, the level of what lives there,
   // its monsters and their drops as pictures with names, and the ways out. Everything opens its own
   // card. With the game not read, it shows the map the character was last on, marked as such.
@@ -15,6 +16,8 @@
   import Pic from "$lib/ui/Pic.svelte";
   import TitledCard from "$lib/ui/TitledCard.svelte";
   import type { MapDetails } from "$lib/types";
+
+  const webDesk = $derived(websiteDesk());
 
   let { ongo }: { ongo: () => void } = $props();
 
@@ -70,8 +73,8 @@
     pictured = shown && size != null && size.width > 0 && size.height > 0;
     if (pictured) aspect = size!.width / size!.height;
   }
-  /** Twice as wide as tall or more, the picture runs across the card; else it stands beside the rest. */
-  const beside = $derived(pictured && aspect < 2);
+  /** Panoramic maps span the card. Other maps fit beside their details on wide cards. */
+  const beside = $derived(pictured && aspect < (webDesk ? 3.5 : 2));
 
   /** The most likely drops of the monsters here, a few at most, from the drop list on this PC. */
   let drops = $state<string[]>([]);
@@ -99,23 +102,27 @@
   const WAY: Record<string, string> = { west: "West", east: "East", in: "In", out: "Out", other: "" };
 </script>
 
-<TitledCard title="This map" icon={MapPin} tone="violet" more="Map" onmore={ongo}>
+<TitledCard title={webDesk ? "Current map" : "This map"} icon={MapPin} tone="violet" more={webDesk ? "Inspect" : "Map"} onmore={ongo}>
   {#if card}
+    {#snippet heading()}
+    <div>
+      <div class="name" class:stale>{card.map.name}</div>
+      <div class="chips">
+        {#if stale}<span class="seen">{seenAt != null ? `Last seen ${ago(seenAt)}` : "Last seen"}</span>{/if}
+        {#if card.region}<span>{card.region}</span>{/if}
+        {#if card.map.street && card.map.street !== card.region}<span>{card.map.street}</span>{/if}
+        {#if card.levelRange}<span>Monsters Lv {card.levelRange[0]}–{card.levelRange[1]}</span>{/if}
+        {#if card.isTown}<span class="town">Town</span>{/if}
+      </div>
+    </div>
+    {/snippet}
+    {#if webDesk}{@render heading()}{/if}
     <div class="body" class:beside style:--aspect={aspect}>
       <div class="pic" class:shown={pictured}>
         {#key card.map.id}<Pic kind="mapview" id={card.map.id} size={null} onstate={showPicture} />{/key}
       </div>
       <div class="info">
-        <div>
-          <div class="name" class:stale>{card.map.name}</div>
-          <div class="chips">
-            {#if stale}<span class="seen">{seenAt != null ? `Last seen ${ago(seenAt)}` : "Last seen"}</span>{/if}
-            {#if card.region}<span>{card.region}</span>{/if}
-            {#if card.map.street && card.map.street !== card.region}<span>{card.map.street}</span>{/if}
-            {#if card.levelRange}<span>Monsters Lv {card.levelRange[0]}–{card.levelRange[1]}</span>{/if}
-            {#if card.isTown}<span class="town">Town</span>{/if}
-          </div>
-        </div>
+        {#if !webDesk}{@render heading()}{/if}
         {#if mobs.length}
           <div class="group">
             <span class="lab">Monsters</span>
@@ -165,12 +172,15 @@
     gap: var(--space-3);
   }
 
-  /* A tall or square map: the picture on the left, the rest beside it. */
   .body.beside {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
     align-items: start;
     gap: var(--space-4);
+  }
+
+  :global(:where(html[data-theme^="website-"])) .body.beside {
+    grid-template-columns: minmax(0, 1.22fr) minmax(0, 1fr);
   }
 
   .info {
@@ -180,10 +190,6 @@
     min-width: 0;
   }
 
-  /*
-   * The whole map at its own shape, never cropped: across the card up to 220px tall, or beside
-   * the rest up to 300px tall and under half the card's width.
-   */
   .pic {
     display: none;
     overflow: hidden;
@@ -203,8 +209,18 @@
     margin: 0;
   }
 
+  :global(:where(html[data-theme^="website-"])) .beside .pic.shown {
+    width: 100%;
+    max-height: 315px;
+  }
+
   .pic :global(img) {
     display: block;
+  }
+
+  :global(:where(html[data-theme^="website-"])) .pic :global(img) {
+    max-height: 315px;
+    object-fit: contain;
   }
 
   .name {
@@ -213,7 +229,12 @@
     font-weight: var(--weight-strong);
   }
 
-  /* Remembered from an earlier read, not read now. */
+  :global(:where(html[data-theme^="website-"])) .name {
+    font-size: var(--text-xl);
+    letter-spacing: -.035em;
+    overflow-wrap: anywhere;
+  }
+
   .stale {
     opacity: 0.7;
   }
@@ -228,9 +249,22 @@
   .chips span {
     padding: var(--space-0-5) var(--space-2);
     border-radius: var(--radius-pill);
-    background: var(--surface-2);
     color: var(--muted);
     font-size: var(--text-xs);
+  }
+
+  :global(:where(html:not([data-theme^="website-"]))) .chips span {
+    background: var(--surface-2);
+  }
+
+  :global(:where(html[data-theme^="website-"])) .chips span {
+    padding: 0;
+  }
+
+  :global(:where(html[data-theme^="website-"])) .chips span + span::before {
+    content: "·";
+    margin-right: 6px;
+    color: var(--faint);
   }
 
   .chips .town {
@@ -277,7 +311,6 @@
     color: var(--muted);
   }
 
-  /* A narrow card stacks a tall picture over the rest, centred. */
   @container tcard (max-width: 460px) {
     .body.beside {
       display: flex;

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { websiteDesk } from "$lib/website/desk.svelte";
   // The desk view's quest card on Now: quests ready to hand in first, then the ones the Quest
   // Helper tracks, each with its first step still to do and how far along it is.
   import { Flag } from "@lucide/svelte";
@@ -7,6 +8,8 @@
   import { questLog, readyToHandIn, watchQuestLog } from "$lib/questlog.svelte";
   import { live } from "$lib/readings.svelte";
   import TitledCard from "$lib/ui/TitledCard.svelte";
+
+  const webDesk = $derived(websiteDesk());
 
   let { ongo }: { ongo: () => void } = $props();
 
@@ -23,6 +26,7 @@
     for (const q of tracked) {
       const done = q.objectives.length > 0 && q.objectives.every((o) => !o.unread && o.current >= o.required);
       const next = q.objectives.find((o) => !o.unread && o.current < o.required) ?? q.objectives.find((o) => o.unread);
+      const progress = webDesk && done && q.objectives.length === 1 ? q.objectives[0] : next;
       const t = questTitle(q.title);
       seen.add(q.title.toLowerCase());
       out.push({
@@ -30,9 +34,9 @@
         title: t.name,
         tag: t.tag,
         ready: done,
-        line: done ? "Ready to hand in" : next ? next.target : "Counts not read yet",
-        current: !done && next && !next.unread ? next.current : undefined,
-        required: !done && next && !next.unread ? next.required : undefined,
+        line: done ? (webDesk ? q.objectives.map((o) => o.target).join(" · ") : "Ready to hand in") : next ? next.target : "Counts not read yet",
+        current: progress && !progress.unread ? progress.current : undefined,
+        required: progress && !progress.unread ? progress.required : undefined,
       });
     }
     for (const q of questLog.log?.quests ?? []) {
@@ -43,10 +47,9 @@
     // Ready ones first, then the game's order.
     return out.sort((a, b) => Number(b.ready) - Number(a.ready)).slice(0, SHOWN);
   });
-  const total = $derived(rows.length);
 </script>
 
-<TitledCard title="Quests" icon={Flag} tone="rose" more={total ? "All quests" : "Quests"} onmore={ongo}>
+<TitledCard title={webDesk ? "Active quests" : "Quests"} tone="rose" icon={Flag} more={webDesk ? "Quest list" : rows.length ? "All quests" : "Quests"} onmore={ongo}>
   {#if rows.length}
     <ul class="rows">
       {#each rows as r (r.key)}
@@ -54,11 +57,11 @@
           <div class="top">
             <span class="name">{r.title}</span>
             {#if r.tag}<span class="badge">{r.tag}</span>{/if}
-            {#if r.ready}<span class="badge good">Ready</span>{:else if r.current != null}<span class="count num">{r.current}<span class="of"> / {r.required}</span></span>{/if}
+            {#if r.ready}<span class="badge good">Ready</span>{/if}{#if r.current != null}<span class="count num">{r.current}<span class="of"> / {r.required}</span></span>{/if}
           </div>
           <div class="line">{r.line}</div>
-          {#if r.current != null && r.required}
-            <div class="bar" aria-hidden="true"><span style:width="{Math.min(1, r.current / r.required) * 100}%"></span></div>
+          {#if (webDesk && r.ready) || (r.current != null && r.required)}
+            <div class="bar" aria-hidden="true"><span style:width="{r.ready ? 100 : Math.min(1, (r.current ?? 0) / (r.required || 1)) * 100}%"></span></div>
           {/if}
         </li>
       {/each}
@@ -80,12 +83,25 @@
 
   li {
     padding: var(--space-3);
+  }
+
+  :global(:where(html:not([data-theme^="website-"]))) li {
     border-radius: var(--radius);
     background: var(--surface-2);
   }
 
-  li.ready {
+  :global(:where(html[data-theme^="website-"])) li {
+    padding: 3px 0 9px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  :global(:where(html:not([data-theme^="website-"]))) li.ready {
     background: color-mix(in srgb, var(--good) 13%, var(--surface-2));
+  }
+
+  :global(:where(html[data-theme^="website-"])) li:last-child {
+    border: 0;
+    padding-bottom: 0;
   }
 
   .top {
@@ -100,7 +116,14 @@
     overflow: hidden;
     font-weight: var(--weight-strong);
     text-overflow: ellipsis;
+  }
+
+  :global(:where(html:not([data-theme^="website-"]))) .name {
     white-space: nowrap;
+  }
+
+  :global(:where(html[data-theme^="website-"])) .name {
+    overflow-wrap: anywhere;
   }
 
   .count {
@@ -124,7 +147,14 @@
     color: var(--muted);
     font-size: var(--text-xs);
     text-overflow: ellipsis;
+  }
+
+  :global(:where(html:not([data-theme^="website-"]))) .line {
     white-space: nowrap;
+  }
+
+  :global(:where(html[data-theme^="website-"])) .line {
+    overflow-wrap: anywhere;
   }
 
   .bar {
@@ -135,11 +165,21 @@
     overflow: hidden;
   }
 
+  :global(:where(html[data-theme^="website-"])) .bar {
+    width: min(110px, 40%);
+    margin-left: auto;
+    height: 5px;
+  }
+
   .bar span {
     display: block;
     height: 100%;
     border-radius: var(--radius-pill);
     background: var(--ref-item);
+  }
+
+  :global(:where(html[data-theme^="website-"])) .bar span {
+    background: var(--exp);
   }
 
   .empty {

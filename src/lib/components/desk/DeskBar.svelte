@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { websiteDesk } from "$lib/website/desk.svelte";
   // The desk view's player bar, over every view: who you are and whether Leafline is reading (on
   // the website, the Share button on the top row says that), how far through the level and when
   // the next one comes, the two rates and the session's clock. These numbers live here and nowhere
@@ -9,6 +10,7 @@
   import SessionControls from "$lib/components/SessionControls.svelte";
   import { formatClockIn, formatCompact, formatDuration, formatNumber, partyLabel } from "$lib/format";
   import { ago, shownCharacter, watchProfile } from "$lib/profile.svelte";
+  import PlayerSwitch from "./PlayerSwitch.svelte";
   import { can } from "$lib/platform";
   import { display } from "$lib/settings.svelte";
   import { live } from "$lib/readings.svelte";
@@ -19,6 +21,8 @@
   import { characters } from "$lib/characters.svelte";
   import { LOOK_TIP, lookOf, watchLooks } from "$lib/looks.svelte";
   import Sparkline from "$lib/ui/Sparkline.svelte";
+
+  const webDesk = $derived(websiteDesk());
 
   watchRegion();
   const hue = $derived(regionHue(place.region));
@@ -89,16 +93,27 @@
 
 <section class="bar" class:washed={hue != null} style:--region-hue={hue} aria-label="Your character and this session">
   <div class="cell ident">
-    {#snippet pictured(inner: number)}{#if look}<LookPicture {look} size={inner} crop="bust" />{/if}{/snippet}
-    <span class="ring" class:stale={who.level.at != null} use:tip={lookTip}
-      ><LevelRing {level} {percent} size={46} picture={look ? pictured : undefined}><span class="num lv-none">?</span></LevelRing></span
-    >
+    {#if webDesk}
+      <span class="portrait" use:tip={lookTip}>
+        {#if look}<LookPicture {look} size={78} />
+        {:else}<LevelRing {level} {percent} size={46}><span class="num lv-none">?</span></LevelRing>{/if}
+      </span>
+    {:else}
+      {#snippet pictured(inner: number)}{#if look}<LookPicture {look} size={inner} crop="bust" />{/if}{/snippet}
+      <span class="ring" class:stale={who.level.at != null} use:tip={lookTip}
+        ><LevelRing {level} {percent} size={46} picture={look ? pictured : undefined}><span class="num lv-none">?</span></LevelRing></span
+      >
+    {/if}
     <div class="who">
-      <div class="name-row">
-        <b class="name">{name ?? "Your character"}</b>
-        <!-- On the website, the Share button on the top row says this, so it isn't said twice. -->
-        {#if !can.readWindow}<span class="status {status.tone}" use:tip={status.tip}><span class="dot" aria-hidden="true"></span>{status.text}</span>{/if}
-      </div>
+      {#if webDesk}
+        <PlayerSwitch />
+      {:else}
+        <div class="name-row">
+          <b class="name">{name ?? "Your character"}</b>
+          <!-- On the website, the Share button on the top row says this, so it isn't said twice. -->
+          {#if !can.readWindow}<span class="status {status.tone}" use:tip={status.tip}><span class="dot" aria-hidden="true"></span>{status.text}</span>{/if}
+        </div>
+      {/if}
       <div class="sub" class:stale={who.seenAt != null}>
         {#if level != null}Lv {level}{job ? ` ${job}` : ""}{:else}Level not read yet{/if}
       </div>
@@ -113,13 +128,24 @@
   </div>
 
   <div class="cell level">
-    <div class="level-row" class:stale={who.percent.at != null}>
-      <span class="num pct" class:dim={!reading}>{percent != null ? `${percent.toFixed(percent >= 100 ? 0 : 1)}%` : "—"}</span>
+    {#if webDesk}
+      <div class="level-row" class:stale={who.percent.at != null}>
+        <span class="label">EXP</span>
+        <span class="num pct" class:dim={!reading}>{percent != null ? `${percent.toFixed(percent >= 100 ? 0 : 1)}%` : "—"}</span>
+      </div>
+      <div class="track" aria-hidden="true"><span class:dim={!reading} style:width="{Math.max(0, Math.min(100, percent ?? 0))}%"></span></div>
       {#if points != null}
-        <span class="points num">{formatNumber(points)}{session?.expNeeded ? ` / ${formatNumber(session.expNeeded)}` : ""}</span>
+        <span class="points num">{formatNumber(points)}{session?.expNeeded ? ` / ${formatNumber(session.expNeeded)}` : ""} EXP</span>
       {/if}
-    </div>
-    <div class="track" aria-hidden="true"><span class:dim={!reading} style:width="{Math.max(0, Math.min(100, percent ?? 0))}%"></span></div>
+    {:else}
+      <div class="level-row" class:stale={who.percent.at != null}>
+        <span class="num pct" class:dim={!reading}>{percent != null ? `${percent.toFixed(percent >= 100 ? 0 : 1)}%` : "—"}</span>
+        {#if points != null}
+          <span class="points num">{formatNumber(points)}{session?.expNeeded ? ` / ${formatNumber(session.expNeeded)}` : ""}</span>
+        {/if}
+      </div>
+      <div class="track" aria-hidden="true"><span class:dim={!reading} style:width="{Math.max(0, Math.min(100, percent ?? 0))}%"></span></div>
+    {/if}
     {#if toLevel != null && level != null}
       <span class="when" use:tip={clockAt ? `About ${clockAt} at this pace` : null}>
         Lv {level + 1} in <b>{formatDuration(toLevel)}</b>{#if clockAt}<span class="at">{" · "}about {clockAt}</span>{/if}
@@ -162,14 +188,25 @@
 </section>
 
 <style>
-  /* Remembered from an earlier read, not read now. */
   .stale {
     opacity: 0.6;
   }
 
-  .ring {
+  :global(:where(html:not([data-theme^="website-"]))) .ring {
     display: block;
     flex: none;
+  }
+
+  :global(:where(html[data-theme^="website-"])) .portrait {
+    display: grid;
+    place-items: end center;
+    flex: none;
+    width: 88px;
+    min-height: 78px;
+  }
+
+  :global(:where(html[data-theme^="website-"])) .portrait:has(:global(.ring)) {
+    place-items: center;
   }
 
   .seen {
@@ -184,14 +221,22 @@
     grid-template-columns: minmax(0, 1.5fr) minmax(0, 1.4fr) minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr);
     align-items: center;
     padding: var(--space-3) var(--space-1);
-    border-bottom: 1px solid var(--border);
     background: var(--surface);
   }
 
-  /*
-   * The region you're in, as a soft glow from the bar's left end. Its hue comes from the region's
-   * name; it fades to the next when you travel.
-   */
+  :global(:where(html:not([data-theme^="website-"]))) .bar {
+    border-bottom: 1px solid var(--border);
+  }
+
+  :global(:where(html[data-theme^="website-"])) .bar {
+    z-index: 4;
+    grid-template-columns: minmax(0, 2.1fr) minmax(0, 1.35fr) minmax(0, 1fr) minmax(0, .9fr) minmax(0, .9fr);
+    min-height: 112px;
+    margin: 0 var(--space-4);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+  }
+
   .bar::before {
     content: "";
     position: absolute;
@@ -199,10 +244,13 @@
     z-index: -1;
     background: radial-gradient(70% 260% at 0% 0%, hsl(var(--region-hue) 62% 52% / var(--wash, 0.2)), transparent 72%);
     opacity: 0;
-    transition:
-      opacity 0.8s ease,
+    transition: opacity 0.8s ease,
       --region-hue 1.2s ease;
     pointer-events: none;
+  }
+
+  :global(:where(html[data-theme^="website-"])) .bar::before {
+    border-radius: inherit;
   }
 
   .bar.washed::before {
@@ -213,7 +261,33 @@
     --wash: 0.16;
   }
 
-  /* The ring is drawn for the dark header; here it sits on the page's own surface. */
+  :global(:where(html[data-theme^="website-"])) .bar::after {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: -1;
+    /* Anchor the grass to the portrait's feet, even when the stats wrap onto another row. */
+    grid-row: 1 / 2;
+    inset-block: calc(-1 * var(--space-3));
+    width: min(100%, 360px);
+    background: url("../../website/berry-bluff.webp") left calc(50% + 7px) / auto 128px no-repeat;
+    mask-image: linear-gradient(to right, black 85px, #0008 128px, transparent 300px);
+    border-radius: var(--radius-lg) 0 0 var(--radius-lg);
+    pointer-events: none;
+  }
+
+  :global(html[data-theme="website-dark"]) .bar::after {
+    filter: brightness(.73) saturate(.84);
+  }
+
+  .portrait :global(.look img) {
+    transform: scaleX(-1);
+  }
+
+  .portrait :global(.look) {
+    transform: translateX(23px);
+  }
+
   .ident {
     --header-text: var(--text);
     --header-faint: var(--faint);
@@ -243,13 +317,13 @@
     min-width: 0;
   }
 
-  .name-row {
+  :global(:where(html:not([data-theme^="website-"]))) .name-row {
     display: flex;
     align-items: baseline;
     gap: var(--space-2);
   }
 
-  .name {
+  :global(:where(html:not([data-theme^="website-"]))) .name {
     min-width: 0;
     overflow: hidden;
     font-family: var(--font-display);
@@ -263,8 +337,15 @@
     overflow: hidden;
     color: var(--muted);
     font-size: var(--text-xs);
+  }
+
+  :global(:where(html:not([data-theme^="website-"]))) .sub {
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  :global(:where(html[data-theme^="website-"])) .sub {
+    overflow-wrap: anywhere;
   }
 
   .where {
@@ -293,7 +374,7 @@
     font-weight: var(--weight-strong);
   }
 
-  .status {
+  :global(:where(html:not([data-theme^="website-"]))) .status {
     display: inline-flex;
     flex: none;
     align-items: center;
@@ -302,37 +383,37 @@
     font-size: var(--text-xs);
   }
 
-  .status.good {
+  :global(:where(html:not([data-theme^="website-"]))) .status.good {
     color: var(--good);
   }
 
-  .status.warn {
+  :global(:where(html:not([data-theme^="website-"]))) .status.warn {
     color: var(--warn);
   }
 
-  .status.bad {
+  :global(:where(html:not([data-theme^="website-"]))) .status.bad {
     color: var(--bad);
   }
 
-  .dot {
+  :global(:where(html:not([data-theme^="website-"]))) .dot {
     width: 6px;
     height: 6px;
     border-radius: 50%;
     background: currentColor;
   }
 
-  .status.good .dot {
+  :global(:where(html:not([data-theme^="website-"]))) .status.good .dot {
     animation: pulse 1.6s ease-in-out infinite;
   }
 
-  @keyframes pulse {
+@keyframes pulse {
     50% {
       opacity: 0.35;
     }
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .status.good .dot {
+    :global(:where(html:not([data-theme^="website-"]))) .status.good .dot {
       animation: none;
     }
   }
@@ -352,6 +433,11 @@
     line-height: 1.1;
   }
 
+  :global(:where(html[data-theme^="website-"])) .pct {
+    color: var(--text);
+    font-size: var(--text-md);
+  }
+
   .pct.dim {
     color: var(--muted);
   }
@@ -360,16 +446,30 @@
     overflow: hidden;
     color: var(--faint);
     font-size: var(--text-xs);
+  }
+
+  :global(:where(html:not([data-theme^="website-"]))) .points {
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  :global(:where(html[data-theme^="website-"])) .points {
+    overflow-wrap: anywhere;
   }
 
   .when {
     overflow: hidden;
     color: var(--muted);
     font-size: var(--text-xs);
+  }
+
+  :global(:where(html:not([data-theme^="website-"]))) .when {
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  :global(:where(html[data-theme^="website-"])) .when {
+    overflow-wrap: anywhere;
   }
 
   .when b {
@@ -387,6 +487,10 @@
     border-radius: var(--radius-pill);
     background: var(--track);
     overflow: hidden;
+  }
+
+  :global(:where(html[data-theme^="website-"])) .track {
+    height: 8px;
   }
 
   .track span {
@@ -415,6 +519,10 @@
     white-space: nowrap;
   }
 
+  :global(:where(html[data-theme^="website-"])) .fig {
+    font-size: clamp(20px, 1.65vw, 28px);
+  }
+
   .fig.early {
     opacity: 0.7;
   }
@@ -423,8 +531,16 @@
     color: var(--exp-text);
   }
 
+  :global(:where(html[data-theme^="website-"])) .exp {
+    color: var(--text);
+  }
+
   .mesos {
     color: var(--mesos);
+  }
+
+  :global(:where(html[data-theme^="website-"])) .mesos {
+    color: var(--text);
   }
 
   .mesos.thin {
@@ -449,33 +565,111 @@
     color: var(--warn);
   }
 
-  /* A narrower desk window: who you are and the level on one row, the three figures under them. */
   @container desk-main (max-width: 1100px) {
-    .bar {
+    :global(:where(html:not([data-theme^="website-"]))) .bar {
       grid-template-columns: repeat(6, minmax(0, 1fr));
       gap: var(--space-3) 0;
     }
 
-    .ident,
-    .level {
+    :global(:where(html:not([data-theme^="website-"]))) .ident,
+    :global(:where(html:not([data-theme^="website-"]))) .level {
       grid-column: span 3;
     }
 
-    .cell:not(.ident):not(.level) {
+    :global(:where(html:not([data-theme^="website-"]))) .cell:not(.ident):not(.level) {
       grid-column: span 2;
     }
 
-    .cell:nth-child(3) {
+    :global(:where(html:not([data-theme^="website-"]))) .cell:nth-child(3) {
       border-left: 0;
     }
   }
 
   @container desk-main (max-width: 620px) {
-    .ident,
-    .level,
-    .cell:not(.ident):not(.level) {
+    :global(:where(html:not([data-theme^="website-"]))) .ident,
+    :global(:where(html:not([data-theme^="website-"]))) .level,
+    :global(:where(html:not([data-theme^="website-"]))) .cell:not(.ident):not(.level) {
       grid-column: 1 / -1;
       border-left: 0;
+    }
+  }
+
+  @container desk-main (max-width: 980px) {
+    :global(:where(html[data-theme^="website-"])) .bar::after {
+      mask-image: linear-gradient(to right, black 85px, #0008 128px, transparent 300px),
+        linear-gradient(to bottom, black calc(100% - 16px), transparent);
+      mask-composite: intersect;
+    }
+
+    :global(:where(html[data-theme^="website-"])) .bar {
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: var(--space-3) 0;
+    }
+
+    :global(:where(html[data-theme^="website-"])) .ident,
+    :global(:where(html[data-theme^="website-"])) .level {
+      grid-column: span 3;
+    }
+
+    :global(:where(html[data-theme^="website-"])) .cell:not(.ident):not(.level) {
+      grid-column: span 2;
+    }
+
+    :global(:where(html[data-theme^="website-"])) .cell:nth-child(3) {
+      border-left: 0;
+    }
+  }
+
+  @container desk-main (max-width: 320px) {
+    :global(:where(html[data-theme^="website-"])) .portrait {
+      width: 50px;
+    }
+
+    .portrait :global(.look) {
+      transform: none;
+    }
+
+    :global(:where(html[data-theme^="website-"])) .cell:not(.ident):not(.level) {
+      grid-column: span 3;
+    }
+
+    :global(:where(html[data-theme^="website-"])) .cell:last-child:not(.ident):not(.level) {
+      grid-column: 1 / -1;
+      border: 0;
+    }
+  }
+
+  @container desk-main (max-width: 560px) {
+    :global(:where(html[data-theme^="website-"])) .ident,
+    :global(:where(html[data-theme^="website-"])) .level {
+      grid-column: 1 / -1;
+      border: 0;
+    }
+
+    :global(:where(html[data-theme^="website-"])) .cell {
+      padding-inline: 9px;
+    }
+
+    :global(:where(html[data-theme^="website-"])) .bar {
+      padding-block: 10px;
+    }
+
+    :global(:where(html[data-theme^="website-"])) .bar::after {
+      inset-block: -10px;
+    }
+
+    :global(:where(html[data-theme^="website-"])) .fig {
+      font-size: 19px;
+    }
+
+    :global(:where(html[data-theme^="website-"])) .spark {
+      display: none;
+    }
+
+    :global(:where(html[data-theme^="website-"])) .sub,
+    :global(:where(html[data-theme^="website-"])) .when,
+    :global(:where(html[data-theme^="website-"])) .points {
+      white-space: normal;
     }
   }
 </style>

@@ -1,10 +1,5 @@
 <script lang="ts">
-  // The desk view's sidebar: the light/dark switch beside the fold button, on the website the Share
-  // button (whether Leafline is reading, and the way to start or stop) under the logo, then the
-  // character switch (whose numbers every page shows), the five tabs, Look up, Tools (one page of
-  // every tool) and the player's own layout. In the program the player bar over the views says
-  // whether it's reading, as it says how the session goes; the data's credits are in Settings. Its
-  // foot keeps the ban-risk line. It folds to icons in a narrow window.
+  import { websiteDesk } from "$lib/website/desk.svelte";
   import { tip } from "$lib/tip.svelte";
   import {
     ChartLine,
@@ -25,15 +20,18 @@
   } from "@lucide/svelte";
 
   import { backend } from "$lib/api";
-  import Logo from "$lib/components/Logo.svelte";
   import CharacterSwitch from "./CharacterSwitch.svelte";
   import ShareButton from "./ShareButton.svelte";
+  import MapleMark from "./MapleMark.svelte";
+  import Logo from "$lib/components/Logo.svelte";
   import { DESK_TOOL_PAGES, ZOOMS, type DeskView } from "$lib/desk";
   import { can, isWeb } from "$lib/platform";
   import { noteRecordsSaved, recordsSavedAt } from "$lib/recordsfile";
   import { live } from "$lib/readings.svelte";
   import { changeSettings } from "$lib/settings.svelte";
   import { darkLook, lightSwitch } from "$lib/ui/theme.svelte";
+
+  const webDesk = $derived(websiteDesk());
 
   /** What the ban risk is, in the README's FAQ. */
   const RISK_URL = "https://github.com/Crazy3001/Leafline#is-it-allowed-can-i-get-banned";
@@ -115,20 +113,21 @@
 
 <aside class:folded aria-label="Desk view">
   <div class="brand">
-    {#if !folded}<Logo size={18} /><span class="word">Leafline</span>{/if}
+    {#if !folded}{#if webDesk}<MapleMark size={27} />{:else}<Logo size={18} />{/if}<span class="word">Leafline</span>{/if}
+    {#if !webDesk}
     <button class="icon-btn sm look" aria-label={flip.label} use:tip={flip.label} onclick={() => void changeSettings({ theme: flip.to })}>
       {#if dark}<Sun size={16} />{:else}<Moon size={16} />{/if}
     </button>
+    {/if}
     <button class="icon-btn sm fold" aria-label={folded ? "Show the sidebar" : "Fold the sidebar"} use:tip={folded ? "Show the sidebar" : "Fold the sidebar"} onclick={onfold}>
       {#if folded}<PanelLeftOpen size={16} />{:else}<PanelLeftClose size={16} />{/if}
     </button>
   </div>
 
-  <!-- The one button that starts everything, first under the logo (the website only). -->
-  {#if can.readWindow}<div class="share-slot"><ShareButton {folded} /></div>{/if}
-
-  <CharacterSwitch {folded} onunfold={onfold} />
-
+  {#if !webDesk}
+    {#if can.readWindow}<div class="share-slot"><ShareButton {folded} /></div>{/if}
+    <CharacterSwitch {folded} onunfold={onfold} />
+  {/if}
   <nav aria-label="Views">
     {#each VIEWS as v, i (v.id)}
       {@render item(v, v.id === "quests" ? String((live.analysis?.quest?.quests ?? []).length || "") || null : null, String(i + 1))}
@@ -139,7 +138,12 @@
     {/each}
   </nav>
 
+  {#if webDesk && !folded}<div class="scenery" aria-hidden="true"></div>{/if}
   <div class="foot">
+    {#if webDesk}<button class="nav" aria-label={flip.label} use:tip={flip.label} onclick={() => void changeSettings({ theme: flip.to })}>
+      {#if dark}<Sun size={16} />{:else}<Moon size={16} />{/if}
+      {#if !folded}<span class="label">{dark ? "Light theme" : "Dark theme"}</span>{/if}
+    </button>{/if}
     {#if isWeb}
       <button class="nav" class:due={saveDue} aria-label={folded ? "Save records file" : undefined} use:tip={saveTip} onclick={saveFile}>
         <Download size={16} />{#if !folded}<span class="label">Save records file</span>{/if}
@@ -177,6 +181,11 @@
     background: color-mix(in srgb, var(--surface) 35%, var(--bg));
   }
 
+  :global(:where(html[data-theme^="website-"])) aside {
+    width: 196px;
+    background: var(--sidebar-bg);
+  }
+
   aside.folded {
     width: 60px;
     align-items: center;
@@ -190,7 +199,6 @@
     padding: var(--space-0-5) var(--space-1) var(--space-2) var(--space-2);
   }
 
-  /* Folded, the sun/moon and the fold button stand one over the other. */
   .folded .brand {
     flex-direction: column;
     gap: var(--space-1);
@@ -203,11 +211,17 @@
     font-weight: var(--weight-strong);
   }
 
-  .look {
+  :global(:where(html[data-theme^="website-"])) .word {
+    font-family: Georgia, serif;
+    font-size: 23px;
+    letter-spacing: -.045em;
+  }
+
+  :global(:where(html:not([data-theme^="website-"]))) .look {
     margin-left: auto;
   }
 
-  .share-slot {
+  :global(:where(html:not([data-theme^="website-"]))) .share-slot {
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -215,7 +229,19 @@
     margin-bottom: var(--space-2);
   }
 
-  .folded .look {
+  :global(:where(html:not([data-theme^="website-"]))) .folded .look {
+    margin: 0;
+  }
+
+  :global(:where(html[data-theme^="website-"])) .fold {
+    margin-left: auto;
+  }
+
+  :global(:where(html[data-theme^="website-"])) .brand > :global(svg) {
+    flex: none;
+  }
+
+  :global(:where(html[data-theme^="website-"])) .folded .fold {
     margin: 0;
   }
 
@@ -231,6 +257,9 @@
     width: 100%;
   }
 
+  :global(:where(html[data-theme^="website-"])) nav {
+    gap: 3px;
+  }
 
   .rule {
     display: block;
@@ -256,6 +285,10 @@
     cursor: pointer;
   }
 
+  :global(:where(html[data-theme^="website-"])) .nav {
+    height: 39px;
+  }
+
   .folded .nav {
     justify-content: center;
     width: 40px;
@@ -267,7 +300,6 @@
     color: var(--text);
   }
 
-  /* No records file saved in two weeks. */
   .nav.due {
     color: var(--accent-text-strong);
   }
@@ -275,6 +307,11 @@
   .nav.on {
     background: var(--accent-soft);
     color: var(--accent-text-strong);
+  }
+
+  :global(:where(html[data-theme^="website-"])) .nav.on {
+    background: linear-gradient(100deg, color-mix(in srgb, var(--accent) 31%, var(--sidebar-bg)), var(--accent-soft));
+    font-weight: var(--weight-strong);
   }
 
   .nav:focus-visible {
@@ -299,6 +336,15 @@
     color: inherit;
   }
 
+  :global(:where(html[data-theme^="website-"])) .scenery {
+    margin: auto -12px -2px;
+    min-height: 0;
+    height: clamp(0px, calc(100vh - 575px), 158px);
+    background: url("../../website/cloudberry-heights.webp") 9% bottom / auto 100% no-repeat;
+    mask-image: linear-gradient(transparent, black 60%, transparent);
+    opacity: var(--scenery-opacity);
+    pointer-events: none;
+  }
 
   .foot {
     display: grid;
@@ -306,6 +352,10 @@
     width: 100%;
     margin-top: auto;
     padding-top: var(--space-2);
+  }
+
+  :global(:where(html[data-theme^="website-"])) .foot {
+    margin-top: 0;
   }
 
   .key {
@@ -323,6 +373,10 @@
 
   .count + .key {
     margin-left: var(--space-1-5);
+  }
+
+  :global(:where(html[data-theme^="website-"])) .folded .foot {
+    margin-top: auto;
   }
 
   .foot-row {
@@ -343,6 +397,10 @@
     font-size: var(--text-2xs);
   }
 
+  :global(:where(html[data-theme^="website-"])) .size {
+    display: inline-flex;
+    align-items: center;
+  }
 
   .risk {
     padding: 0;

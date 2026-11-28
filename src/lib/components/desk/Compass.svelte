@@ -7,6 +7,7 @@
 </script>
 
 <script lang="ts">
+  import { websiteDesk } from "$lib/website/desk.svelte";
   // The desk's compass, in the top row of every view: the map you're on, its picture
   // with every portal marked where it stands (CompassMap), or, as the player picks, a band of its
   // portals beside it with the small boxes that show where each stands. With a place set
@@ -46,6 +47,8 @@
     /** For a row of buttons: the line alone, the map floating under it on hover or click. */
     bar?: boolean;
   } = $props();
+
+  const websiteBar = $derived(bar && websiteDesk());
 
   watchDestination();
 
@@ -241,6 +244,7 @@
 <div class="compass" class:line class:bar class:open class:portals={look === "portals"} class:going={dest && step} bind:this={root}>
   {#if !bar}{@render view()}{/if}
   <div class="foot">
+    {#if websiteBar}<span class="route-icon" aria-hidden="true"><Navigation size={20} /></span>{/if}
     <button
       class="hub-btn"
       aria-expanded={open}
@@ -249,7 +253,7 @@
       onclick={() => (open = !open)}
     >
       <span class="here-name">
-        {here?.name ?? waiting}{#if here && !reading}<span class="seen">last seen</span>{:else if here && trip.unsure}<span
+        {#if websiteBar && step}{step.travel?.service ?? (step.direction === "west" ? "West portal" : step.direction === "east" ? "East portal" : "Next portal")} → {step.to.name}{:else}{here?.name ?? waiting}{/if}{#if here && !reading}<span class="seen">last seen</span>{:else if here && trip.unsure}<span
             class="seen">unclear</span
           >{/if}
       </span>
@@ -258,9 +262,10 @@
       {:else if dest}
         <span class="sub" class:warn={trip.lost}>
           {#if step}
-            <b>Next:</b>
+            {#if websiteBar}{here?.name} · {left} {left === 1 ? "map" : "maps"} to {dest.name}
+            {:else}<b>Next:</b>
             {step.travel ? `${step.travel.service} →` : "→"}
-            {step.to.name} · {left} {left === 1 ? "map" : "maps"} to {dest.name}
+            {step.to.name} · {left} {left === 1 ? "map" : "maps"} to {dest.name}{/if}
           {:else if trip.lost}
             No known way to {dest.name}
           {:else if here}
@@ -290,7 +295,7 @@
       >
     {:else}
       <button class="end" aria-label="Pick a place to head for" use:tip={"Pick a place to head for"} onclick={onpick}
-        ><Navigation size={12} /></button
+        ><Navigation size={12} />{#if websiteBar}Route{/if}</button
       >
     {/if}
   </div>
@@ -309,7 +314,6 @@
 </div>
 
 <style>
-  /* A card of fixed size: the map, and a line under it. */
   .compass {
     position: relative;
     display: flex;
@@ -323,7 +327,6 @@
     background: var(--surface);
   }
 
-  /* The band of portals needs more room across than the picture. */
   .compass.portals:not(.line) {
     width: 580px;
   }
@@ -338,7 +341,6 @@
     padding: var(--space-1);
   }
 
-  /* In the top row: as tall as the row's buttons, as wide as the room between them allows. */
   .compass.bar {
     width: 100%;
     justify-content: center;
@@ -347,11 +349,63 @@
     border-radius: var(--radius-pill);
   }
 
+  :global(:where(html[data-theme^="website-"])) .compass.bar {
+    padding: 9px 12px;
+    min-height: 52px;
+    border-radius: var(--radius);
+    background:
+      linear-gradient(to right, var(--surface) max(0px, 100% - 242px), color-mix(in srgb, var(--surface) 80%, transparent)),
+      var(--surface) url("../../website/cloudberry-heights.webp") right 58% / 246px auto no-repeat;
+  }
+
+  :global(:where(html[data-theme^="website-"])) .route-icon {
+    display: grid;
+    place-items: center;
+    padding: 0 12px 0 4px;
+    margin-right: 6px;
+    border-right: 1px solid var(--control-line);
+    color: var(--accent-text);
+  }
+
+  :global(:where(html[data-theme^="website-"])) .bar .here-name {
+    color: var(--text);
+    font-size: var(--text-lg);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  :global(:where(html[data-theme^="website-"])) .bar .sub {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  :global(:where(html[data-theme^="website-"])) .bar .end {
+    width: auto;
+    min-width: 30px;
+    height: 30px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    padding-inline: 8px;
+    background: var(--surface);
+    border-radius: var(--radius-sm);
+  }
+
+  :global(:where(html[data-theme^="website-"])) .bar .float {
+    left: 0;
+    transform: none;
+    max-width: 100%;
+  }
+
+  :global(:where(html[data-theme^="website-"])) .bar .looks {
+    background: var(--surface);
+  }
+
   .compass.bar .hub-btn {
     line-height: 1.2;
   }
 
-  /* The map or band, under the line over the page, while pointed at or open. */
   .float {
     position: absolute;
     top: 100%;
@@ -527,13 +581,11 @@
     outline-offset: 1px;
   }
 
-  /* The band: the pin is all its middle holds, so it needs no width of its own. */
   .compass :global(.strip .hub) {
     min-width: 0;
     padding: var(--space-1);
   }
 
-  /* A phone: the band's portals keep to what fits, the next one too. */
   .compass.line :global(.strip .node),
   .compass.line :global(.strip .node.next) {
     min-width: 44px;
@@ -552,7 +604,6 @@
     color: var(--text);
   }
 
-  /* The whole view, opened under the compass over the page. */
   .drawer {
     position: absolute;
     top: calc(100% + var(--space-1-5));
@@ -569,7 +620,6 @@
     transform: translateX(-50%);
   }
 
-  /* Opened in the top row: under the floating map, in the same column. */
   .drawer.in-float {
     position: static;
     width: auto;

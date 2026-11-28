@@ -1,0 +1,126 @@
+/* The web desk uses the shared base scale with slate surfaces and maple accents. */
+:root[data-theme^="website-"],
+[data-theme="website-dark"],
+[data-theme="website-light"] {
+  --font-display: "Inter", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --weight-strong: 650;
+  --bg: #101622;
+  --surface: #1a2232;
+  --surface-2: #222d40;
+  --surface-3: #324057;
+  --surface-raised: #242f43;
+  --glass: rgb(16 22 34 / .96);
+  --track: #3b455b;
+  --border: rgb(176 192 221 / .16);
+  --line: #334056;
+  --text: #f4f5f9;
+  --muted: #c1c9d8;
+  --faint: #a6b2c7;
+  --accent: #ffbb50;
+  --accent-text: #ffca72;
+  --exp: #f5b543;
+  --exp-text: #ffca72;
+  --header-bg: var(--surface);
+  --header-text: var(--text);
+  --header-muted: var(--muted);
+  --header-faint: var(--faint);
+  --header-track: var(--track);
+  --nav-bg: #151d2b;
+  --nav-text: var(--muted);
+  --tile-1: var(--surface-2);
+  --tile-2: var(--surface-2);
+  --tile-text: var(--text);
+  --trend: #bbadff;
+  --scenery-opacity: .78;
+  --sidebar-bg: #141c2a;
+  --radius-lg: 12px;
+  --card-shadow: 0 2px 6px rgb(0 0 0 / .12);
+  --text-xs: 12px;
+  --text-md: 14px;
+  --text-lg: 16px;
+  --text-xl: 20px;
+}
+
+:root[data-theme="website-light"],
+[data-theme="website-light"] {
+  color-scheme: light;
+  --sidebar-bg: #e8e2d9;
+  --trend: #745488;
+  --scenery-opacity: .88;
+  --header-text: var(--text);
+  --header-muted: var(--muted);
+  --header-faint: var(--faint);
+  --header-good: var(--good);
+  --header-accent: var(--accent-text);
+  --header-exp: var(--exp-text);
+
+  --bg: #dfdad2;
+  --surface: #ede8e0;
+  --surface-2: #e5dfd6;
+  --surface-3: #d6cfc3;
+  --surface-raised: #f0ece5;
+  --glass: rgba(217, 211, 200, 0.96);
+  --track: #c7c0b8;
+  --border: rgba(60, 45, 20, 0.16);
+  --border-strong: rgba(60, 45, 20, 0.3);
+  --line: #c9c2b8;
+  --control-line: rgba(60, 45, 20, 0.3);
+  --well: rgba(60, 45, 20, 0.08);
+  --highlight: rgba(255, 255, 255, 0.7);
+  --hover: rgba(60, 45, 20, 0.07);
+  --press: rgba(60, 45, 20, 0.12);
+  --scrim: rgba(32, 29, 24, 0.5);
+
+  --text: #201d18;
+  --muted: #4f4a42;
+  --faint: #5f594f;
+
+  --accent-soft: rgba(244, 169, 59, 0.24);
+  --accent-text: #8a5000;
+  --accent-text-strong: #6b3d00;
+
+  --hp: #d1403b;
+  --mp: #2f7fd6;
+  --exp-text: #7a5e00;
+  --map: #7d5106;
+  --travel: #0c6f60;
+  --good: #1f7434;
+  --good-soft: rgba(31, 116, 52, 0.14);
+  --good-ink: #ffffff;
+  --warn: #a04e08;
+  --warn-soft: rgba(160, 78, 8, 0.14);
+  --bad: #b8321f;
+  --bad-soft: rgba(184, 50, 31, 0.12);
+  --mesos: #8a5000;
+
+  --ref-item: #1b58b3;
+  --ref-mob: #b8321f;
+  --ref-npc: #0c6f60;
+  --ref-map: #7d5106;
+  --ref-skill: #5f37b5;
+
+  --header-bg: var(--surface);
+  --header-track: var(--track);
+  --header-hover: var(--hover);
+  --nav-bg: var(--surface);
+  --nav-text: var(--muted);
+  --nav-line: var(--line);
+
+  --tile-1: #e5e0d6;
+  --tile-2: #e5e0d6;
+  --tile-text: #201d18;
+  --tile-label: #5f594f;
+  --tile-good: #1f7434;
+  --tile-mesos: #8a5000;
+  --tile-exp-line: #b08800;
+  --tile-mesos-line: #c77700;
+  --window-line: rgba(40, 30, 12, 0.45);
+
+  --card-shadow: 0 2px 5px rgb(54 42 28 / .07);
+  --control-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 1px 3px rgba(50, 35, 15, 0.14);
+  --go-shadow: 0 4px 12px rgba(150, 95, 0, 0.3);
+  --shadow: 0 4px 14px rgba(50, 35, 15, 0.2);
+  --shadow-lg: 0 18px 48px rgba(50, 35, 15, 0.32), 0 2px 8px rgba(50, 35, 15, 0.18);
+  --scroll-thumb: rgba(60, 45, 20, 0.22);
+  --scroll-thumb-hover: rgba(60, 45, 20, 0.36);
+}

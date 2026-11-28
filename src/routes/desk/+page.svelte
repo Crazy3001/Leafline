@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { websiteDesk } from "$lib/website/desk.svelte";
   // The desk view: Leafline laid out for a wide window, often on a second screen but just as well
   // beside a windowed game. A sidebar picks one view at a time: the overlay's five tabs, each
   // laid out for the width, Look up, the build planner, a tool, or the player's own columns.
@@ -11,6 +12,8 @@
   import { backend } from "$lib/api";
   import Compass from "$lib/components/desk/Compass.svelte";
   import DeskColumns from "$lib/components/desk/DeskColumns.svelte";
+  import DeskReading from "$lib/components/desk/DeskReading.svelte";
+  import DeskPickups from "$lib/components/desk/DeskPickups.svelte";
   import DeskBar from "$lib/components/desk/DeskBar.svelte";
   import DeskSidebar from "$lib/components/desk/DeskSidebar.svelte";
   import DeskTools from "$lib/components/desk/DeskTools.svelte";
@@ -64,6 +67,8 @@
   import type { PinStatus } from "$lib/types";
   import { can, isWeb } from "$lib/platform";
 
+  const webDesk = $derived(websiteDesk());
+
   // Links to the training log and the planner open here, not in windows of their own.
   deskWindow.active = true;
 
@@ -86,6 +91,17 @@
     go("train");
   }
   let folded = $state(loadFolded());
+  let width = $state(0);
+  let smallExpanded = $state(false);
+  const small = $derived(webDesk && width > 0 && width < 760);
+  const rail = $derived(small ? !smallExpanded : folded);
+  function toggleRail() {
+    if (small) smallExpanded = !smallExpanded;
+    else {
+      folded = !folded;
+      saveFolded(folded);
+    }
+  }
   /** Where a link took you from, for the Back button. */
   let from = $state<DeskView | null>(null);
   let onTop = $state(false);
@@ -144,6 +160,7 @@
 
   /** Shows a view picked in the sidebar. */
   function pick(next: DeskView) {
+    smallExpanded = false;
     from = null;
     view = next;
     saveView(next);
@@ -326,17 +343,14 @@
 </script>
 
 <svelte:head><title>{isWeb ? "Leafline" : "Leafline — Desk view"}</title></svelte:head>
-<svelte:window onkeydown={keys} />
+<svelte:window bind:innerWidth={width} onkeydown={keys} />
 
-<div class="desk">
+<div class="desk" class:small class:expanded={small && smallExpanded}>
   <DeskSidebar
     {view}
     onview={pick}
-    {folded}
-    onfold={() => {
-      folded = !folded;
-      saveFolded(folded);
-    }}
+    folded={rail}
+    onfold={toggleRail}
     zoom={prefs.zoom}
     onzoom={(z) => {
       prefs.zoom = z;
@@ -345,22 +359,24 @@
   />
 
   <div class="main">
-    <!-- Who you are, the level and the session's numbers, over every view, Now too. -->
-    <DeskBar />
-    <!-- The website, while it isn't reading the game: how to start, or what's in the way. -->
-    <ShareBanner />
+    {#if !webDesk}<DeskBar /><ShareBanner />{/if}
     <div class="top">
+      {#if webDesk}
+        <h1>{viewName(view)}</h1>
+        <DeskReading />
+        <span class="spacer"></span>
+      {/if}
       {#if from}
         <button class="pill" onclick={back}><ArrowLeft size={14} />Back to {viewName(from)}</button>
       {/if}
       {#if view !== "lookup"}
         <DeskSearch bind:this={deskSearch} onopen={openFound} onwords={searchWords} filter={view === "quests" ? questFilter : null} />
       {/if}
-      <!-- The compass: the map you're on and its portals, the next one lit on a trip. One line in
-           the row; its map floats under it on hover or click, so the page below stays put. -->
-      <span class="spacer"></span>
-      <div class="compass-slot"><Compass bar onpick={() => go("map")} /></div>
-      <span class="spacer"></span>
+      {#if !webDesk}
+        <span class="spacer"></span>
+        <div class="compass-slot"><Compass bar onpick={() => go("map")} /></div>
+        <span class="spacer"></span>
+      {/if}
       {#if can.popOut}<button
         class="pill"
         aria-pressed={poppedOut}
@@ -375,6 +391,11 @@
         onclick={toggleOnTop}>{#if onTop}<PinOff size={14} />{:else}<Pin size={14} />{/if}</button
       >{/if}
     </div>
+    {#if webDesk}
+      <DeskBar />
+      <ShareBanner />
+      <div class="compass-slot"><Compass bar onpick={() => go("map")} /></div>
+    {/if}
     <div class="view" class:narrow={narrowViews.includes(view)} class:full={view === "planner" || view === "layout"} aria-label={viewName(view)}>
       {#key view}
         {#if view === "now"}
@@ -390,6 +411,7 @@
               <div class="now-next"><NextUp onme={() => go("me")} /></div>
               <div class="now-quests"><DeskQuests ongo={() => go("quests")} /></div>
             </div>
+            {#if webDesk}<div class="now-pickups"><DeskPickups ongo={() => { pickTrain("session"); go("train"); }} /></div>{/if}
           </div>
         {:else if view === "quests"}
           <div class="stack"><PanelView panel="quests" analysis={live.analysis} session={live.session} roomy topSearch /></div>
@@ -472,22 +494,71 @@
     flex: 1;
   }
 
-  /* Between the search and the buttons, centred, as wide as the room allows. */
-  .compass-slot {
+  :global(:where(html[data-theme^="website-"])) .top {
+    flex-wrap: wrap;
+    min-height: 54px;
+  }
+
+  :global(:where(html[data-theme^="website-"])) .top h1 {
+    font: 700 var(--text-xl)/1 var(--font-display);
+    margin: 0 8px 0 0;
+    letter-spacing: -.04em;
+  }
+
+  :global(:where(html[data-theme^="website-"])) .top :global(.wrap) {
+    flex-basis: 290px;
+  }
+
+  :global(:where(html:not([data-theme^="website-"]))) .compass-slot {
     flex: 0 1 420px;
     min-width: 220px;
     display: flex;
     justify-content: center;
   }
 
-  /* A narrow window: the compass gets a line of its own under the search and buttons. */
+  :global(:where(html[data-theme^="website-"])) .compass-slot {
+    margin: 10px var(--space-4) 14px;
+  }
+
   @container desk-main (max-width: 760px) {
-    .top {
+    :global(:where(html:not([data-theme^="website-"]))) .top {
       flex-wrap: wrap;
     }
 
-    .compass-slot {
+    :global(:where(html:not([data-theme^="website-"]))) .compass-slot {
       order: 1;
+      flex: 1 1 100%;
+      min-width: 0;
+    }
+  }
+
+  :global(:where(html[data-theme^="website-"])) .small .main {
+    overflow-y: auto;
+    display: block;
+  }
+
+  :global(:where(html[data-theme^="website-"])) .small .view {
+    overflow: visible;
+  }
+
+  :global(:where(html[data-theme^="website-"])) .small.expanded > :global(aside) {
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: 40;
+    box-shadow: var(--shadow-lg);
+  }
+
+  :global(:where(html[data-theme^="website-"])) .small.expanded .main {
+    margin-left: 60px;
+  }
+
+  @container desk-main (max-width: 540px) {
+    :global(:where(html[data-theme^="website-"])) .top {
+      gap: 6px;
+    }
+
+    :global(:where(html[data-theme^="website-"])) .top :global(.wrap) {
+      order: 2;
       flex: 1 1 100%;
       min-width: 0;
     }
@@ -562,10 +633,6 @@
     overflow: hidden;
   }
 
-  /*
-   * A view's cards flow into columns as wide as the window allows, top to bottom then across,
-   * so a wide screen holds them side by side and a narrow one stacks them.
-   */
   .flow {
     columns: 3 400px;
     column-gap: var(--space-3);
@@ -584,17 +651,11 @@
     margin: 0 0 var(--space-3);
   }
 
-  /* One card under another, as wide as the window: Quests, whose cards sit side by side inside. */
   .stack :global(.card) {
     margin-left: 0;
     margin-right: 0;
   }
 
-  /*
-   * Now, on a wide desk: this map over the session's chart in the left half, Next up and Quests a
-   * quarter each beside them, each as tall as it needs. Narrower, Next up and Quests share the right
-   * half, one over the other; a phone's width stacks the map, Next up, Quests, then the session.
-   */
   .now {
     display: grid;
     grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr);
@@ -602,28 +663,57 @@
     align-items: start;
   }
 
+  :global(:where(html[data-theme^="website-"])) .now {
+    grid-template-columns: minmax(0, 1.24fr) minmax(0, 1fr);
+    grid-template-areas: "map tasks" "trend pickups";
+  }
+
   .now-left {
     display: flex;
+  }
+
+  :global(:where(html:not([data-theme^="website-"]))) .now-left {
     flex-direction: column;
     gap: var(--space-4);
     min-width: 0;
+  }
+
+  :global(:where(html[data-theme^="website-"])) .now-left {
+    display: contents;
+  }
+
+  :global(:where(html[data-theme^="website-"])) .now-map {
+    grid-area: map;
   }
 
   .now-right {
     display: contents;
   }
 
-  /* Panels' own side margins are for the overlay; the grid spaces them here. */
+  :global(:where(html[data-theme^="website-"])) .now-right {
+    grid-area: tasks;
+    display: grid;
+    gap: var(--space-4);
+  }
+
+  :global(:where(html[data-theme^="website-"])) .now-session {
+    grid-area: trend;
+  }
+
+  :global(:where(html[data-theme^="website-"])) .now-pickups {
+    grid-area: pickups;
+  }
+
   .now :global(.card) {
     margin: 0;
   }
 
   @container desk-main (max-width: 1430px) {
-    .now {
+    :global(:where(html:not([data-theme^="website-"]))) .now {
       grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     }
 
-    .now-right {
+    :global(:where(html:not([data-theme^="website-"]))) .now-right {
       display: flex;
       flex-direction: column;
       gap: var(--space-4);
@@ -632,29 +722,88 @@
   }
 
   @container desk-main (max-width: 760px) {
-    .now {
+    :global(:where(html:not([data-theme^="website-"]))) .now {
       grid-template-columns: minmax(0, 1fr);
     }
 
-    .now-left,
-    .now-right {
+    :global(:where(html:not([data-theme^="website-"]))) .now-left,
+    :global(:where(html:not([data-theme^="website-"]))) .now-right {
       display: contents;
     }
 
-    .now-map {
+    :global(:where(html:not([data-theme^="website-"]))) .now-map {
       order: 1;
     }
 
-    .now-next {
+    :global(:where(html:not([data-theme^="website-"]))) .now-next {
       order: 2;
     }
 
-    .now-quests {
+    :global(:where(html:not([data-theme^="website-"]))) .now-quests {
       order: 3;
     }
 
-    .now-session {
+    :global(:where(html:not([data-theme^="website-"]))) .now-session {
       order: 4;
+    }
+  }
+
+  :global(:where(html[data-theme^="website-"])) .now > * {
+    min-width: 0;
+  }
+
+  :global(:where(html[data-theme^="website-"])) .now-session :global(.strip) {
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 8px var(--space-4);
+    margin: -12px -16px 2px;
+    border-bottom: 1px solid var(--border);
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    background: linear-gradient(to right, var(--surface-2), var(--surface));
+  }
+
+  :global(:where(html[data-theme^="website-"])) .now-session :global(.grid) {
+    stroke: var(--border);
+    stroke-dasharray: 4 4;
+  }
+
+  :global(:where(html[data-theme^="website-"])) .now-session :global(.band) {
+    fill: var(--hover);
+  }
+
+  :global(:where(html[data-theme^="website-"])) .now-session :global(.chart svg) {
+    overflow: hidden;
+  }
+
+  @container desk-main (max-width: 360px) {
+    :global(:where(html[data-theme^="website-"])) .now-right {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    :global(:where(html[data-theme^="website-"])) .now :global(.t) {
+      flex-wrap: wrap;
+    }
+  }
+
+  @container desk-main (max-width: 800px) {
+    :global(:where(html[data-theme^="website-"])) .now {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-areas: "map" "tasks" "trend" "pickups";
+    }
+  }
+
+  @media (max-height: 640px) {
+    :global(:where(html[data-theme^="website-"])) .main {
+      overflow-y: auto;
+    }
+
+    :global(:where(html[data-theme^="website-"])) .main > * {
+      flex-shrink: 0;
+    }
+
+    :global(:where(html[data-theme^="website-"])) .view:not(.full) {
+      overflow: visible;
+      flex: none;
     }
   }
 
