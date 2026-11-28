@@ -7,6 +7,7 @@
 </script>
 
 <script lang="ts">
+  import { websiteDesk } from "$lib/website/desk.svelte";
   // The desk's compass, in the top row of every view: the map you're on, its picture
   // with every portal marked where it stands (CompassMap), or, as the player picks, a band of its
   // portals beside it with the small boxes that show where each stands. With a place set
@@ -14,10 +15,10 @@
   // leads and how far is left; without one, each portal opens its map's card, whose Go sets it.
   // The line opens every portal by name and the route. It follows the map the wayfinder last
   // placed you on (wayfinder.svelte.ts). Information only: Leafline never draws in the game, and
-  // the player walks the way themselves. In the top row (`bar`) it is one line, and the map or band
-  // floats under it, over the page, while the pointer is on it or it is open.
+  // the player walks the way themselves. In the desktop top row it is one line, and the map or band
+  // floats under it, over the page, while the pointer is on it or it is open. The website keeps the view inline.
   import { tip } from "$lib/tip.svelte";
-  import { Check, ChevronDown, Columns3, Image as Picture, MapPin, Navigation, X } from "@lucide/svelte";
+  import { Check, ChevronDown, Columns3, Image as Picture, MapPin, Minus, Navigation, Plus, X } from "@lucide/svelte";
 
   import CompassMap from "$lib/components/map/CompassMap.svelte";
   import ConnectionCompass from "$lib/components/map/ConnectionCompass.svelte";
@@ -46,6 +47,8 @@
     /** For a row of buttons: the line alone, the map floating under it on hover or click. */
     bar?: boolean;
   } = $props();
+
+  const websiteBar = $derived(bar && websiteDesk());
 
   watchDestination();
 
@@ -136,6 +139,7 @@
   );
 
   let open = $state(false);
+  let collapsed = $state(false);
   let root = $state<HTMLElement>();
   const drawerId = "compass-view";
   function outside(event: MouseEvent) {
@@ -170,11 +174,13 @@
     <CompassMap
       map={here}
       {picture}
+      compact={websiteBar}
+      nextDirection={step?.direction}
       exits={card?.exits ?? []}
       {next}
       {came}
-      height={line ? 72 : 112}
-      tallest={line ? 140 : 200}
+      height={websiteBar ? 78 : line ? 72 : 112}
+      tallest={websiteBar ? 86 : line ? 140 : 200}
       onportal={portalCard}
     />
   {:else if here}
@@ -217,6 +223,7 @@
             >{/if}
         </p>
         {#if route && route.steps.length}
+          {#if websiteBar && here}<p class="note">You’re here · {here.name}</p>{/if}
           <RouteSteps {route} current={trip.next} note={false} />
           <p class="note tabular">
             {route.steps.length} {route.steps.length === 1 ? "step" : "steps"}{#if route.walkSeconds != null && !route.steps.some((s) => s.travel)}, about
@@ -238,9 +245,10 @@
       {/if}
 {/snippet}
 
-<div class="compass" class:line class:bar class:open class:portals={look === "portals"} class:going={dest && step} bind:this={root}>
+<div class="compass" class:line class:bar class:inline-view={websiteBar && here != null} class:open class:portals={look === "portals"} class:going={dest && step} bind:this={root}>
   {#if !bar}{@render view()}{/if}
   <div class="foot">
+    {#if websiteBar}<span class="route-icon" aria-hidden="true"><Navigation size={20} /></span>{/if}
     <button
       class="hub-btn"
       aria-expanded={open}
@@ -249,7 +257,7 @@
       onclick={() => (open = !open)}
     >
       <span class="here-name">
-        {here?.name ?? waiting}{#if here && !reading}<span class="seen">last seen</span>{:else if here && trip.unsure}<span
+        {#if websiteBar && step}{step.travel?.service ?? (step.direction === "west" ? "West portal" : step.direction === "east" ? "East portal" : "Next portal")} → {step.to.name}{:else}{here?.name ?? waiting}{/if}{#if here && !reading}<span class="seen">Waiting for map read</span>{:else if here && trip.unsure}<span
             class="seen">unclear</span
           >{/if}
       </span>
@@ -258,9 +266,10 @@
       {:else if dest}
         <span class="sub" class:warn={trip.lost}>
           {#if step}
-            <b>Next:</b>
+            {#if websiteBar}{here?.name} · {left} {left === 1 ? "map" : "maps"} to {dest.name}
+            {:else}<b>Next:</b>
             {step.travel ? `${step.travel.service} →` : "→"}
-            {step.to.name} · {left} {left === 1 ? "map" : "maps"} to {dest.name}
+            {step.to.name} · {left} {left === 1 ? "map" : "maps"} to {dest.name}{/if}
           {:else if trip.lost}
             No known way to {dest.name}
           {:else if here}
@@ -272,8 +281,18 @@
       {:else if here?.street && !line}
         <span class="sub faint">{here.street}</span>
       {/if}
-      <span class="chev" class:open aria-hidden="true"><ChevronDown size={12} /></span>
+      {#if !websiteBar || !dest}<span class="chev" class:open aria-hidden="true"><ChevronDown size={12} /></span>{/if}
     </button>
+    {#if websiteBar && here && !collapsed}
+      <div class="preview">{@render view()}</div>
+    {/if}
+    <div class="compass-actions">
+    {#if websiteBar && dest}
+      <button class="route-control" onclick={() => (open = !open)} aria-expanded={open}>Full route <ChevronDown size={14} /></button>
+      <button class="route-control" onclick={() => (collapsed = !collapsed)} aria-label={collapsed ? "Expand GPS" : "Collapse GPS"} aria-expanded={!collapsed} use:tip={collapsed ? "Expand GPS" : "Collapse GPS"}>
+        {#if collapsed}<Plus size={14} />{:else}<Minus size={14} />{/if}
+      </button>
+    {/if}
     {#if here}
       <div class="looks" role="radiogroup" aria-label="Compass shows">
         <button role="radio" aria-checked={look === "map"} aria-label="The map's picture" use:tip={"The map's picture"} onclick={() => pickLook("map")}
@@ -290,12 +309,13 @@
       >
     {:else}
       <button class="end" aria-label="Pick a place to head for" use:tip={"Pick a place to head for"} onclick={onpick}
-        ><Navigation size={12} /></button
+        ><Navigation size={12} />{#if websiteBar}Route{/if}</button
       >
     {/if}
+    </div>
   </div>
 
-  {#if bar && (here || open)}
+  {#if bar && !websiteBar && (here || open)}
     <!-- Floats over the page from the line; its top padding bridges the gap so hover holds. -->
     <div class="float">
       {#if here}<div class="float-card">{@render view()}</div>{/if}
@@ -303,13 +323,12 @@
     </div>
   {/if}
 
-  {#if open && !bar}
+  {#if open && (!bar || websiteBar)}
     <div class="drawer" id={drawerId}>{@render drawer()}</div>
   {/if}
 </div>
 
 <style>
-  /* A card of fixed size: the map, and a line under it. */
   .compass {
     position: relative;
     display: flex;
@@ -323,8 +342,7 @@
     background: var(--surface);
   }
 
-  /* The band of portals needs more room across than the picture. */
-  .compass.portals:not(.line) {
+  .compass.portals:not(.line, .bar) {
     width: 580px;
   }
 
@@ -338,7 +356,6 @@
     padding: var(--space-1);
   }
 
-  /* In the top row: as tall as the row's buttons, as wide as the room between them allows. */
   .compass.bar {
     width: 100%;
     justify-content: center;
@@ -347,11 +364,147 @@
     border-radius: var(--radius-pill);
   }
 
+  :global(:where(html[data-theme^="website-"])) .compass.bar {
+    padding: 9px 12px;
+    min-height: 52px;
+    border-radius: var(--radius);
+    background: var(--surface);
+  }
+
+  :global(:where(html[data-theme^="website-"])) .route-icon {
+    display: grid;
+    place-items: center;
+    padding: 0 12px 0 4px;
+    margin-right: 6px;
+    border-right: 1px solid var(--control-line);
+    color: var(--accent-text);
+  }
+
+  :global(:where(html[data-theme^="website-"])) .bar .here-name {
+    color: var(--text);
+    font-size: var(--text-xl);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  :global(:where(html[data-theme^="website-"])) .bar .sub {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  :global(:where(html[data-theme^="website-"])) .bar .end {
+    width: auto;
+    min-width: 30px;
+    height: 30px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    padding-inline: 8px;
+    background: var(--surface);
+    border-radius: var(--radius-sm);
+  }
+
+  .compass.bar.inline-view .foot {
+    display: grid;
+    grid-template-columns: auto fit-content(44%) minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-3);
+  }
+
+  .inline-view .compass-actions {
+    grid-column: -2;
+    justify-self: end;
+  }
+
+  .inline-view.going .hub-btn {
+    padding-right: 0;
+  }
+
+  .inline-view .preview {
+    padding-left: 6px;
+  }
+
+  .compass-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+  }
+
+  .inline-view.portals .preview {
+    width: max-content;
+    max-width: 100%;
+    padding-left: 13px;
+  }
+
+  .inline-view.portals .preview :global(.strip .slot) {
+    flex: 0 1 auto;
+  }
+
+  @container desk-main (max-width: 860px) {
+    .compass.bar.inline-view .foot {
+      grid-template-columns: auto minmax(0, 1fr) auto;
+    }
+
+    .compass.bar.inline-view .preview {
+      grid-column: 1 / -1;
+      grid-row: 2;
+      padding-left: 0;
+    }
+  }
+
+  @container desk-main (max-width: 540px) {
+    .compass.bar.inline-view .foot {
+      grid-template-columns: auto minmax(0, 1fr);
+    }
+
+    .inline-view .compass-actions {
+      grid-column: 1 / -1;
+    }
+  }
+
+  @container desk-main (max-width: 400px) {
+    .inline-view.portals .preview :global(.strip) {
+      flex-direction: column;
+      align-items: stretch;
+      gap: var(--space-1);
+    }
+
+    .inline-view.portals .preview :global(.slot) {
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    .inline-view.portals .preview :global(.wire) {
+      display: none;
+    }
+
+    .inline-view.portals .preview :global(.strip .node) {
+      max-width: 100%;
+    }
+
+    .inline-view .compass-actions {
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+  }
+
+  .route-control {
+    display: inline-flex; align-items: center; gap: 4px; padding: 8px; border: 1px solid var(--control-line); border-radius: var(--radius-sm); background: var(--surface); color: var(--accent-text); cursor: pointer; white-space: nowrap;
+  }
+
+  .preview {
+    min-width: 0;
+  }
+
+  :global(:where(html[data-theme^="website-"])) .bar .looks {
+    background: var(--surface);
+  }
+
   .compass.bar .hub-btn {
     line-height: 1.2;
   }
 
-  /* The map or band, under the line over the page, while pointed at or open. */
   .float {
     position: absolute;
     top: 100%;
@@ -527,13 +680,11 @@
     outline-offset: 1px;
   }
 
-  /* The band: the pin is all its middle holds, so it needs no width of its own. */
   .compass :global(.strip .hub) {
     min-width: 0;
     padding: var(--space-1);
   }
 
-  /* A phone: the band's portals keep to what fits, the next one too. */
   .compass.line :global(.strip .node),
   .compass.line :global(.strip .node.next) {
     min-width: 44px;
@@ -552,7 +703,6 @@
     color: var(--text);
   }
 
-  /* The whole view, opened under the compass over the page. */
   .drawer {
     position: absolute;
     top: calc(100% + var(--space-1-5));
@@ -569,7 +719,6 @@
     transform: translateX(-50%);
   }
 
-  /* Opened in the top row: under the floating map, in the same column. */
   .drawer.in-float {
     position: static;
     width: auto;

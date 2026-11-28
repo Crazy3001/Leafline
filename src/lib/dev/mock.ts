@@ -1,13 +1,16 @@
 // Stand-in backend for designing the UI in a plain browser (`npm run dev`). Every analysis
 // returns a saved real result.
 
+import { isWeb } from "../platform";
 import type { Backend } from "../api";
+import { palette } from "../ui/themes";
 import type {
   WholeQuest,
   Analysis,
   BagCheck,
   BaseStats,
   CharacterLook,
+  MonsterDrops,
   ItemNote,
   LoggedDrop,
   MapNote,
@@ -77,7 +80,12 @@ import { sampleSavedSessions, sampleTimelines, withTimeline } from "./sample-tra
  */
 interface Preview {
   analysis?: Analysis;
-  session?: SessionSummary;
+  session?: Partial<SessionSummary>;
+  looks?: CharacterLook[];
+  liveStatus?: LiveStatus;
+  drops?: MonsterDrops[];
+  destination?: Destination;
+  questLog?: QuestLog;
   map?: MapMatch;
   guide?: Guide;
   spots?: TrainingSpots;
@@ -92,7 +100,7 @@ const preview =
   (globalThis as { __LEAFLINE_PREVIEW__?: Preview }).__LEAFLINE_PREVIEW__ ??
   (typeof location !== "undefined" && new URLSearchParams(location.search).has("empty") ? { empty: true } : undefined);
 const sampleAnalysis = preview?.analysis ?? (sample as unknown as Analysis);
-const sampleSessionSummary = preview?.session ?? withTimeline(sampleSession as unknown as SessionSummary);
+const sampleSessionSummary = { ...withTimeline(sampleSession as unknown as SessionSummary), ...preview?.session };
 
 const status: OverlayStatus = {
   visible: true,
@@ -189,13 +197,13 @@ function fakeLook(hair: string, shirt: string): string {
 }
 
 /** Looks kept for the made-up characters: Leafling's and Mossbank's, none for Fernwick. */
-let mockLooks: CharacterLook[] | null = null;
+let mockLooks: CharacterLook[] | null = preview?.looks ?? null;
 function looksNow(): CharacterLook[] {
   mockLooks ??= [
     { name: "Leafling", src: fakeLook("#c9772e", "#4f9a5e"), width: 18, height: 34, readAt: Math.floor(Date.now() / 1000) - 3 * 3600 },
     { name: "Mossbank", src: fakeLook("#3d3a38", "#b8483f"), width: 18, height: 34, readAt: Math.floor(Date.now() / 1000) - 5 * 86400 },
   ];
-  return mockLooks.filter((l) => mockNames.includes(l.name));
+  return mockLooks.filter((l) => mockNames.includes(l.name) || l.name === preview?.session?.name);
 }
 const knownHandlers: (() => void)[] = [];
 
@@ -321,6 +329,16 @@ function mockTravelInfo(): TravelInfo {
   };
 }
 
+// Settings and Desk are separate tabs in the browser mock.
+const MOCK_THEME_KEY = "leafline.mock.theme";
+function mockTheme() {
+  try {
+    return isWeb ? palette(localStorage.getItem(MOCK_THEME_KEY)) : "focus-dark";
+  } catch {
+    return "focus-dark";
+  }
+}
+
 let displaySettings: DisplaySettings = {
   opacity: 1,
   scale: 1,
@@ -334,7 +352,7 @@ let displaySettings: DisplaySettings = {
   setupDone: true,
   updateCheck: false,
   showPictures: true,
-  theme: "focus-dark",
+  theme: mockTheme(),
   buildRules: { apPerLevel: 5, spPerLevel: 3, beginnerSpPerLevel: 1, advancementSp: 1, firstJobLevel: 10, secondJobLevel: 30 },
 };
 
@@ -631,7 +649,7 @@ const mockPlan = (build: Build): BuildPlan => {
 };
 const newestBuild = () => [...mockBuilds].sort((a, b) => b.usedAt - a.usedAt)[0];
 
-let liveStatus: LiveStatus = { state: "off" };
+let liveStatus: LiveStatus = preview?.liveStatus ?? { state: "off" };
 const sightHandlers: ((sight: Sight) => void)[] = [];
 const sightStarted = Date.now() / 1000 - 600;
 /** A dev change to the picture, made with `__leafline.picture(...)`. */
@@ -667,6 +685,11 @@ const mockWindows: GameWindow[] = [
   { id: 2, title: "Inbox - Mail", class: "ApplicationFrameWindow", width: 1280, height: 900, likelyGame: false },
 ];
 const settingsHandlers: ((settings: DisplaySettings) => void)[] = [];
+if (isWeb && typeof window !== "undefined") window.addEventListener("storage", (event) => {
+  if (event.key !== MOCK_THEME_KEY) return;
+  displaySettings = { ...displaySettings, theme: palette(event.newValue) };
+  settingsHandlers.forEach((h) => h(displaySettings));
+});
 
 /** Whether the mock drop table has been downloaded. */
 let dropsDownloaded = false;
@@ -678,7 +701,7 @@ const pinsChanged = () => pinHandlers.forEach((h) => h({ ...pins, pinned: [...pi
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** "Go here" in this browser tab, as src-tauri/src/app/nav.rs keeps it. */
-let nav: NavState = { destination: null, recent: [] };
+let nav: NavState = { destination: preview?.destination ?? null, recent: [] };
 const navHandlers: ((nav: NavState) => void)[] = [];
 const samePlace = (a: Destination, b: Destination) =>
   a.kind === b.kind &&
@@ -882,7 +905,7 @@ export const mockBackend: Backend = {
   },
   async monsterDrops(monsters) {
     await delay(900);
-    return sampleDrops(monsters);
+    return preview?.drops?.filter((m) => monsters.includes(m.monster)) ?? sampleDrops(monsters);
   },
   async questGuide(quests) {
     if (!mapStatus.ready) return null;
@@ -1381,7 +1404,9 @@ export const mockBackend: Backend = {
     return { quests, total: quests.length };
   },
   questRegions: async () => ["Fern Isle", "Mossbank"],
-  questLog: async () => mockQuestLog(),
+  questLog: async () => preview?.questLog ?? (preview?.empty && !mockCount
+    ? { character: null, quests: [], looks: [], regions: [] }
+    : mockQuestLog()),
   forgetQuestLog: async () => {},
   questRegionTotals: async () => [
     { region: "Fern Isle", quests: 1 },
@@ -1603,11 +1628,20 @@ export const mockBackend: Backend = {
   }),
   pinStatus: async () => pins,
   async pinPanel(panel) {
+    if (isWeb && panel === "now") {
+      const { openPip } = await import("../platform/pip");
+      const opened = await openPip(() => {
+        pins.pinned = pins.pinned.filter((p) => p !== panel);
+        pinsChanged();
+      });
+      if (!opened) return pins;
+    }
     if (!pins.pinned.includes(panel)) pins.pinned.push(panel);
     pinsChanged();
     return pins;
   },
   async unpinPanel(panel) {
+    if (isWeb && panel === "now") (await import("../platform/pip")).closePip();
     pins.pinned = pins.pinned.filter((p) => p !== panel);
     pinsChanged();
     return pins;
@@ -1642,6 +1676,13 @@ export const mockBackend: Backend = {
   settings: async () => displaySettings,
   async updateSettings(settings) {
     const checkChanged = settings.updateCheck !== displaySettings.updateCheck;
+    if (isWeb && displaySettings.theme !== settings.theme) {
+      try {
+        localStorage.setItem(MOCK_THEME_KEY, settings.theme);
+      } catch {
+        // The current tab can still switch themes with storage disabled.
+      }
+    }
     displaySettings = { ...settings };
     settingsHandlers.forEach((h) => h(displaySettings));
     if (checkChanged) (settings.updateCheck ? mockUpdateCheck() : setUpdate({ state: "off" }));
@@ -1663,7 +1704,10 @@ export const mockBackend: Backend = {
     statusHandlers.forEach((h) => h({ ...status }));
   },
   async showSettings() {
-    window.open("/settings", "_blank");
+    if (isWeb) {
+      const { goto } = await import("$app/navigation");
+      await goto(`/settings${location.search}`);
+    } else window.open("/settings", "_blank");
   },
   async showSetup() {
     window.open("/setup", "_blank");

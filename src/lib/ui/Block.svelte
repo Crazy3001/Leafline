@@ -1,21 +1,22 @@
 <script lang="ts">
   // One section of a panel: a heading with an optional aside, then its content, ruled off from
   // the next. Panels are a stack of these.
-  import type { Snippet } from "svelte";
+  import type { Component, Snippet } from "svelte";
 
   let {
     id,
     title,
+    icon: Icon,
     aside,
     last = false,
     children,
-  }: { id?: string; title?: string; aside?: Snippet; last?: boolean; children: Snippet } = $props();
+  }: { id?: string; title?: string; icon?: Component<{ size?: number }>; aside?: Snippet; last?: boolean; children: Snippet } = $props();
 </script>
 
 <section {id} class="block card" class:last>
   {#if title || aside}
     <header class="strip">
-      {#if title}<h2 class="strip-title">{title}</h2>{/if}
+      {#if title}<h2 class="strip-title">{#if Icon}<span class="icon"><Icon size={17} /></span>{/if}{title}</h2>{/if}
       {#if aside}<span class="aside">{@render aside()}</span>{/if}
     </header>
   {/if}
@@ -50,6 +51,8 @@
     justify-content: space-between;
     margin: 0;
   }
+
+  .icon { display: inline-flex; vertical-align: -.15em; margin-right: 8px; color: var(--accent-text); }
 
   h2 {
     margin: 0;

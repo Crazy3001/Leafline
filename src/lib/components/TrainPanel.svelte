@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { websiteDesk } from "$lib/website/desk.svelte";
   // The Train tab, one of three views at a time, picked by chips. Session: the session being
   // played (rates, the level goal, how this map compares with your bests on it, the maps played, a
   // graph of the whole session), or before one starts, how it starts and the goal. Where to
@@ -7,6 +8,7 @@
   import TypedSessionCard from "./TypedSessionCard.svelte";
   import { tip } from "$lib/tip.svelte";
   import Ref from "$lib/components/Ref.svelte";
+  import { ChartNoAxesCombined } from "@lucide/svelte";
   import SessionControls from "./SessionControls.svelte";
   import { ArrowDown, Info } from "@lucide/svelte";
 
@@ -47,6 +49,8 @@
   import ExpBar from "$lib/ui/ExpBar.svelte";
   import Segmented from "$lib/ui/Segmented.svelte";
   import Stat from "$lib/ui/Stat.svelte";
+
+  const webDesk = $derived(websiteDesk());
 
   let {
     level,
@@ -171,7 +175,7 @@
   const percent = $derived(session?.percent ?? null);
 
   const points = $derived(session ? chartPoints(session.timeline ?? [], metric, percentOnly) : []);
-  const chartColor = $derived(metric === "exp" ? "var(--exp)" : "var(--accent)");
+  const chartColor = $derived(metric === "exp" && only === "chart" && webDesk ? "var(--trend)" : metric === "exp" ? "var(--exp)" : "var(--accent)");
 
   // Rows worth showing: some time or some gain, towns marked.
   const sessionMaps = $derived(
@@ -543,7 +547,7 @@
 {/if}
 
 {#if tracking && session && headline && onChart && !glance}
-  <Block title="This session">
+  <Block title={only === "chart" && webDesk ? "Session trend" : "This session"} icon={only === "chart" && webDesk ? ChartNoAxesCombined : undefined}>
     {#snippet aside()}
       <Segmented
         size="sm"
@@ -580,7 +584,7 @@
   </Block>
 {:else if only === "chart" && !glance}
   <!-- Now keeps the card's place before a session, saying what fills it. -->
-  <Block title="This session">
+  <Block title={webDesk ? "Session trend" : "This session"} icon={webDesk ? ChartNoAxesCombined : undefined}>
     <p class="caption">Starts with your first EXP. The graph follows after 5 minutes of play.</p>
   </Block>
 {/if}

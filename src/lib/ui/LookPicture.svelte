@@ -12,7 +12,7 @@
     look: CharacterLook;
     /** The square box it fills, in CSS pixels. */
     size: number;
-    crop?: "bust" | "whole";
+    crop?: "bust" | "whole" | "fit";
   } = $props();
 
   const scale = $derived.by(() => {
@@ -32,6 +32,17 @@
     flex: none;
     justify-content: center;
     overflow: hidden;
+  }
+
+  .fit {
+    max-width: 100%;
+  }
+
+  .fit img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    object-position: center bottom;
   }
 
   .whole {

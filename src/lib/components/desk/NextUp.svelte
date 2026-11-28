@@ -1,12 +1,16 @@
 <script lang="ts">
+  import { websiteDesk } from "$lib/website/desk.svelte";
   // Next up: a short list of what's worth doing now, the best first, each with one button (see
   // nextup.svelte.ts for what goes in it). Suggestions to act on, never alerts.
   import { Footprints, Gift, Plus, Sparkles } from "@lucide/svelte";
 
+  import Pic from "$lib/ui/Pic.svelte";
   import GoButton from "$lib/components/GoButton.svelte";
   import Ref from "$lib/components/Ref.svelte";
   import { nextSteps, watchNextUp } from "$lib/nextup.svelte";
   import TitledCard from "$lib/ui/TitledCard.svelte";
+
+  const webDesk = $derived(websiteDesk());
 
   let { onme }: { onme: () => void } = $props();
 
@@ -16,15 +20,22 @@
   const ICONS = { handin: Gift, ap: Plus, hunt: Footprints };
 </script>
 
-<TitledCard title="Next up" icon={Sparkles} tone="leaf">
-  {#snippet aside()}best first{/snippet}
+<TitledCard title="Next up" icon={Sparkles}>
+  {#snippet aside()}{#if !webDesk}best first{/if}{/snippet}
   {#if steps.length}
     <ol class="steps">
       {#each steps as s, i (s.key)}
         {@const Icon = ICONS[s.kind]}
         <li class="step {s.kind}" class:top={i === 0}>
-          <span class="ic" aria-hidden="true"><Icon size={18} /></span>
-          <span class="t">{s.title}</span>
+          <span class="ic" aria-hidden="true">
+            {#if webDesk && s.kind === "handin" && s.npc}
+              <Pic kind="npc" name={s.npc} size={44}>{#snippet fallback()}<Icon size={20} />{/snippet}</Pic>
+            {:else}<Icon size={20} />{/if}
+          </span>
+          <span class="t">
+            {#if webDesk && s.kind === "handin" && s.npc}<span class="badge good">Ready to hand in</span>{/if}
+            {s.title}
+          </span>
           <span class="d">
             {#if s.kind === "handin"}
               {#if s.npc}To <Ref kind="npc" name={s.npc} />{#if s.map}{" "}· <Ref kind="map" id={s.map.id} name={s.map.name} />{/if}{:else}Ready to hand in{/if}
@@ -70,7 +81,13 @@
     background: var(--surface-2);
   }
 
-  .step.top {
+  :global(:where(html[data-theme^="website-"])) .step {
+    grid-template-columns: 46px minmax(0, 1fr) auto;
+    padding: 5px 0;
+    background: transparent;
+  }
+
+  :global(:where(html:not([data-theme^="website-"]))) .step.top {
     background: color-mix(in srgb, var(--exp) 15%, var(--surface-2));
   }
 
@@ -85,6 +102,13 @@
     color: var(--accent-text);
   }
 
+  :global(:where(html[data-theme^="website-"])) .ic {
+    grid-column: 1;
+    grid-row: 1 / 3;
+    width: 46px;
+    height: 46px;
+  }
+
   .handin .ic {
     background: color-mix(in srgb, var(--exp) 22%, transparent);
     color: var(--exp-text);
@@ -95,11 +119,23 @@
     color: var(--ref-mob);
   }
 
+  :global(:where(html[data-theme^="website-"])) .t .badge {
+    display: table;
+    margin-bottom: 3px;
+  }
+
   .t {
     overflow: hidden;
     font-weight: var(--weight-strong);
     text-overflow: ellipsis;
+  }
+
+  :global(:where(html:not([data-theme^="website-"]))) .t {
     white-space: nowrap;
+  }
+
+  :global(:where(html[data-theme^="website-"])) .t {
+    overflow-wrap: anywhere;
   }
 
   .d {
@@ -109,7 +145,34 @@
     color: var(--muted);
     font-size: var(--text-xs);
     text-overflow: ellipsis;
+  }
+
+  :global(:where(html:not([data-theme^="website-"]))) .d {
     white-space: nowrap;
+  }
+
+  :global(:where(html[data-theme^="website-"])) .d {
+    overflow-wrap: anywhere;
+  }
+
+  :global(:where(html[data-theme^="website-"])) .act :global(.go) {
+    min-height: 30px;
+    padding-inline: 10px;
+    gap: 5px;
+    background: var(--accent);
+    color: var(--accent-ink);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-strong);
+  }
+
+  :global(:where(html[data-theme^="website-"])) .act :global(.go.on) {
+    background: var(--accent-soft);
+    color: var(--accent-text-strong);
+  }
+
+  :global(:where(html[data-theme^="website-"])) .act :global(.go:focus-visible) {
+    outline: 2px solid var(--accent-text);
+    outline-offset: 2px;
   }
 
   .act {

@@ -7,9 +7,11 @@
   import { changeSettings, display } from "$lib/settings.svelte";
   import type { Theme } from "$lib/types";
 
-  import { THEMES } from "./theme.svelte";
+  import { choices, selectedTheme, themeAttribute } from "./theme.svelte";
 
   let { onpick }: { onpick?: (theme: Theme) => void } = $props();
+
+  const themes = $derived(choices());
 
   function pick(theme: Theme) {
     if (display.theme !== theme) void changeSettings({ theme });
@@ -17,24 +19,24 @@
   }
 
   function onkeydown(event: KeyboardEvent) {
-    const i = THEMES.findIndex((t) => t.id === display.theme);
+    const i = themes.findIndex((t) => t.id === selectedTheme());
     const step = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
     if (!step) return;
     event.preventDefault();
-    const next = THEMES[(i + step + THEMES.length) % THEMES.length];
+    const next = themes[(i + step + themes.length) % themes.length];
     pick(next.id);
     (event.currentTarget as HTMLElement).querySelector<HTMLElement>(`[data-id="${next.id}"]`)?.focus();
   }
 </script>
 
 <div class="picker" role="radiogroup" aria-label="Look" tabindex="-1" {onkeydown}>
-  {#each THEMES as t (t.id)}
-    {@const on = display.theme === t.id}
+  {#each themes as t (t.id)}
+    {@const on = selectedTheme() === t.id}
     <button class="choice" class:on role="radio" aria-checked={on} tabindex={on ? 0 : -1} data-id={t.id} onclick={() => pick(t.id)}>
       <!-- A small window in this look. Decoration only: the name under it says which. -->
       <!-- The other looks are written as changes to Ember Dark, so each preview starts from it. -->
       <span class="base" data-theme="ember-dark" aria-hidden="true">
-      <span class="mini" data-theme={t.id}>
+      <span class="mini" data-theme={themeAttribute(t.id)}>
         <span class="m-head">
           <span class="m-ring"></span>
           <span class="m-lines"><i></i><i class="short"></i></span>

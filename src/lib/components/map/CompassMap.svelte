@@ -23,6 +23,8 @@
     exits,
     next = null,
     came = null,
+    compact = false,
+    nextDirection,
     height = 96,
     tallest = 200,
     onportal,
@@ -36,6 +38,8 @@
     next?: { portal: string | null; to: number } | null;
     /** The map the player was on before this one: the portals back to it are where they came in. */
     came?: number | null;
+    compact?: boolean;
+    nextDirection?: string | null;
     /** The box's height in pixels; its width is the space it's given. */
     height?: number;
     /** How tall the box may grow for a tall map, so it isn't a sliver. */
@@ -143,6 +147,12 @@
     return [...place("left"), ...place("right")];
   });
 
+  function markerName(m: Mark) {
+    if (!compact || !nextMarks.has(m)) return m.name;
+    const direction = nextDirection ?? m.exit?.direction;
+    return direction === "west" ? "West exit" : direction === "east" ? "East exit" : "Next exit";
+  }
+
   function title(m: Mark) {
     const what = m.exit?.hidden ? "Hidden portal" : door(m) ? "Door" : "Portal";
     const lead = nextMarks.has(m) ? "Next · " : cameMarks.has(m) ? "You came in here · " : "";
@@ -150,7 +160,8 @@
   }
 </script>
 
-<div class="box" class:rough={!placed} style:height="{boxHeight}px" bind:clientWidth={width}>
+<div class="box" class:rough={!placed} class:routing={compact && nextMarks.size > 0}
+  style:max-width={compact && placed ? `${(boxHeight - 2 * EDGE) / aspect + 2 * EDGE}px` : null} style:height="{boxHeight}px" bind:clientWidth={width}>
   {#if frame}
     <div class="layer" style:width="{frame.w}px" style:height="{frame.h}px" style:left="{frame.left}px" style:top="{frame.top}px">
       <!-- The frame hugs the map; the box's room around it stays the card's. -->
@@ -172,11 +183,11 @@
           style:left="{m.x * 100}%"
           style:top="{m.y * 100}%"
           aria-label={title(m)}
-          use:tip={label && !callouts ? null : title(m)}
+          use:tip={label && !callouts && !lit ? null : title(m)}
           onclick={(e) => onportal(m.to, e.currentTarget)}
         >
           <span class="dot"></span>
-          {#if label && !callouts}<span class="name">{#if entered}<LogIn size={10} />{/if}{m.name}</span>{/if}
+          {#if label && !callouts}<span class="name">{#if entered}<LogIn size={10} />{/if}{markerName(m)}</span>{/if}
         </button>
       {/each}
     </div>
@@ -205,7 +216,7 @@
         style:max-width="{(width - frame.w) / 2 - 10}px"
         aria-label={title(c.m)}
         onclick={(e) => onportal(c.m.to, e.currentTarget)}
-        ><span class="name">{#if cameMarks.has(c.m)}<LogIn size={10} />{/if}{c.m.name}</span></button
+        ><span class="name">{#if cameMarks.has(c.m)}<LogIn size={10} />{/if}{markerName(c.m)}</span></button
       >
     {/each}
   {/if}
@@ -294,6 +305,10 @@
   .hidden .dot {
     border-style: dashed;
     opacity: 0.6;
+  }
+
+  .routing .mark:not(.lit, .came, :hover, :focus-visible) .dot {
+    opacity: 0.45;
   }
 
   .mark:hover .dot {

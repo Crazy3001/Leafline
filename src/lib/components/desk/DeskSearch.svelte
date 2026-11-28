@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { websiteDesk } from "$lib/website/desk.svelte";
   // The desk's search box, typed in where it sits: matches drop down under it as you type, grouped
   // by kind with a picture and a line each, and chips with counts narrow them to one kind. Arrow
   // keys move, Enter opens the pick in Look up (a quest on the Quests page), Esc closes. With
@@ -238,7 +239,7 @@
     <input
       bind:this={box}
       type="search"
-      placeholder={filter?.placeholder ?? "Search items, monsters, maps, NPCs, quests…"}
+      placeholder={filter?.placeholder ?? (websiteDesk() ? "Search items, monsters, quests, or maps" : "Search items, monsters, maps, NPCs, quests…")}
       aria-label={filter?.label ?? "Search everything"}
       role="combobox"
       aria-expanded={showing}

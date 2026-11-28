@@ -50,11 +50,23 @@
     border-radius: var(--radius-lg);
   }
 
+  :global(:where(html[data-theme^="website-"])) .tcard {
+    padding: 0 var(--space-4) var(--space-4);
+  }
+
   .t {
     display: flex;
     align-items: center;
     gap: var(--space-2);
     min-width: 0;
+  }
+
+  :global(:where(html[data-theme^="website-"])) .t {
+    margin: 0 calc(-1 * var(--space-4));
+    padding: 9px var(--space-4);
+    background: linear-gradient(to right, var(--surface-2), var(--surface));
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    border-bottom: 1px solid var(--border);
   }
 
   h2 {
@@ -76,27 +88,33 @@
     border-radius: var(--radius);
   }
 
-  .gold {
+  :global(:where(html[data-theme^="website-"])) .badge-ic {
+    color: var(--accent-text);
+    width: 20px;
+    height: 24px;
+  }
+
+  :global(:where(html:not([data-theme^="website-"]))) .gold {
     background: color-mix(in srgb, var(--exp) 20%, transparent);
     color: var(--exp-text);
   }
 
-  .leaf {
+  :global(:where(html:not([data-theme^="website-"]))) .leaf {
     background: var(--accent-soft);
     color: var(--accent-text);
   }
 
-  .blue {
+  :global(:where(html:not([data-theme^="website-"]))) .blue {
     background: color-mix(in srgb, var(--ref-item) 18%, transparent);
     color: var(--ref-item);
   }
 
-  .rose {
+  :global(:where(html:not([data-theme^="website-"]))) .rose {
     background: color-mix(in srgb, var(--ref-mob) 18%, transparent);
     color: var(--ref-mob);
   }
 
-  .violet {
+  :global(:where(html:not([data-theme^="website-"]))) .violet {
     background: color-mix(in srgb, var(--ref-map) 18%, transparent);
     color: var(--ref-map);
   }
@@ -123,6 +141,10 @@
     font-size: var(--text-xs);
     font-weight: var(--weight-strong);
     cursor: pointer;
+  }
+
+  :global(:where(html[data-theme^="website-"])) .more {
+    color: var(--ref-item);
   }
 
   .more:hover {

@@ -121,7 +121,7 @@
         <span class="mark" aria-hidden="true">{#if on}<Check size={14} />{/if}</span>
         {#if faces}
           {@const look = lookOf(name)}
-          <span class="face" aria-hidden="true">{#if look}<LookPicture {look} size={30} crop="bust" />{:else}{name.trim().charAt(0).toUpperCase()}{/if}</span>
+          <span class="face" aria-hidden="true">{#if look}<LookPicture {look} size={40} crop="fit" />{:else}{name.trim().charAt(0).toUpperCase()}{/if}</span>
         {/if}
         <span class="who">
           <b use:clipped>{name}</b>
@@ -221,11 +221,12 @@
     display: grid;
     flex: none;
     place-items: center;
-    width: 30px;
-    height: 30px;
+    width: 44px;
+    height: 44px;
     overflow: hidden;
-    border-radius: 50%;
-    background: var(--surface-2);
+    border-radius: var(--radius-sm);
+    background: linear-gradient(to bottom, var(--surface-2), var(--hover));
+    box-shadow: inset 0 0 0 1px var(--border);
     color: var(--muted);
     font-family: var(--font-display);
     font-size: var(--text-sm);

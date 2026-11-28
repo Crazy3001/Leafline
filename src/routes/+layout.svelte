@@ -1,5 +1,6 @@
 <script lang="ts">
   import "../app.css";
+  import "$lib/website/themes.css";
   import { onMount } from "svelte";
   import { page } from "$app/state";
   import { backend } from "$lib/api";

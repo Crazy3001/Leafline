@@ -5,7 +5,6 @@
 
 import { isTauri } from "@tauri-apps/api/core";
 
-import { isWeb } from "./platform";
 import { webPictureUrl } from "./platform/pictures.svelte";
 import { display } from "./settings.svelte";
 
@@ -25,7 +24,7 @@ const missing = new Set<string>();
 export function pictureUrl(kind: PictureKind, key: number | string | null | undefined): string | null {
   if (!display.showPictures || key == null) return null;
   // The website lets the browser fetch and keep pictures; its worker cuts the map views.
-  if (isWeb) return webPictureUrl(kind, key);
+  if (__LEAFLINE_WEB__) return webPictureUrl(kind, key);
   if (typeof key === "number") return `${BASE}${kind}/${key}`;
   const name = key.trim();
   return name ? `${BASE}${kind}/name/${encodeURIComponent(name)}` : null;
