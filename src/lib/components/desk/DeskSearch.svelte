@@ -239,7 +239,7 @@
     <input
       bind:this={box}
       type="search"
-      placeholder={filter?.placeholder ?? (websiteDesk() ? "Search anything…" : "Search items, monsters, maps, NPCs, quests…")}
+      placeholder={filter?.placeholder ?? (websiteDesk() ? "Search items, monsters, quests, or maps" : "Search items, monsters, maps, NPCs, quests…")}
       aria-label={filter?.label ?? "Search everything"}
       role="combobox"
       aria-expanded={showing}

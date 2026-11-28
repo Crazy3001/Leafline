@@ -8,6 +8,9 @@
   import { untrack } from "svelte";
 
   import { backend } from "$lib/api";
+  import { nav } from "$lib/destination.svelte";
+  import { trip } from "$lib/wayfinder.svelte";
+  import type { MapPicture } from "$lib/types";
   import Ref from "$lib/components/Ref.svelte";
   import { mapData, watchMapData } from "$lib/mapdata.svelte";
   import { ago, shownCharacter, watchProfile } from "$lib/profile.svelte";
@@ -63,9 +66,29 @@
       ? card.exits
           .filter((e) => !e.hidden && e.to.known)
           .filter((e, i, all) => all.findIndex((o) => o.to.id === e.to.id && o.direction === e.direction) === i)
-          .slice(0, 6)
+
       : [],
   );
+  const step = $derived(nav.destination ? trip.route?.steps[trip.next] : null);
+  const exit = $derived(step && !step.travel && step.from.id === card?.map.id
+    ? exits.find(e => e.to.id === step.to.id && step.portal != null && e.portals.includes(step.portal))
+      ?? exits.find(e => e.to.id === step.to.id)
+    : null);
+  const shownExits = $derived(exit && exits.indexOf(exit) >= 6 ? [...exits.slice(0, 5), exit] : exits.slice(0, 6));
+  const markedMap = $derived(exit && card ? card.map.id : null);
+  let picture = $state<MapPicture | null>(null);
+  $effect(() => {
+    const id = markedMap;
+    picture = null;
+    if (id == null) return;
+    let current = true;
+    backend.mapPicture(id).then(result => { if (current) picture = result; }).catch(() => {});
+    return () => { current = false; };
+  });
+  const portals = $derived(picture?.points.filter(p => p.kind === "portal" && !p.teleport && p.id === exit?.to.id) ?? []);
+  const portal = $derived(portals.find(p => step?.portal && p.portal === step.portal) ?? portals[0]);
+  const exitLabel = $derived(exit?.direction === "west" ? "West exit" : exit?.direction === "east" ? "East exit" : "Next exit");
+
   /** The map's picture showed, and its width over its height. */
   let pictured = $state(false);
   let aspect = $state(1);
@@ -120,9 +143,23 @@
     <div class="body" class:beside style:--aspect={aspect}>
       <div class="pic" class:shown={pictured}>
         {#key card.map.id}<Pic kind="mapview" id={card.map.id} size={null} onstate={showPicture} />{/key}
+        {#if portal && pictured}
+          <span class="portal" class:westward={portal.x > .55} style:left="{portal.x * 100}%" style:top="{portal.y * 100}%"><span>{exitLabel}</span></span>
+        {/if}
       </div>
       <div class="info">
         {#if !webDesk}{@render heading()}{/if}
+        {#if exits.length}
+          <div class="group">
+            <span class="lab">Ways out</span>
+            <div class="list">
+              <!-- Two ways out can lead to the same map, one across and one through a door. -->
+              {#each shownExits as e (`${e.to.id}:${e.direction}`)}
+                <span class="thing" class:selected={e === exit}>{#if WAY[e.direction]}<span class="faint">{WAY[e.direction]}</span>{/if}<Ref kind="map" id={e.to.id} name={e.to.name} /></span>
+              {/each}
+            </div>
+          </div>
+        {/if}
         {#if mobs.length}
           <div class="group">
             <span class="lab">Monsters</span>
@@ -138,17 +175,6 @@
             <span class="lab">Drops</span>
             <div class="list">
               {#each drops as d (d)}<span class="thing"><Pic kind="item" name={d} size={20} /><Ref kind="item" name={d} icon={false} /></span>{/each}
-            </div>
-          </div>
-        {/if}
-        {#if exits.length}
-          <div class="group">
-            <span class="lab">Ways out</span>
-            <div class="list">
-              <!-- Two ways out can lead to the same map, one across and one through a door. -->
-              {#each exits as e (`${e.to.id}:${e.direction}`)}
-                <span class="thing">{#if WAY[e.direction]}<span class="faint">{WAY[e.direction]}</span>{/if}<Ref kind="map" id={e.to.id} name={e.to.name} /></span>
-              {/each}
             </div>
           </div>
         {/if}
@@ -180,7 +206,7 @@
   }
 
   :global(:where(html[data-theme^="website-"])) .body.beside {
-    grid-template-columns: minmax(0, 1.22fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr);
   }
 
   .info {
@@ -190,7 +216,32 @@
     min-width: 0;
   }
 
+  .thing.selected {
+    border-radius: var(--radius-sm);
+    background: var(--accent-soft);
+    outline: 1px solid var(--accent);
+    padding: 4px 7px;
+  }
+  .portal {
+    position: absolute;
+    width: 13px; height: 13px;
+    transform: translate(-50%, -50%);
+    border: 3px solid var(--accent);
+    border-radius: 50%;
+    box-shadow: 0 0 0 2px #201709;
+    background: #513713;
+    pointer-events: none;
+  }
+  .portal span {
+    position: absolute; left: calc(100% + 4px); top: 50%;
+    transform: translateY(-50%);
+    padding: 2px 6px; border-radius: 4px;
+    background: #674313; color: #fff3d9; white-space: nowrap;
+    font-size: var(--text-xs); font-weight: var(--weight-strong);
+  }
+  .portal.westward span { left: auto; right: calc(100% + 4px); }
   .pic {
+    position: relative;
     display: none;
     overflow: hidden;
     border-radius: var(--radius);
@@ -211,7 +262,7 @@
 
   :global(:where(html[data-theme^="website-"])) .beside .pic.shown {
     width: 100%;
-    max-height: 315px;
+    max-width: calc(315px * var(--aspect));
   }
 
   .pic :global(img) {

@@ -54,4 +54,8 @@
   .current:hover, .current.fresh { color: var(--accent-text); }
   small { display: block; color: var(--good); }
   .menu { position: absolute; z-index: 5; top: calc(100% + 6px); left: 0; width: min(280px, 55vw); max-height: 55vh; overflow: auto; padding: 6px; border: 1px solid var(--control-line); border-radius: var(--radius); background: var(--surface-raised); box-shadow: var(--shadow-lg); }
+  @container desk-main (max-width: 560px) {
+    .switch { position: static; }
+    .menu { left: 0; width: min(280px, 100%); }
+  }
 </style>

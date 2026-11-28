@@ -10,6 +10,7 @@
   import SessionControls from "$lib/components/SessionControls.svelte";
   import { formatClockIn, formatCompact, formatDuration, formatNumber, partyLabel } from "$lib/format";
   import { ago, shownCharacter, watchProfile } from "$lib/profile.svelte";
+  import meadow from "$lib/website/player-header-meadow.webp";
   import PlayerSwitch from "./PlayerSwitch.svelte";
   import { can } from "$lib/platform";
   import { display } from "$lib/settings.svelte";
@@ -95,7 +96,7 @@
   <div class="cell ident">
     {#if webDesk}
       <span class="portrait" use:tip={lookTip}>
-        {#if look}<LookPicture {look} size={78} />
+        {#if look}<LookPicture {look} size={84} crop="fit" />
         {:else}<LevelRing {level} {percent} size={46}><span class="num lv-none">?</span></LevelRing>{/if}
       </span>
     {:else}
@@ -185,6 +186,9 @@
     <span class="num fig" class:held={session?.held}>{session && tracking ? clock(session.activeSeconds) : "0:00"}</span>
     <SessionControls compact />
   </div>
+  {#if webDesk}
+    <span class="meadow"><img src={meadow} alt="" /></span>
+  {/if}
 </section>
 
 <style>
@@ -201,8 +205,9 @@
     display: grid;
     place-items: end center;
     flex: none;
-    width: 88px;
-    min-height: 78px;
+    width: 106px;
+    padding-left: 22px;
+    min-height: 84px;
   }
 
   :global(:where(html[data-theme^="website-"])) .portrait:has(:global(.ring)) {
@@ -261,23 +266,29 @@
     --wash: 0.16;
   }
 
-  :global(:where(html[data-theme^="website-"])) .bar::after {
-    content: "";
+  :global(:where(html[data-theme^="website-"])) .meadow {
     position: absolute;
     inset: 0 auto 0 0;
     z-index: -1;
     /* Anchor the grass to the portrait's feet, even when the stats wrap onto another row. */
     grid-row: 1 / 2;
     inset-block: calc(-1 * var(--space-3));
-    width: min(100%, 360px);
-    background: url("../../website/berry-bluff.webp") left calc(50% + 7px) / auto 128px no-repeat;
-    mask-image: linear-gradient(to right, black 85px, #0008 128px, transparent 300px);
+    width: min(100%, 260px);
+    overflow: hidden;
     border-radius: var(--radius-lg) 0 0 var(--radius-lg);
     pointer-events: none;
   }
 
-  :global(html[data-theme="website-dark"]) .bar::after {
-    filter: brightness(.73) saturate(.84);
+  .meadow img {
+    position: absolute;
+    top: calc(50% - 55px);
+    width: 260px;
+    max-width: none;
+    height: 124px;
+  }
+
+  :global(html[data-theme="website-dark"]) .meadow img {
+    filter: brightness(.82) saturate(.92);
   }
 
   .portrait :global(.look img) {
@@ -285,7 +296,7 @@
   }
 
   .portrait :global(.look) {
-    transform: translateX(23px);
+    transform: translateX(12px);
   }
 
   .ident {
@@ -469,6 +480,9 @@
   }
 
   :global(:where(html[data-theme^="website-"])) .when {
+    font-size: var(--text-lg);
+    font-weight: var(--weight-strong);
+    color: var(--text);
     overflow-wrap: anywhere;
   }
 
@@ -478,6 +492,8 @@
   }
 
   .at {
+    font-size: var(--text-xs);
+    font-weight: var(--weight-body);
     color: var(--faint);
   }
 
@@ -595,10 +611,8 @@
   }
 
   @container desk-main (max-width: 980px) {
-    :global(:where(html[data-theme^="website-"])) .bar::after {
-      mask-image: linear-gradient(to right, black 85px, #0008 128px, transparent 300px),
-        linear-gradient(to bottom, black calc(100% - 16px), transparent);
-      mask-composite: intersect;
+    :global(:where(html[data-theme^="website-"])) .meadow {
+      mask-image: linear-gradient(to bottom, black calc(100% - 16px), transparent);
     }
 
     :global(:where(html[data-theme^="website-"])) .bar {
@@ -622,24 +636,26 @@
 
   @container desk-main (max-width: 320px) {
     :global(:where(html[data-theme^="website-"])) .portrait {
-      width: 50px;
+      width: 72px;
+      padding-left: 10px;
     }
 
-    .portrait :global(.look) {
-      transform: none;
-    }
 
     :global(:where(html[data-theme^="website-"])) .cell:not(.ident):not(.level) {
       grid-column: span 3;
     }
 
-    :global(:where(html[data-theme^="website-"])) .cell:last-child:not(.ident):not(.level) {
+    :global(:where(html[data-theme^="website-"])) .cell:last-of-type:not(.ident):not(.level) {
       grid-column: 1 / -1;
       border: 0;
     }
   }
 
   @container desk-main (max-width: 560px) {
+    :global(:where(html[data-theme^="website-"])) .ident {
+      position: relative;
+    }
+
     :global(:where(html[data-theme^="website-"])) .ident,
     :global(:where(html[data-theme^="website-"])) .level {
       grid-column: 1 / -1;
@@ -654,7 +670,7 @@
       padding-block: 10px;
     }
 
-    :global(:where(html[data-theme^="website-"])) .bar::after {
+    :global(:where(html[data-theme^="website-"])) .meadow {
       inset-block: -10px;
     }
 

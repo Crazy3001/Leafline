@@ -399,19 +399,16 @@
     <div class="view" class:narrow={narrowViews.includes(view)} class:full={view === "planner" || view === "layout"} aria-label={viewName(view)}>
       {#key view}
         {#if view === "now"}
-          <!-- The bar above says who you are and the session's numbers. The map you're on comes first,
-               where the eye goes while playing, with the session's chart under it; what to do next
-               and your quests beside them. Typing a session in is on Train. -->
           <div class="now">
             <div class="now-left">
               <div class="now-map"><DeskMap ongo={() => go("map")} /></div>
-              <div class="now-session"><TrainPanel {level} map={live.analysis?.map ?? null} session={live.session} only="chart" /></div>
+              <div class="now-pickups"><DeskPickups ongo={() => { pickTrain("session"); go("train"); }} /></div>
             </div>
             <div class="now-right">
               <div class="now-next"><NextUp onme={() => go("me")} /></div>
               <div class="now-quests"><DeskQuests ongo={() => go("quests")} /></div>
+              <div class="now-session"><TrainPanel {level} map={live.analysis?.map ?? null} session={live.session} only="chart" /></div>
             </div>
-            {#if webDesk}<div class="now-pickups"><DeskPickups ongo={() => { pickTrain("session"); go("train"); }} /></div>{/if}
           </div>
         {:else if view === "quests"}
           <div class="stack"><PanelView panel="quests" analysis={live.analysis} session={live.session} roomy topSearch /></div>
@@ -506,7 +503,7 @@
   }
 
   :global(:where(html[data-theme^="website-"])) .top :global(.wrap) {
-    flex-basis: 290px;
+    flex-basis: 440px;
   }
 
   :global(:where(html:not([data-theme^="website-"]))) .compass-slot {
@@ -658,99 +655,18 @@
 
   .now {
     display: grid;
-    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
     gap: var(--space-4);
     align-items: start;
   }
 
-  :global(:where(html[data-theme^="website-"])) .now {
-    grid-template-columns: minmax(0, 1.24fr) minmax(0, 1fr);
-    grid-template-areas: "map tasks" "trend pickups";
-  }
-
-  .now-left {
-    display: flex;
-  }
-
-  :global(:where(html:not([data-theme^="website-"]))) .now-left {
-    flex-direction: column;
-    gap: var(--space-4);
-    min-width: 0;
-  }
-
-  :global(:where(html[data-theme^="website-"])) .now-left {
-    display: contents;
-  }
-
-  :global(:where(html[data-theme^="website-"])) .now-map {
-    grid-area: map;
-  }
-
-  .now-right {
-    display: contents;
-  }
-
-  :global(:where(html[data-theme^="website-"])) .now-right {
-    grid-area: tasks;
+  .now-left, .now-right {
     display: grid;
     gap: var(--space-4);
-  }
-
-  :global(:where(html[data-theme^="website-"])) .now-session {
-    grid-area: trend;
-  }
-
-  :global(:where(html[data-theme^="website-"])) .now-pickups {
-    grid-area: pickups;
-  }
-
-  .now :global(.card) {
-    margin: 0;
-  }
-
-  @container desk-main (max-width: 1430px) {
-    :global(:where(html:not([data-theme^="website-"]))) .now {
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    }
-
-    :global(:where(html:not([data-theme^="website-"]))) .now-right {
-      display: flex;
-      flex-direction: column;
-      gap: var(--space-4);
-      min-width: 0;
-    }
-  }
-
-  @container desk-main (max-width: 760px) {
-    :global(:where(html:not([data-theme^="website-"]))) .now {
-      grid-template-columns: minmax(0, 1fr);
-    }
-
-    :global(:where(html:not([data-theme^="website-"]))) .now-left,
-    :global(:where(html:not([data-theme^="website-"]))) .now-right {
-      display: contents;
-    }
-
-    :global(:where(html:not([data-theme^="website-"]))) .now-map {
-      order: 1;
-    }
-
-    :global(:where(html:not([data-theme^="website-"]))) .now-next {
-      order: 2;
-    }
-
-    :global(:where(html:not([data-theme^="website-"]))) .now-quests {
-      order: 3;
-    }
-
-    :global(:where(html:not([data-theme^="website-"]))) .now-session {
-      order: 4;
-    }
-  }
-
-  :global(:where(html[data-theme^="website-"])) .now > * {
     min-width: 0;
   }
+
+  .now :global(.card) { margin: 0; }
 
   :global(:where(html[data-theme^="website-"])) .now-session :global(.strip) {
     flex-wrap: wrap;
@@ -788,8 +704,13 @@
   @container desk-main (max-width: 800px) {
     :global(:where(html[data-theme^="website-"])) .now {
       grid-template-columns: minmax(0, 1fr);
-      grid-template-areas: "map" "tasks" "trend" "pickups";
     }
+    .now-left, .now-right { display: contents; }
+    .now-map { order: 1; }
+    .now-next { order: 2; }
+    .now-quests { order: 3; }
+    .now-session { order: 4; }
+    .now-pickups { order: 5; }
   }
 
   @media (max-height: 640px) {

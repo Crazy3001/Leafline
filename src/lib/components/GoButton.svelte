@@ -22,7 +22,7 @@
     onclick={(e) => {
       e.stopPropagation();
       void toggleGo(place);
-    }}><Navigation size={9} />{on ? "Going" : "Go"}</button
+    }}><Navigation size={9} />{on ? "Stop route" : "Go"}</button
   >
 {/if}
 
