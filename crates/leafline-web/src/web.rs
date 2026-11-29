@@ -5,9 +5,12 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::rc::Rc;
 
+use base64::{Engine, engine::general_purpose::STANDARD};
+use image::ImageEncoder;
 use leafline_core::clock::Duration;
 use leafline_core::error::{Error, Result};
 use leafline_core::pipeline::CharacterScan;
+use leafline_core::readers::inventory::{SLOT_SIZE, Tab, off_ground};
 use leafline_core::readers::questlog::QuestLogReading;
 use leafline_core::service::bag::{self, BAG_EVENT, BagCheck, BagRead, Pictures, SeenBag};
 use leafline_core::service::builds;
@@ -273,7 +276,7 @@ fn own(host: &WebHost, name: &str, args: serde_json::Value) -> Option<Reply> {
         },
         "check_bag" => match parse::<Bag>(args) {
             Ok(Bag { bag }) => match bag.read() {
-                Some(read) => reply(check_bag(host, read, false)),
+                Some(read) => reply(check_bag(host, read, false, bag.read_id)),
                 None => Err("That isn't an inventory tab.".into()),
             },
             Err(err) => Err(err),
@@ -298,10 +301,13 @@ fn own(host: &WebHost, name: &str, args: serde_json::Value) -> Option<Reply> {
                 Err(err) => Err(err),
             }
         }
-        "bag_look_further" => match LAST_BAG.with(|b| b.borrow().0.clone()) {
-            Some(read) => reply(check_bag(host, read, true)),
-            None => Err("Open your inventory in game first.".into()),
-        },
+        "bag_look_further" => {
+            let (read, previous) = LAST_BAG.with(|b| b.borrow().clone());
+            match read {
+                Some(read) => reply(check_bag(host, read, true, previous.and_then(|check| check.read_id))),
+                None => Err("Open your inventory in game first.".into()),
+            }
+        }
         "last_bag" => reply(LAST_BAG.with(|b| b.borrow().1.clone())),
         // "This misread": what was read, put the way the program saves it beside the picture.
         "misread_report" => {
@@ -359,8 +365,33 @@ fn own(host: &WebHost, name: &str, args: serde_json::Value) -> Option<Reply> {
 }
 
 /// Checks an inventory tab, keeps it and its result for later, and tells the page.
-fn check_bag(host: &WebHost, read: BagRead, wide: bool) -> BagCheck {
-    let check = bag::name_items(host, &Downloads, &read, wide).unwrap_or_else(|err| BagCheck::failed(err.to_string()));
+fn check_bag(host: &WebHost, read: BagRead, wide: bool, read_id: Option<u64>) -> BagCheck {
+    let mut check = if read_id.is_some() && matches!(read.inventory.tab, Some(Tab::Cash | Tab::Deco)) {
+        BagCheck {
+            at: leafline_core::clock::now_f64() as i64,
+            tab: read.inventory.tab,
+            character: read.character.clone(),
+            unknown: read.inventory.slots.iter().map(|slot| slot.index).collect(),
+            ..BagCheck::default()
+        }
+    } else {
+        bag::name_items(host, &Downloads, &read, wide).unwrap_or_else(|err| BagCheck::failed(err.to_string()))
+    };
+    check.read_id = read_id;
+    check.scroll = read.inventory.scroll;
+    if read_id.is_some() && host.settings().show_pictures {
+        for slot in read.inventory.slots.iter().filter(|slot| check.unknown.contains(&slot.index)) {
+            let rgba: Vec<u8> = slot.picture.pixels.iter().flat_map(|&[r, g, b]| {
+                [r, g, b, if off_ground([r, g, b]) { 255 } else { 0 }]
+            }).collect();
+            let mut png = Vec::new();
+            if image::codecs::png::PngEncoder::new(&mut png)
+                .write_image(&rgba, SLOT_SIZE, SLOT_SIZE, image::ExtendedColorType::Rgba8).is_ok()
+            {
+                check.unknown_icons.insert(slot.index, STANDARD.encode(png));
+            }
+        }
+    }
     LAST_BAG.with(|b| *b.borrow_mut() = (Some(read), Some(check.clone())));
     // Kept as the character's last check; a failure to keep it shouldn't spoil the check.
     let _ = records::keep_bag(host, &check);

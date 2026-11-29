@@ -8,6 +8,7 @@
 // this PC.
 
 import { base } from "$app/paths";
+import { page } from "$app/state";
 import type { Analysis, LiveStatus, SessionSummary, Sight } from "../types";
 import { emit, listen } from "./bus";
 import { canRead, cantRead, shareWindow, type SharedWindow } from "./capture";
@@ -294,6 +295,9 @@ function onWorker({ data }: MessageEvent<FromLive>) {
   }
 }
 
+// Carry out each Desk bag check in capture order, even when its pictures take longer to load.
+let bagChecks = Promise.resolve();
+
 /**
  * Hands what the game's windows showed to the records, as the program's live loop does: the build
  * moved along from the stat and skill windows, the open inventory tab checked (sell or keep), the
@@ -308,12 +312,20 @@ async function keepWindows(reads: WindowReads) {
       console.error(`Couldn't keep the ${what}:`, err);
     }
   };
+  const desk = page.route.id === "/desk";
+  const readBag = async (bag: NonNullable<WindowReads["bag"]>) =>
+    run("bag check", "check_bag", { bag, ...(await fetchBagPictures({ bag })) });
+  if (desk && reads.equip) void emit("inventory-slot", reads.equip);
+  if (desk && reads.bag) {
+    const bag = reads.bag;
+    bagChecks = bagChecks.then(() => readBag(bag));
+  }
   if (reads.character) await run("character's windows", "catch_up_character", { scan: reads.character });
   if (reads.questLog) await run("quest log", "follow_quest_log", reads.questLog);
   if (reads.look) await run("character's look", "keep_look", { look: reads.look });
-  if (reads.bag) {
-    const bag = reads.bag;
-    await run("bag check", "check_bag", { bag, ...(await fetchBagPictures({ bag })) });
+  if (!desk && reads.bag) {
+    const { readId, scroll, ...bag } = reads.bag;
+    await readBag(bag);
   }
 }
 

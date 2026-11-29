@@ -77,6 +77,8 @@ pub struct WindowReads {
     /// The Item Inventory's open tab, for sell or keep.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bag: Option<SeenBag>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub equip: Option<SlotTooltip>,
     /// The Quest window, for the character's quest log.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub quest_log: Option<QuestLogSeen>,
@@ -88,8 +90,16 @@ pub struct WindowReads {
 
 impl WindowReads {
     pub fn is_empty(&self) -> bool {
-        self.character.is_none() && self.bag.is_none() && self.quest_log.is_none() && self.look.is_none()
+        self.character.is_none() && self.bag.is_none() && self.equip.is_none() && self.quest_log.is_none() && self.look.is_none()
     }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SlotTooltip {
+    pub read_id: u64,
+    pub slot: u32,
+    pub item: ItemTooltip,
 }
 
 /// One read of the Quest window, and whose.
@@ -117,6 +127,7 @@ struct Windows {
     character: character::Watch,
     /// The inventory tab last seen, and the one last handed over.
     bag: inventory::TabWatch,
+    equip: Option<(u64, inventory::Inventory)>,
     quest_log: questlog::Watch,
     quest_closed: u32,
     quest_fresh: bool,
@@ -262,6 +273,8 @@ impl LiveReader {
     pub fn reset(&mut self) {
         self.quests = QuestTitles::default();
         self.pickups.reset();
+        self.windows.equip = None;
+        self.windows.bag = inventory::TabWatch::default();
         self.tracker = SessionTracker::new(config(self.idle_after));
         self.tracker.set_held(self.held);
     }
@@ -424,10 +437,8 @@ impl LiveReader {
             // A new copy of the same item may differ, so its card starts again from the name.
             let items: Vec<ItemTooltip> = named.iter().map(|(item, _)| item.clone()).collect();
             hover.stats_for = named.into_iter().filter(|(item, _)| !item.plain).map(|(_, drawn)| drawn).collect();
-            if !same_items(&items, &self.items) {
-                self.items = items;
-                self.items_changed = true;
-            }
+            self.items_changed |= !same_items(&items, &self.items);
+            self.items = items;
             return;
         }
         if hover.stats_for.is_empty() {
@@ -441,6 +452,14 @@ impl LiveReader {
             .filter_map(|drawn| Some((self.items.iter().find(|t| (t.panel.x - at(&drawn)).abs() < 1.0)?.clone(), drawn)))
             .collect();
         self.tooltips.fill_stats(recogniser, catalog, frame, &mut pairs);
+        if let Some((read_id, bag)) = &self.windows.equip
+            && let Some((item, drawn)) = pairs.first()
+            && self.items.first().is_some_and(|first| first.panel.x == item.panel.x)
+            && (!item.stats.is_empty() || item.remaining_enhancements.is_some())
+            && let Some(slot) = inventory::hovered_equip_slot(frame, bag, drawn)
+        {
+            self.windows.reads.equip = Some(SlotTooltip { read_id: *read_id, slot, item: item.clone() });
+        }
         let mut items = self.items.clone();
         for (read, _) in pairs {
             if let Some(item) = items.iter_mut().find(|t| t.panel.x == read.panel.x) {
@@ -474,6 +493,7 @@ impl LiveReader {
         self.choice = WindowChoice { character, bag, quest_log, look };
         if !bag {
             self.windows.bag = inventory::TabWatch::default();
+            self.windows.equip = None;
         }
         if !look {
             self.windows.look = charinfo::LookWatch::default();
@@ -506,12 +526,27 @@ impl LiveReader {
                 self.sight.saw(Reader::CharacterWindows, at);
             }
         }
-        if self.choice.bag
-            && let Some(seen) = self.windows.bag.settled_in(frame, inventory::read_video)
-        {
-            self.windows.reads.bag = Some(SeenBag::new(&seen, name.clone(), level));
-            self.sight.saw(Reader::Inventory, at);
-            self.windows.bag.checked(seen);
+        if self.choice.bag && tooltip::name_lines(frame).is_empty() {
+            let view = inventory::read_video(frame);
+            if let Some((_, kept)) = self.windows.equip.as_mut() {
+                if let Some(view) = view.as_ref().filter(|view| inventory::same_tab(kept, view)) {
+                    kept.window = view.window;
+                } else {
+                    self.windows.equip = None;
+                    self.windows.bag = inventory::TabWatch::default();
+                }
+            }
+            if let Some(seen) = self.windows.bag.settled(view) {
+                let read_id = (at * 1000.0) as u64;
+                let mut bag = SeenBag::new(&seen, name.clone(), level);
+                bag.read_id = Some(read_id);
+                self.windows.reads.bag = Some(bag);
+                self.sight.saw(Reader::Inventory, at);
+                if seen.tab == Some(inventory::Tab::Equip) {
+                    self.windows.equip = Some((read_id, seen.clone()));
+                }
+                self.windows.bag.checked(seen);
+            }
         }
         if self.choice.look {
             // Only the player's own window is cut out (the name under the picture must be the
