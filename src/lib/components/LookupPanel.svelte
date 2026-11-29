@@ -26,6 +26,7 @@
     quest = null,
     session = null,
     pinned = false,
+    inventoryInDesk = false,
     onmode,
   }: {
     tooltips: ItemTooltip[];
@@ -37,6 +38,7 @@
     quest?: QuestReading | null;
     session?: SessionSummary | null;
     pinned?: boolean;
+    inventoryInDesk?: boolean;
     /** Told when the player picks a kind, as the search sheet is, to search that kind alone. */
     onmode?: () => void;
   } = $props();
@@ -91,7 +93,7 @@
 {:else if lookup.mode === "crafting"}
   <CraftingPanel {pinned} />
 {:else}
-  <ItemPanel {tooltips} {level} {character} {job} {map} {pinned} />
+  <ItemPanel {tooltips} {level} {character} {job} {map} {pinned} {inventoryInDesk} />
 {/if}
 
 <style>

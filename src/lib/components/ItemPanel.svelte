@@ -32,6 +32,7 @@
     job = null,
     map = null,
     pinned = false,
+    inventoryInDesk = false,
   }: {
     tooltips: ItemTooltip[];
     level?: number | null;
@@ -40,6 +41,7 @@
     job?: string | null;
     map?: MapReading | null;
     pinned?: boolean;
+    inventoryInDesk?: boolean;
   } = $props();
 
   const KINDS: { id: ItemKind | null; label: string }[] = [
@@ -67,9 +69,13 @@
   let record = $state<ItemRecord | null>(null);
   /** The item check was put away with Back; the next read from the hotkey brings it back. */
   let checkClosed = $state(false);
+  let opened = untrack(() => itemView.readOpen);
 
   $effect(() => {
-    if (live.itemRead?.found) checkClosed = false;
+    const request = itemView.readOpen;
+    const read = live.itemRead;
+    if (request !== opened || read?.found) checkClosed = false;
+    opened = request;
   });
 
   const checks = $derived(checkClosed ? [] : tooltips);
@@ -324,7 +330,7 @@
         Star an item with <strong>Track it</strong> to keep it in a list here, with who drops it and where.
       </p>
     {/each}
-    {#if ready}<BagCheck plain={pinned} />{/if}
+    {#if ready && !inventoryInDesk}<BagCheck plain={pinned} />{/if}
     {#if ready}<TrackedItems {map} plain={pinned} />{/if}
   {/if}
 {/if}

@@ -3,7 +3,7 @@
   // it has been scrolled, where it comes from, and the player's own notes. Leafline has no
   // market prices.
   import { tip } from "$lib/tip.svelte";
-  import { untrack } from "svelte";
+  import { untrack, type Snippet } from "svelte";
 
   import BuildFit from "./BuildFit.svelte";
   import Card from "./Card.svelte";
@@ -24,6 +24,8 @@
     map = null,
     title = "Item",
     plain = false,
+    preview = false,
+    action,
   }: {
     /** A copy read from the game, or null to show `record` from the data. */
     item: ItemTooltip | null;
@@ -31,6 +33,9 @@
     map?: MapReading | null;
     title?: string;
     plain?: boolean;
+    /** Show the read stats and basic item facts without the lookup tools. */
+    preview?: boolean;
+    action?: Snippet;
   } = $props();
 
   const wearable = $derived(read ? !read.plain : record?.kind === "equip");
@@ -196,6 +201,7 @@
         {scrolling.verdict.label}
       </span>
     {/if}
+    {#if action}{@render action()}{/if}
   {/snippet}
 
   {#if trust === "none" && read}
@@ -318,7 +324,7 @@
     </div>
   {/if}
 
-  {#if wearable}<BuildFit {item} />{/if}
+  {#if wearable && !preview}<BuildFit {item} />{/if}
 
   <ItemDetails
     item={read}
@@ -326,14 +332,15 @@
     {map}
     checked={checked ? checked.stats : null}
     slotsLeft={checked?.slotsLeft ?? null}
+    summaryOnly={preview}
   />
 
   <!-- Only for a copy read from the game: that's the one the player just got. -->
-  {#if read}<DropLogger item={name} itemId={matched?.id ?? null} {map} />{/if}
+  {#if read && !preview}<DropLogger item={name} itemId={matched?.id ?? null} {map} />{/if}
 
   <!-- No prices until a price source gives permission. Prices logged by earlier builds stay in
        the records file (crates/leafline-core/src/userdata/prices.rs). -->
-  <ItemNotes {name} />
+  {#if !preview}<ItemNotes {name} />{/if}
   {/if}
 </Card>
 

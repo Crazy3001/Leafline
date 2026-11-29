@@ -32,15 +32,16 @@ function save() {
 
 export const tracking = $state<{ list: TrackedItem[] }>({ list: stored() });
 
-const mine = (t: TrackedItem) => t.character == null || following.character == null || t.character === following.character;
+const mine = (t: TrackedItem, character = following.character) =>
+  t.character == null || character == null || t.character === character;
 
 /** The items the current character tracks, the newest first. */
 export function trackedItems(): TrackedItem[] {
-  return tracking.list.filter(mine).reverse();
+  return tracking.list.filter((t) => mine(t)).reverse();
 }
 
-export function isTracked(id: number): boolean {
-  return tracking.list.some((t) => t.id === id && mine(t));
+export function isTracked(id: number, character = following.character): boolean {
+  return tracking.list.some((t) => t.id === id && mine(t, character));
 }
 
 export function track(id: number, name: string) {

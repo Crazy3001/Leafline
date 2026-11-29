@@ -23,6 +23,7 @@
     map = null,
     checked = null,
     slotsLeft = null,
+    summaryOnly = false,
   }: {
     item?: ItemTooltip | null;
     record?: ItemRecord | null;
@@ -31,6 +32,7 @@
     checked?: CheckedStat[] | null;
     /** Slots left, when the card believed its reading of them. */
     slotsLeft?: number | null;
+    summaryOnly?: boolean;
   } = $props();
 
   watchBuilds();
@@ -54,7 +56,7 @@
   $effect(() => {
     const key = nameKey;
     matched = null;
-    if (key == null || !ready) return;
+    if (summaryOnly || key == null || !ready) return;
     untrack(() => (item?.name ? backend.findItem(item.name, item.requirements.level) : null))?.then((result) => {
       if (key === nameKey) matched = result;
     });
@@ -62,6 +64,7 @@
 
   // Follows the key alone: every live reading brings new objects with the same content.
   $effect(() => {
+    if (summaryOnly) return;
     const key = place;
     found = null;
     error = null;
@@ -78,6 +81,7 @@
   });
 
   $effect(() => {
+    if (summaryOnly) return;
     void buildState.version;
     const id = shown?.id;
     const who = character;
@@ -183,6 +187,7 @@
     {#if tags.length}<p class="tags">{tags.join(" · ")}</p>{/if}
   {/if}
 
+  {#if !summaryOnly}
   <div class="actions">
     <button
       class:on={isTracked(shown.id)}
@@ -233,6 +238,7 @@
   {/if}
 
   <ItemCraftingView id={shown.id} part="used" />
+  {/if}
 {/if}
 
 <style>

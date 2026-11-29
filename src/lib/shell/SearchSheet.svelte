@@ -3,20 +3,20 @@
   // each as you type. Picking a result opens its page; "See all" hands the words to that kind's
   // own list, with its filters. With nothing typed the lists are there to browse, and that is also
   // where an item check or a link from elsewhere lands.
-  import { ArrowLeft, LoaderCircle, Search, X } from "@lucide/svelte";
+  import { ArrowLeft, LoaderCircle, ScanLine, Search, X } from "@lucide/svelte";
   import { onMount, setContext, untrack } from "svelte";
 
   import { backend } from "$lib/api";
   import LookupRow from "$lib/components/lookup/LookupRow.svelte";
   import LookupPanel from "$lib/components/LookupPanel.svelte";
   import { SEARCH_FOLD, type FoldedField, type SearchFold } from "$lib/components/lookup/SearchBar.svelte";
-  import { blankQuery, itemSlot, itemView, lookup } from "$lib/items.svelte";
+  import { blankQuery, itemSlot, itemView, lookup, showItemRead } from "$lib/items.svelte";
   import { mapData, watchMapData } from "$lib/mapdata.svelte";
   import { blankMonsterQuery, monsterView } from "$lib/monsters.svelte";
   import { blankMapQuery, blankNpcQuery, mapView, npcView } from "$lib/places.svelte";
   import { live } from "$lib/readings.svelte";
   import { loadSkills, skillData, skillView } from "$lib/skills.svelte";
-  import type { ItemRecord, MapRef, MonsterRow, NpcRow, SkillInfo } from "$lib/types";
+  import type { ItemRecord, ItemTooltip, MapRef, MonsterRow, NpcRow, SkillInfo } from "$lib/types";
 
   import { TOOLS, type ToolInfo } from "./tabs";
 
@@ -24,6 +24,7 @@
     focus = false,
     landed = 0,
     seed = "",
+    deskTooltips,
     ontool,
   }: {
     /** Put the cursor in the box on opening: for the search button, not for a result that opens by itself. */
@@ -32,6 +33,8 @@
     landed?: number;
     /** Words to start with, handed over from a search box elsewhere. */
     seed?: string;
+    /** The web Desk keeps its last successful read for Now and Look up. */
+    deskTooltips?: ItemTooltip[];
     ontool: (tool: ToolInfo) => void;
   } = $props();
 
@@ -166,6 +169,12 @@
     box?.focus();
   }
 
+  function openLastItem() {
+    showItemRead();
+    text = "";
+    browsing = true;
+  }
+
   /** Opens one result's page in its kind's list. */
   function open(kind: Kind, id: number) {
     lookup.mode = kind;
@@ -250,6 +259,9 @@
   </label>
   {#if shownText}
     <button class="clear" aria-label="Clear the search" onclick={clear}><X size={14} /></button>
+  {/if}
+  {#if deskTooltips?.length && (words || onPage || lookup.mode !== "items" || itemView.query.text || itemView.query.kind != null)}
+    <button class="last-item" onclick={openLastItem}><ScanLine size={14} />Last read item</button>
   {/if}
 </div>
 
@@ -361,7 +373,8 @@
   {/if}
   <div class="lookup" class:page={onPage}>
   <LookupPanel
-    tooltips={live.analysis?.tooltips ?? []}
+    tooltips={deskTooltips ?? live.analysis?.tooltips ?? []}
+    inventoryInDesk={deskTooltips != null}
     {level}
     {character}
     job={live.analysis?.hud?.job ?? null}
@@ -435,7 +448,22 @@
     cursor: pointer;
   }
 
-  .clear:hover {
+  .last-item {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-1);
+    padding: 0 var(--space-2);
+    border: var(--line-w) solid var(--control-line);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+    color: var(--muted);
+    font-size: var(--text-sm);
+    cursor: pointer;
+  }
+
+  .clear:hover,
+  .last-item:hover {
     background: var(--surface-2);
     color: var(--text);
   }
