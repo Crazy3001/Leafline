@@ -8,7 +8,7 @@
 // @ts-ignore
 import init, * as built from "../capture/wasm/leafline_capture.js";
 
-import type { Analysis, ItemTooltip, SessionSummary, Sight } from "../types";
+import type { Analysis, BagSlotRead, ItemTooltip, SessionSummary, Sight } from "../types";
 import { followTrack, frameRgba, type FrameMessage } from "./capture";
 
 interface Live {
@@ -61,7 +61,8 @@ export interface ReadingChoice {
  *  for the page to hand to the records: each read once its window has held still. */
 export interface WindowReads {
   character?: unknown;
-  bag?: unknown;
+  bag?: { readId?: number; scroll?: number };
+  equip?: BagSlotRead;
   questLog?: { name: string; reading: unknown; fresh: boolean };
   /** The character's look, only ever their own (the window's name matched the HUD's). */
   look?: { name: string; png: string; width: number; height: number };
@@ -150,8 +151,10 @@ async function handle(frame: VideoFrame) {
     if (!full) {
       const looked = live.look(data, width, height, at / 1000);
       const items = live.take_items();
+      const windows = live.take_windows();
       busy = false;
       if (looked) post({ type: "summary", session: JSON.parse(looked) as SessionSummary });
+      if (windows) post({ type: "windows", reads: JSON.parse(windows) as WindowReads });
       if (items) post({ type: "items", tooltips: JSON.parse(items) as ItemTooltip[] });
       return;
     }

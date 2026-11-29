@@ -56,6 +56,14 @@ pub struct BagCheck {
     pub items: Vec<BagItem>,
     /// Slots holding something no picture matched.
     pub unknown: Vec<u32>,
+    /// Raw slot thumbnails for items the browser could not name.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub unknown_icons: std::collections::BTreeMap<u32, String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scroll: Option<u32>,
+    /// When the browser captured this view, in Unix milliseconds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub read_id: Option<u64>,
     /// Every item of the tab was tried.
     pub wide: bool,
     /// Pictures "Look further" would still download.
@@ -227,6 +235,10 @@ pub struct SeenBag {
     pub slots: Vec<SeenSlot>,
     pub character: Option<String>,
     pub level: Option<u32>,
+    #[serde(default)]
+    pub scroll: Option<u32>,
+    #[serde(default)]
+    pub read_id: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -250,7 +262,7 @@ impl SeenBag {
                 SeenSlot { index: slot.index, count: slot.count, count_unsure: slot.count_unsure, picture: STANDARD.encode(bytes) }
             })
             .collect();
-        Self { tab: inventory.tab, slots, character, level }
+        Self { tab: inventory.tab, slots, character, level, scroll: inventory.scroll, read_id: None }
     }
 
     /// The tab back as read; `None` when a picture isn't one.
@@ -272,7 +284,7 @@ impl SeenBag {
                 Some(BagSlot { index: slot.index, count: slot.count, count_unsure: slot.count_unsure, picture })
             })
             .collect::<Option<Vec<_>>>()?;
-        let inventory = Inventory { tab: self.tab, slots, window: Rect::new(0.0, 0.0, 0.0, 0.0) };
+        let inventory = Inventory { tab: self.tab, slots, window: Rect::new(0.0, 0.0, 0.0, 0.0), scroll: self.scroll };
         Some(BagRead { inventory, character: self.character.clone(), level: self.level, video: true })
     }
 }
@@ -291,6 +303,7 @@ mod tests {
         let inventory = Inventory {
             tab: Some(Tab::Etc),
             slots: vec![BagSlot { index: 4, count: Some(12), count_unsure: false, picture }],
+            scroll: Some(8),
             window: Rect::new(1.0, 2.0, 3.0, 4.0),
         };
         let seen = SeenBag::new(&inventory, Some("Someone".into()), Some(31));

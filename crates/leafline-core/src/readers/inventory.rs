@@ -79,6 +79,9 @@ pub struct Inventory {
     /// The slots in view that hold something, top row first.
     pub slots: Vec<BagSlot>,
     pub window: Rect,
+    /// Scroll thumb offset in game pixels, measured by the browser reader when visible.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scroll: Option<u32>,
 }
 
 /// One slot that holds something.
@@ -132,7 +135,7 @@ pub fn same_tab(a: &Inventory, b: &Inventory) -> bool {
             .sum();
         x.index == y.index && x.count == y.count && x.count_unsure == y.count_unsure && pixels > 0.0 && total as f32 / pixels <= SAME_SLOT
     };
-    a.tab == b.tab && a.slots.len() == b.slots.len() && a.slots.iter().zip(&b.slots).all(|(x, y)| alike(x, y))
+    a.tab == b.tab && a.scroll == b.scroll && a.slots.len() == b.slots.len() && a.slots.iter().zip(&b.slots).all(|(x, y)| alike(x, y))
 }
 
 /// Follows the inventory across live reads, for sell or keep: a tab is to be checked once it
@@ -185,8 +188,10 @@ pub fn read(frame: &Frame) -> Option<Inventory> {
 /// window's white frame comes out whitest. The counts are read from a copy of that grid with
 /// their white fill and black outline made pure again.
 pub fn read_video(frame: &Frame) -> Option<Inventory> {
-    if let Some(found) = find(frame, is_white, 0) {
-        return read_found(frame, frame, found);
+    if let Some((start, top, cell)) = find(frame, is_white, 0) {
+        let mut inventory = read_found(frame, frame, (start, top, cell))?;
+        inventory.scroll = scroll_position(frame, start, top, cell);
+        return Some(inventory);
     }
     // With the give, other white lines can pass for the window's: the one with a tab open is it.
     found_all(frame, is_near_white, VIDEO_BLEED)
@@ -220,6 +225,7 @@ fn read_video_at(frame: &Frame, (start, top, cell): (u32, u32, u32)) -> Option<I
         }
     }
     inventory.window = Rect::new(x as f32, y as f32, (width * cell) as f32, (height * cell) as f32);
+    inventory.scroll = scroll_position(&grid, CORNER, 0, 1);
     Some(inventory)
 }
 
@@ -337,7 +343,7 @@ fn read_found(frame: &Frame, counted: &Frame, (start, top, cell): (u32, u32, u32
     }
     let left = start.saturating_sub(CORNER * cell) as f32;
     let window = Rect::new(left, top as f32, ((TOP_LINE + 2 * CORNER) * cell) as f32, ((MESO_BOX.1 + 15) * cell) as f32);
-    Some(Inventory { tab, slots, window })
+    Some(Inventory { tab, slots, window, scroll: None })
 }
 
 /// Font pixels of a count's fill, keyed pure white, standing against its keyed black outline and
@@ -463,6 +469,76 @@ fn open_tab(frame: &Frame, start: u32, top: u32, cell: u32) -> Option<Tab> {
     (most * 3 >= TAB_WIDTH * cell).then_some(TABS[best])
 }
 
+/// The track sits to the right of the five columns. A disabled arrow is gray and the top
+/// of an enabled thumb sits at the start of the track, immediately below the up arrow.
+const TRACK_X: u32 = 192;
+const TRACK_TOP: u32 = 62;
+const TRACK_BOTTOM: u32 = 235;
+
+fn scroll_position(frame: &Frame, start: u32, top: u32, cell: u32) -> Option<u32> {
+    let rgb = |x: u32, y: u32| {
+        let (x, y) = (start + x * cell + cell / 2, top + y * cell + cell / 2);
+        frame.get_pixel_checked(x, y).map(|pixel| pixel.0)
+    };
+    let blue = |y: u32| {
+        (TRACK_X - 1..=TRACK_X + 1).all(|x| {
+            rgb(x, y).is_some_and(|[r, g, b, _]| b >= 100 && g.saturating_sub(r) >= 13 && b.saturating_sub(g) >= 9)
+        })
+    };
+    let disabled = (52..58).filter(|&y| {
+        rgb(TRACK_X, y).is_some_and(|[r, g, b, _]| (100..205).contains(&g) && r.abs_diff(g) <= 8 && b.abs_diff(g) <= 8)
+    }).count() >= 2;
+    if disabled {
+        return Some(0);
+    }
+    let row = (TRACK_TOP..TRACK_BOTTOM - 7).find(|&row| (row..row + 8).all(blue))?;
+    let offset = row - TRACK_TOP;
+    Some(if offset <= 3 { 0 } else { offset })
+}
+
+/// The occupied slot a normally placed equipment tooltip points to. When the window, tab,
+/// scrollbar or position can't be checked, the tooltip can still be shown on its own.
+pub fn hovered_equip_slot(frame: &Frame, inventory: &Inventory, name: &super::tooltip::NameLines) -> Option<u32> {
+    let cell = (inventory.window.w / (TOP_LINE + 2 * CORNER) as f32).round() as u32;
+    if inventory.tab != Some(Tab::Equip) || cell == 0 || (name.unit - cell as f32).abs() > 0.45 {
+        return None;
+    }
+    let start = inventory.window.x as u32 + CORNER * cell;
+    let top = inventory.window.y as u32;
+    if top + TAB_ROW * cell >= frame.height() {
+        return None;
+    }
+    let visible = (top.saturating_sub(1)..=top + 1).any(|y| {
+        (start + 2..start + TOP_LINE * cell - 2).step_by(10)
+            .filter(|&x| is_near_white(frame, x, y)).count() >= (TOP_LINE * cell / 10 * 9 / 10) as usize
+            && open_tab(frame, start, y, cell) == Some(Tab::Equip)
+    });
+    if !visible || inventory.scroll.is_none() || scroll_position(frame, start, top, cell) != inventory.scroll {
+        return None;
+    }
+
+    // In a normally placed tooltip the name bullet is offset from the cursor. The margins
+    // exclude slot borders and reject tooltips clamped against a frame edge.
+    let scale = cell as f32;
+    if name.bullet.x + 239.0 * scale >= frame.width() as f32
+        || super::tooltip::stat_lines(frame, name).last().is_some_and(|line| line.bottom() + 18.0 * scale >= frame.height() as f32)
+    {
+        return None;
+    }
+    let x = ((name.bullet.x + name.bullet.w / 2.0) - start as f32) / scale - (FIRST_SLOT.0 as f32 + 18.0);
+    let y = (name.bullet.center_y() - top as f32) / scale - (FIRST_SLOT.1 as f32 + 40.0);
+    if x < 0.0 || y < 0.0 {
+        return None;
+    }
+    let (column, row) = ((x / SLOT_STEP.0 as f32) as u32, (y / SLOT_STEP.1 as f32) as u32);
+    let inside = |offset: f32, step: u32| (4.0..SLOT_SIZE as f32 - 4.0).contains(&(offset % step as f32));
+    if column >= COLUMNS || row >= ROWS || !inside(x, SLOT_STEP.0) || !inside(y, SLOT_STEP.1) {
+        return None;
+    }
+    let index = row * COLUMNS + column;
+    inventory.slots.iter().any(|slot| slot.index == index).then_some(index)
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -547,6 +623,51 @@ pub(crate) mod tests {
         // A slot's picture is its font pixels' colours, near what was drawn.
         let px = bag.slots[0].picture.get(10, 10);
         assert!(px.iter().zip([200u8, 30, 30]).all(|(a, b)| a.abs_diff(b) <= 3), "{px:?}");
+    }
+
+    fn thumb(frame: &mut Frame, start: u32, top: u32, offset: u32) {
+        for row in TRACK_TOP + offset..TRACK_TOP + offset + 20 {
+            for col in TRACK_X - 1..=TRACK_X + 1 {
+                frame.put_pixel(start + col, top + row, Rgba([61, 105, 149, 255]));
+            }
+        }
+    }
+
+    #[test]
+    fn a_scroll_creates_a_new_view_even_when_the_items_look_the_same() {
+        let (mut first, (start, top)) = window(1, 0, &[(6, [201, 65, 50], None)]);
+        let mut second = first.clone();
+        thumb(&mut first, start, top, 0);
+        thumb(&mut second, start, top, 35);
+        let first = read_video(&first).unwrap();
+        let second = read_video(&second).unwrap();
+        assert_eq!((first.scroll, second.scroll), (Some(0), Some(35)));
+        assert_eq!(first.slots, second.slots);
+        assert!(!same_tab(&first, &second));
+    }
+
+    #[test]
+    fn an_equipment_tooltip_has_to_point_into_an_occupied_slot_in_the_current_view() {
+        let (mut frame, (start, top)) = window(1, 0, &[(1, [201, 65, 50], None), (6, [201, 65, 50], None)]);
+        let mut other = frame.clone();
+        thumb(&mut frame, start, top, 0);
+        thumb(&mut other, start, top, 40);
+        let inventory = read_video(&frame).unwrap();
+        let name_at = |row: u32, x: u32| super::super::tooltip::NameLines {
+            bullet: Rect::new(
+                (start + FIRST_SLOT.0 + SLOT_STEP.0 + x + 18) as f32 - 2.5,
+                (top + FIRST_SLOT.1 + row * SLOT_STEP.1 + 15 + 40) as f32 - 2.5,
+                5.0, 5.0,
+            ),
+            unit: 1.0,
+            lines: Vec::new(),
+            amber: false,
+        };
+        assert_eq!(hovered_equip_slot(&frame, &inventory, &name_at(0, 15)), Some(1));
+        assert_eq!(hovered_equip_slot(&frame, &inventory, &name_at(1, 15)), Some(6));
+        assert_eq!(hovered_equip_slot(&frame, &inventory, &name_at(2, 15)), None);
+        assert_eq!(hovered_equip_slot(&frame, &inventory, &name_at(0, 2)), None);
+        assert_eq!(hovered_equip_slot(&other, &inventory, &name_at(0, 15)), None);
     }
 
     #[test]

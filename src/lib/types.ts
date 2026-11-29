@@ -1440,11 +1440,23 @@ export interface BagCheck {
   items: BagItem[];
   /** Slots holding something no picture matched. */
   unknown: number[];
+  /** Browser-captured icons for occupied slots the item data could not identify. */
+  unknownIcons?: Record<number, string>;
+  /** Measured scrollbar thumb offset. Older reads may have no position. */
+  scroll?: number;
+  /** Unix milliseconds identifying this capture of the visible inventory. */
+  readId?: number;
   /** Every item of the tab was tried. */
   wide: boolean;
   /** Pictures "Look further" would still download. */
   more: number;
   problem: string | null;
+}
+
+export interface BagSlotRead {
+  readId: number;
+  slot: number;
+  item: ItemTooltip;
 }
 
 /** One item and how many of it the Pickup Log showed picked up. */
