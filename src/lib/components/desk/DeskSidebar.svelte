@@ -2,6 +2,7 @@
   import { websiteDesk } from "$lib/website/desk.svelte";
   import { tip } from "$lib/tip.svelte";
   import {
+    Backpack,
     ChartLine,
     Download,
     House,
@@ -132,6 +133,7 @@
     {#each VIEWS as v, i (v.id)}
       {@render item(v, v.id === "quests" ? String((live.analysis?.quest?.quests ?? []).length || "") || null : null, String(i + 1))}
     {/each}
+    {#if isWeb}{@render item({ id: "inventory", title: "Inventory", icon: Backpack }, null, "6")}{/if}
     <span class="rule"></span>
     {#each MORE as v (v.id)}
       {@render item(v)}

@@ -77,11 +77,12 @@ export const following = $state<{ list: FollowedQuest[]; character: string | nul
   character: stored<string | null>(CHARACTER_KEY, null),
 });
 
-const mine = (f: FollowedQuest) => f.character == null || following.character == null || f.character === following.character;
+const mine = (f: FollowedQuest, character = following.character) =>
+  f.character == null || character == null || f.character === character;
 
 /** The quests the current character follows, oldest first. */
-export function followedQuests(): FollowedQuest[] {
-  return following.list.filter(mine);
+export function followedQuests(character = following.character): FollowedQuest[] {
+  return following.list.filter((q) => mine(q, character));
 }
 
 export function isFollowed(id: number): boolean {

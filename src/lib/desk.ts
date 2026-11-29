@@ -12,7 +12,7 @@ import type { Panel } from "./types";
  * (laid out for a wide window), Look up, the build planner, a tool's page, or the player's own
  * columns of panels ("layout", the desk view as it was before views).
  */
-export type DeskView = "now" | "quests" | "map" | "train" | "me" | "lookup" | "tools" | "planner" | "layout" | ToolPage;
+export type DeskView = "now" | "quests" | "map" | "train" | "me" | "inventory" | "lookup" | "tools" | "planner" | "layout" | ToolPage;
 
 const VIEW_KEY = "leafline.desk.view";
 const TRAIN_KEY = "leafline.desk.train";
@@ -41,9 +41,10 @@ const FOLD_KEY = "leafline.desk.folded";
 /** Tool pages the desk view shows as views of their own. */
 export const DESK_TOOL_PAGES: ToolPage[] = ["crafting", "drops", "timers", "sell", "tracked", "potions", "route", "share"];
 
-export function loadView(): DeskView {
+export function loadView(web = false): DeskView {
   try {
     const saved = localStorage.getItem(VIEW_KEY);
+    if (web && (saved === "sell" || saved === "inventory")) return "inventory";
     const views: string[] = ["now", "quests", "map", "train", "me", "lookup", "tools", "planner", "layout", ...DESK_TOOL_PAGES];
     return saved && views.includes(saved) ? (saved as DeskView) : "now";
   } catch {

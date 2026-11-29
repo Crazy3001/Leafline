@@ -1,7 +1,9 @@
 // The item database as the Lookup tab shows it. It lives here so that switching tabs keeps a search,
 // and so a link from another window or panel can bring an item up.
 
+import { page } from "$app/state";
 import { backend } from "./api";
+import { isWeb } from "./platform";
 import type { ItemQuery, ItemRecord, ItemTooltip } from "./types";
 
 export const JOBS = ["Warrior", "Magician", "Bowman", "Thief"];
@@ -56,12 +58,13 @@ export function setGender(gender: string | null) {
   }
 }
 
-export const itemView = $state<{ id: number | null; query: ItemQuery; seen: number }>({
+export const itemView = $state<{ id: number | null; query: ItemQuery; seen: number; readOpen: number }>({
   /** The item open from the database. */
   id: null,
   query: blankQuery(),
   /** Goes up with each link followed, so the overlay can open the tab. */
   seen: 0,
+  readOpen: 0,
 });
 
 let watching = false;
@@ -77,12 +80,20 @@ export function watchItems() {
   });
   // A new item check takes over from whatever was open.
   backend.onItemRead((read) => {
-    if (read.found) {
+    if (read.found && !(isWeb && page.route.id === "/desk")) {
       itemView.id = null;
       itemView.query = blankQuery();
       lookup.mode = "items";
     }
   });
+}
+
+/** Selects the last read item in Look up. */
+export function showItemRead() {
+  itemView.id = null;
+  itemView.query = blankQuery();
+  itemView.readOpen += 1;
+  lookup.mode = "items";
 }
 
 /** Brings an item up by name, or searches for the name if no item goes by it. */

@@ -25,6 +25,8 @@
   import Segmented from "$lib/ui/Segmented.svelte";
   import DropLogView from "$lib/components/DropLogView.svelte";
   import BagCheck from "$lib/components/item/BagCheck.svelte";
+  import InventoryPanel from "$lib/components/item/InventoryPanel.svelte";
+  import LastReadItem from "$lib/components/item/LastReadItem.svelte";
   import CraftingPanel from "$lib/components/item/CraftingPanel.svelte";
   import TrackedItems from "$lib/components/item/TrackedItems.svelte";
   import PanelView from "$lib/components/PanelView.svelte";
@@ -53,7 +55,7 @@
     type DeskView,
   } from "$lib/desk";
   import { characters } from "$lib/characters.svelte";
-  import { blankQuery, gearView, itemView, lookup, watchItems } from "$lib/items.svelte";
+  import { blankQuery, gearView, itemView, lookup, showItemRead, watchItems } from "$lib/items.svelte";
   import { monsterView, watchMonsters } from "$lib/monsters.svelte";
   import { mapView, npcView } from "$lib/places.svelte";
   import { deskWindow, logRequest, plannerRequest, tabRequest } from "$lib/nav.svelte";
@@ -64,7 +66,7 @@
   import { watchSettings } from "$lib/settings.svelte";
   import { watchTyping } from "$lib/typing";
   import { followTrip, startWayfinder } from "$lib/wayfinder.svelte";
-  import type { PinStatus } from "$lib/types";
+  import type { ItemTooltip, PinStatus } from "$lib/types";
   import { can, isWeb } from "$lib/platform";
 
   const webDesk = $derived(websiteDesk());
@@ -73,7 +75,7 @@
   deskWindow.active = true;
 
   let prefs = $state(loadPrefs());
-  let view = $state<DeskView>(loadView());
+  let view = $state<DeskView>(loadView(isWeb));
   /** Which page of Train shows. */
   let trainPage = $state<DeskTrain>(loadTrain());
   const TRAIN_PAGES: { id: DeskTrain; label: string }[] = [
@@ -110,6 +112,11 @@
   let landed = $state(0);
   /** Counts up to put the cursor in Look up's box. */
   let searchFocus = $state(0);
+  let deskTooltips = $state<ItemTooltip[]>([]);
+
+  $effect(() => {
+    if (isWeb && live.analysis?.tooltips.length) deskTooltips = live.analysis.tooltips;
+  });
 
   const NAMES: Record<string, string> = {
     now: "Now",
@@ -117,6 +124,7 @@
     map: "Map",
     train: "Train",
     me: "Me",
+    inventory: "Inventory",
     lookup: "Look up",
     tools: "Tools",
     planner: "Build planner",
@@ -160,6 +168,7 @@
 
   /** Shows a view picked in the sidebar. */
   function pick(next: DeskView) {
+    if (isWeb && next === "lookup" && view !== "lookup" && deskTooltips.length) prepareLastItem();
     smallExpanded = false;
     from = null;
     view = next;
@@ -237,6 +246,7 @@
 
   async function searchWords(words: string) {
     seedWords = words;
+    if (isWeb) landed = 0;
     await openSearch();
   }
 
@@ -244,7 +254,8 @@
   function openTool(tool: ToolInfo) {
     const action = tool.action;
     if ("page" in action) {
-      if ((DESK_TOOL_PAGES as string[]).includes(action.page)) go(action.page);
+      if (isWeb && action.page === "sell") go("inventory");
+      else if ((DESK_TOOL_PAGES as string[]).includes(action.page)) go(action.page);
     } else if ("tab" in action) go(action.tab);
     else if ("window" in action) {
       if (action.window === "build") go("planner");
@@ -268,6 +279,17 @@
   /** A page opened in Look up from a link, an item check or a bag check. */
   function land() {
     landed += 1;
+    go("lookup");
+  }
+
+  function prepareLastItem() {
+    showItemRead();
+    seedWords = "";
+    landed += 1;
+  }
+
+  function openLastItem() {
+    prepareLastItem();
     go("lookup");
   }
 
@@ -300,14 +322,14 @@
   });
 
   $effect(() => {
-    if (live.itemRead?.found) untrack(land);
+    if (!isWeb && live.itemRead?.found) untrack(land);
   });
 
-  // A bag check shows in Look up too.
-  watchBag();
+  // The web Desk keeps inventory scans in its Inventory tab.
+  watchBag(isWeb);
   let bagSeen = bag.seq;
   $effect(() => {
-    if (bag.seq !== bagSeen) {
+    if (!isWeb && bag.seq !== bagSeen) {
       bagSeen = bag.seq;
       untrack(land);
     }
@@ -317,7 +339,7 @@
   const NUMBERED: DeskView[] = ["now", "train", "quests", "map", "me"];
 
   /**
-   * "/" puts the cursor in the search box, as on many sites, and 1 to 5 open the five tabs, unless
+   * "/" puts the cursor in the search box, and number keys open the sidebar tabs, unless
    * you're typing somewhere. Keys in this window only; the game's never see them.
    */
   function keys(event: KeyboardEvent) {
@@ -330,6 +352,9 @@
     } else if (/^[1-5]$/.test(event.key)) {
       event.preventDefault();
       pick(NUMBERED[Number(event.key) - 1]);
+    } else if (isWeb && event.key === "6") {
+      event.preventDefault();
+      pick("inventory");
     }
   }
 
@@ -339,7 +364,7 @@
     can.liveReading ? live.liveStatus.state !== "off" : live.liveStatus.state === "reading" || live.liveStatus.state === "waiting",
   );
   /** Views that are one page wide and read better not stretched across a big screen. */
-  const narrowViews: DeskView[] = ["lookup", "tools", "crafting", "drops", "timers", "sell", "tracked", "potions", "route", "share"];
+  const narrowViews: DeskView[] = ["lookup", "inventory", "tools", "crafting", "drops", "timers", "sell", "tracked", "potions", "route", "share"];
 </script>
 
 <svelte:head><title>{isWeb ? "Leafline" : "Leafline — Desk view"}</title></svelte:head>
@@ -402,6 +427,7 @@
           <div class="now">
             <div class="now-left">
               <div class="now-map"><DeskMap ongo={() => go("map")} /></div>
+              {#if isWeb}<div class="now-item"><LastReadItem item={deskTooltips[0] ?? null} onlookup={openLastItem} /></div>{/if}
               <div class="now-pickups"><DeskPickups ongo={() => { pickTrain("session"); go("train"); }} /></div>
             </div>
             <div class="now-right">
@@ -415,7 +441,9 @@
         {:else if view === "map"}
           <div class="flow two map-flow"><PanelView panel="map" analysis={live.analysis} session={live.session} roomy /></div>
         {:else if view === "me"}
-          <div class="stack"><PanelView panel="character" analysis={live.analysis} session={live.session} roomy shelled wide /></div>
+          <div class="stack"><PanelView panel="character" analysis={live.analysis} session={live.session} roomy shelled wide inventoryInDesk={isWeb} /></div>
+        {:else if isWeb && view === "inventory"}
+          <InventoryPanel />
         {:else if view === "train"}
           <div class="train-pages"><Segmented label="Train shows" options={TRAIN_PAGES} value={trainPage} onchange={pickTrain} /></div>
           {#if trainPage === "log"}
@@ -431,7 +459,7 @@
           <DeskTools ontool={openTool} />
         {:else if view === "lookup"}
           <div class="lookup-view">
-            {#key searchFocus}<SearchSheet focus={searchFocus > 0} {landed} seed={seedWords} ontool={openTool} />{/key}
+            {#key searchFocus}<SearchSheet focus={searchFocus > 0} {landed} seed={seedWords} deskTooltips={isWeb ? deskTooltips : undefined} ontool={openTool} />{/key}
           </div>
         {:else if view === "planner"}
           <div class="pane full-pane"><BuildPlanner embedded /></div>
@@ -707,10 +735,11 @@
     }
     .now-left, .now-right { display: contents; }
     .now-map { order: 1; }
-    .now-next { order: 2; }
-    .now-quests { order: 3; }
-    .now-session { order: 4; }
-    .now-pickups { order: 5; }
+    .now-item { order: 2; }
+    .now-next { order: 3; }
+    .now-quests { order: 4; }
+    .now-session { order: 5; }
+    .now-pickups { order: 6; }
   }
 
   @media (max-height: 640px) {

@@ -5,6 +5,7 @@
   import { ChartLine, ChevronDown, Milestone, Pencil, Plus, RotateCcw, X } from "@lucide/svelte";
 
   import PanelView from "$lib/components/PanelView.svelte";
+  import { isWeb } from "$lib/platform";
   import TrainingLog from "$lib/components/TrainingLog.svelte";
   import BuildPlanner from "$lib/components/planner/BuildPlanner.svelte";
   import {
@@ -202,7 +203,7 @@
                 {:else if panel === "planner"}
                   <BuildPlanner embedded />
                 {:else}
-                  <PanelView {panel} analysis={live.analysis} session={live.session} roomy />
+                  <PanelView {panel} analysis={live.analysis} session={live.session} roomy inventoryInDesk={isWeb} />
                 {/if}
               {/key}
             </div>

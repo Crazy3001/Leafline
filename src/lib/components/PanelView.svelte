@@ -29,6 +29,7 @@
     shelled = false,
     wide = false,
     topSearch = false,
+    inventoryInDesk = false,
   }: {
     panel: Panel;
     analysis: Analysis | null;
@@ -42,6 +43,7 @@
     wide?: boolean;
     /** The desk's top row searches this page's list, so it has no box of its own. */
     topSearch?: boolean;
+    inventoryInDesk?: boolean;
   } = $props();
 
   /** The map the character was last read on, while the minimap isn't in view. */
@@ -65,7 +67,7 @@
     <BuildSection level={analysis?.hud?.level ?? session?.level ?? null} character={profile.live ? (analysis?.hud?.name ?? profile.name) : profile.name} glance={pinned} whole={wide && !pinned} />
   </CharacterCard>
   <!-- Each bag tab as last read, for the character looked at. -->
-  {#if !pinned}<KnownBag />{/if}
+  {#if !pinned && !inventoryInDesk}<KnownBag />{/if}
 {:else if panel === "map"}
   {#if analysis?.map}
     <MapCard map={analysis.map} {session} variant={pinned ? "glance" : "compact"} plain={pinned} />
@@ -94,6 +96,7 @@
 {:else if panel === "item"}
   <LookupPanel
     tooltips={analysis?.tooltips ?? []}
+    {inventoryInDesk}
     level={analysis?.hud?.level ?? session?.level ?? null}
     character={analysis?.hud?.name ?? null}
     job={analysis?.hud?.job ?? null}
