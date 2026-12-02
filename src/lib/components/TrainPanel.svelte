@@ -5,7 +5,6 @@
   // graph of the whole session), or before one starts, how it starts and the goal. Where to
   // train: the maps for your level. History: your best maps and the last sessions.
   import { can } from "$lib/platform";
-  import TypedSessionCard from "./TypedSessionCard.svelte";
   import { tip } from "$lib/tip.svelte";
   import Ref from "$lib/components/Ref.svelte";
   import { ChartNoAxesCombined } from "@lucide/svelte";
@@ -319,9 +318,6 @@
 
   {#if !tracking && glance}
     <p class="caption">Starts with your first EXP.</p>
-  {:else if !tracking && !can.liveReading}
-    <!-- The website reads nothing: a session is typed in. -->
-    {#if !glanced}<TypedSessionCard />{/if}
   {:else if !tracking}
     <div class="empty">
       <strong>Starts with your first EXP</strong>
@@ -330,6 +326,8 @@
           Hunt as usual. Leafline starts the clock on the first gain and pauses it when you stop.
         {:else if liveState === "waiting"}
           Open the game. Leafline starts the clock on your first EXP gain.
+        {:else if !can.liveReading}
+          Share your game window and Leafline times your play from the first EXP gain.
         {:else}
           Turn on live reading and Leafline times your play from the first EXP gain.
         {/if}

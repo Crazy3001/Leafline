@@ -2,7 +2,7 @@
   // The website's capture test page (website plan, stage 2): a shared window's frames measured
   // against the test pattern (A), saved beside the program's for comparison (B), and read for a
   // quarter of an hour behind the game (C). Website only.
-  import { base } from "$app/paths";
+  import { base } from "$lib/base";
   import { onMount } from "svelte";
 
   import MeasureView from "./MeasureView.svelte";

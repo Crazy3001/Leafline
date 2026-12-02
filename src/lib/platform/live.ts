@@ -7,7 +7,7 @@
 // tracker's state is kept in this browser so a reload carries on with it. Nothing read leaves
 // this PC.
 
-import { base } from "$app/paths";
+import { base } from "$lib/base";
 import { page } from "$app/state";
 import type { Analysis, LiveStatus, SessionSummary, Sight } from "../types";
 import { emit, listen } from "./bus";

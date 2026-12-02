@@ -4,7 +4,7 @@
 // reference data the worker fetches, and saved files go to the player's own Downloads.
 
 import { goto } from "$app/navigation";
-import { base } from "$app/paths";
+import { base } from "$lib/base";
 
 import type { Backend } from "../api";
 import type { DeskStatus, MapPicture, PinStatus } from "../types";
