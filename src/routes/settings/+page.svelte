@@ -42,6 +42,7 @@
   import Segmented from "$lib/ui/Segmented.svelte";
   import { websiteDesk } from "$lib/website/desk.svelte";
   import ThemePicker from "$lib/ui/ThemePicker.svelte";
+  import { hudLook, setHudLook } from "$lib/hudlook.svelte";
   import type {
     RecordsSummary,
     GameWindow,
@@ -941,6 +942,24 @@
             value={nearestSize(size)}
             options={SIZES}
             onchange={(value) => slideSize(value)}
+          />
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="label">
+          <span class="name">Compact overlay</span>
+          <span class="help">Focus is a card with EXP, both rates, the next step and your quest. Classic is the one-line strip.</span>
+        </div>
+        <div class="control">
+          <Segmented
+            label="Compact overlay look"
+            value={hudLook.value}
+            options={[
+              { id: "focus", label: "Focus" },
+              { id: "classic", label: "Classic" },
+            ]}
+            onchange={(value) => setHudLook(value)}
           />
         </div>
       </div>

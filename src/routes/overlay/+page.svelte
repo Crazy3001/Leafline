@@ -11,6 +11,8 @@
   import { characters } from "$lib/characters.svelte";
   import CharacterList from "$lib/components/CharacterList.svelte";
   import CompactHud from "$lib/components/CompactHud.svelte";
+  import FocusHud from "$lib/components/FocusHud.svelte";
+  import { hudLook } from "$lib/hudlook.svelte";
   import DropLogView from "$lib/components/DropLogView.svelte";
   import BagCheck from "$lib/components/item/BagCheck.svelte";
   import CraftingPanel from "$lib/components/item/CraftingPanel.svelte";
@@ -304,7 +306,7 @@
   style:opacity={display.opacity * (live.status.clickThrough ? 0.85 : 1)}
 >
   {#if live.status.compact}
-    <CompactHud />
+    {#if hudLook.value === "focus"}<FocusHud />{:else}<CompactHud />{/if}
   {:else}
     <ShellHeader
       {liveTitle}
