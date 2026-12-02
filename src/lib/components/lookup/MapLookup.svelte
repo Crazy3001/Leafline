@@ -16,9 +16,15 @@
   import MobChips from "./MobChips.svelte";
   import SearchBar from "./SearchBar.svelte";
   import Card from "../Card.svelte";
+  import MapNote from "../MapNote.svelte";
+  import GoTo from "../map/GoTo.svelte";
   import MapDataPanel from "../map/MapDataPanel.svelte";
   import MapDetailsView from "../map/MapDetailsView.svelte";
   import { backend } from "$lib/api";
+  import { formatCompact, formatDuration, mapLabel } from "$lib/format";
+  import { isWeb } from "$lib/platform";
+  import { live } from "$lib/readings.svelte";
+  import { longEnough } from "$lib/training";
   import { mapData, watchMapData } from "$lib/mapdata.svelte";
   import { blankMapQuery, mapView } from "$lib/places.svelte";
   import type { MapDetails, MapMatch, MapPage, MapQuery, MapRow } from "$lib/types";
@@ -78,13 +84,46 @@
 
   $effect(() => {
     const id = mapView.id;
-    details = null;
+    // A followed move keeps the old page until the new one is in, so it doesn't blink.
+    if (id == null || !untrack(() => mapView.follow && mapView.followed === id)) details = null;
     if (id != null) {
       backend.mapCard(id).then((card) => {
         if (mapView.id === id) details = card;
       });
     }
   });
+
+  const hereId = $derived(here?.card.map.id ?? null);
+  const onHere = $derived(details != null && details.map.id === hereId);
+
+  // Following the player: the open page moves when they do, until another map is picked.
+  $effect(() => {
+    const target = hereId;
+    const open = mapView.id;
+    if (!mapView.follow || target == null) return;
+    untrack(() => {
+      if (open != null && open !== mapView.followed) {
+        mapView.follow = false;
+        return;
+      }
+      mapView.id = target;
+      mapView.followed = target;
+    });
+  });
+
+  // The website has no Map tab, so a map's page here carries what that tab added.
+  const played = $derived.by(() => {
+    if (!isWeb || !details) return null;
+    const label = mapLabel(onHere && live.analysis?.map ? live.analysis.map : details.map);
+    return live.session?.maps.find((m) => m.map === label) ?? null;
+  });
+  /** A poor match for the map read, or others nearly as close. */
+  const doubtful = $derived(isWeb && onHere && mapView.follow && here != null && (here.score < 0.85 || here.alternatives.length > 0));
+
+  function follow(id: number | null) {
+    mapView.follow = id != null && id === hereId;
+    mapView.followed = mapView.follow ? id : null;
+  }
 
   async function more() {
     if (!page) return;
@@ -97,6 +136,7 @@
     mapView.query = { ...mapView.query, ...change, offset: 0 };
     mapView.id = null;
     mapView.trail = [];
+    follow(null);
   }
 
   function clear() {
@@ -106,9 +146,13 @@
   function open(id: number) {
     if (mapView.id != null && mapView.id !== id) mapView.trail.push(mapView.id);
     mapView.id = id;
+    follow(id);
   }
 
-  const back = () => (mapView.id = mapView.trail.pop() ?? null);
+  function back() {
+    mapView.id = mapView.trail.pop() ?? null;
+    follow(mapView.id);
+  }
   const number = (value: string) => (value === "" ? null : Math.max(0, Math.floor(Number(value) || 0)));
   const levels = (range: [number, number] | null) => (range ? (range[0] === range[1] ? `Lv ${range[0]}` : `Lv ${range[0]}–${range[1]}`) : null);
 
@@ -171,13 +215,32 @@
     {/if}
   </div>
 
+  {#if isWeb && !pinned && mapView.id == null}<div class="goto"><GoTo /></div>{/if}
+
   <LookupSplit open={mapView.id != null} onback={back} {pinned}>
     {#snippet detail()}
     {#if details}
-      <Card title="Map" plain={pinned}>
+      <Card title={isWeb && onHere ? "You're here" : "Map"} plain={pinned}>
         {#if details.map.street}<p class="street">{details.map.street}</p>{/if}
         <h3 class="name">{details.map.name} <GoButton place={mapPlace(details.map)} /></h3>
         <p class="save-row"><SaveSpot mapId={details.map.id} name={details.map.name} text /></p>
+        {#if played}
+          <p class="played tabular">
+            Your session here: {formatDuration(played.activeSeconds)}{#if longEnough(played)}{` · ${formatCompact(played.expPerHour)} EXP/hr · ${formatCompact(played.mesosPerHour)} mesos/hr`}{/if}
+          </p>
+        {/if}
+        {#if doubtful && here && live.analysis?.map}
+          <p class="doubt">
+            Read as “{mapLabel(live.analysis.map)}” ({Math.round(here.score * 100)}% match).
+            {#if here.alternatives.length}
+              Not it?
+              {#each here.alternatives as alt (alt.id)}
+                <button class="alt" onclick={() => open(alt.id)}>{alt.name}</button>
+              {/each}
+            {/if}
+          </p>
+        {/if}
+        {#if isWeb}<MapNote mapId={details.map.id} name={details.map.name} />{/if}
         {#key details.map.id}
           <MapDetailsView {details} current={here?.card.map ?? null} variant="compact" onnavigate={open} />
         {/key}
@@ -224,6 +287,39 @@
 <style>
   .save-row {
     margin: var(--space-0-5) 0 var(--space-2);
+  }
+
+  .goto {
+    padding: var(--space-2) var(--space-3) 0;
+  }
+
+  .played {
+    margin: 0 0 var(--space-2);
+    color: var(--muted);
+    font-size: var(--text-md);
+  }
+
+  .doubt {
+    margin: 0 0 var(--space-2);
+    padding: var(--space-1-5) var(--space-2);
+    border-radius: var(--radius-sm);
+    background: var(--warn-soft);
+    color: var(--muted);
+    font-size: var(--text-xs);
+  }
+
+  .alt {
+    margin: var(--space-0-5) var(--space-0-5) 0 0;
+    padding: 0 var(--space-1-5);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    background: transparent;
+    font-size: var(--text-xs);
+    cursor: pointer;
+  }
+
+  .alt:hover {
+    border-color: var(--warn);
   }
 
   .lead {

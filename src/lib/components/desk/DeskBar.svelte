@@ -23,6 +23,9 @@
   import { LOOK_TIP, lookOf, watchLooks } from "$lib/looks.svelte";
   import Sparkline from "$lib/ui/Sparkline.svelte";
 
+  /** Shorter, without the scenery: for the views under it that aren't Now. Website only. */
+  let { slim = false }: { slim?: boolean } = $props();
+
   const webDesk = $derived(websiteDesk());
 
   watchRegion();
@@ -92,11 +95,11 @@
   }
 </script>
 
-<section class="bar" class:washed={hue != null} style:--region-hue={hue} aria-label="Your character and this session">
+<section class="bar" class:slim={webDesk && slim} class:washed={hue != null} style:--region-hue={hue} aria-label="Your character and this session">
   <div class="cell ident">
     {#if webDesk}
       <span class="portrait" use:tip={lookTip}>
-        {#if look}<LookPicture {look} size={84} crop="fit" />
+        {#if look}<LookPicture {look} size={slim ? 52 : 84} crop="fit" />
         {:else}<LevelRing {level} {percent} size={46}><span class="num lv-none">?</span></LevelRing>{/if}
       </span>
     {:else}
@@ -186,7 +189,7 @@
     <span class="num fig" class:held={session?.held}>{session && tracking ? clock(session.activeSeconds) : "0:00"}</span>
     <SessionControls compact />
   </div>
-  {#if webDesk}
+  {#if webDesk && !slim}
     <span class="meadow"><img src={meadow} alt="" /></span>
   {/if}
 </section>
@@ -289,6 +292,17 @@
 
   :global(html[data-theme="website-dark"]) .meadow img {
     filter: brightness(.82) saturate(.92);
+  }
+
+  :global(:where(html[data-theme^="website-"])) .bar.slim {
+    min-height: 0;
+    padding-block: var(--space-1);
+  }
+
+  :global(:where(html[data-theme^="website-"])) .bar.slim .portrait {
+    width: 72px;
+    min-height: 52px;
+    padding-left: var(--space-2);
   }
 
   .portrait :global(.look img) {

@@ -109,6 +109,8 @@
 
 <style>
   .empty {
+    /* The Map view lays out in columns; a message on its own runs across them. */
+    column-span: all;
     margin: 0;
     padding: var(--space-4) var(--space-3);
     color: var(--faint);

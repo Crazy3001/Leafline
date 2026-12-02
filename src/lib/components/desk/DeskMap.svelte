@@ -22,7 +22,7 @@
 
   const webDesk = $derived(websiteDesk());
 
-  let { ongo }: { ongo: () => void } = $props();
+  let { ongo }: { ongo: (mapId?: number) => void } = $props();
 
   watchRegion();
   watchProfile();
@@ -125,7 +125,7 @@
   const WAY: Record<string, string> = { west: "West", east: "East", in: "In", out: "Out", other: "" };
 </script>
 
-<TitledCard title={webDesk ? "Current map" : "This map"} icon={MapPin} tone="violet" more={webDesk ? "Inspect" : "Map"} onmore={ongo}>
+<TitledCard title={webDesk ? "Current map" : "This map"} icon={MapPin} tone="violet" more={webDesk ? "Inspect" : "Map"} onmore={() => ongo(card?.map.id)}>
   {#if card}
     {#snippet heading()}
     <div>

@@ -15,6 +15,7 @@
 </script>
 
 <script lang="ts">
+  import { isWeb } from "$lib/platform";
   // Where to train: maps near the character's level, ranked for this player. "For you" goes by
   // each map's forecast: the combat model (combat.rs: hit chance, damage against defence, hits to
   // kill, attack time, spawn limit), tuned to the player's own play and folded together with what
@@ -657,7 +658,7 @@
             {level != null ? `No maps with monsters near Lv ${level}. Tick Every level to see the rest.` : "Set your level to see maps that suit it."}
           </li>
         {:else if !missingSaved.length}
-          <li class="quiet empty">No saved spots yet. Click the bookmark beside a map, here or on the Map tab, to keep it here.</li>
+          <li class="quiet empty">No saved spots yet. Click the bookmark beside a map, here or {isWeb ? "in Look up" : "on the Map tab"}, to keep it here.</li>
         {/if}
       {/each}
       {#each sort === "saved" ? missingSaved : [] as spot (spot.mapId)}

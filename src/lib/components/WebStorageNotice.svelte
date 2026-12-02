@@ -4,6 +4,20 @@
   import { storage, takeOver } from "$lib/platform/storage.svelte";
 
   let taking = $state(false);
+  let height = $state(0);
+  const shown = $derived(storage.state === "in-use" || storage.state === "moved" || storage.state === "failed");
+
+  // The notice takes its own room at the top, so it never covers the page's first row.
+  $effect(() => {
+    if (!shown || !height) return;
+    const root = document.documentElement;
+    root.style.setProperty("--notice-h", `${height}px`);
+    document.body.style.paddingTop = `${height}px`;
+    return () => {
+      root.style.removeProperty("--notice-h");
+      document.body.style.paddingTop = "";
+    };
+  });
 
   async function take() {
     taking = true;
@@ -15,8 +29,8 @@
   }
 </script>
 
-{#if storage.state === "in-use" || storage.state === "moved" || storage.state === "failed"}
-  <div class="notice" role="status">
+{#if shown}
+  <div class="notice" role="status" bind:offsetHeight={height}>
     {#if storage.state === "failed"}
       <span>
         Leafline couldn't open its storage in this browser{storage.problem ? `: ${storage.problem}` : ""}. It works in

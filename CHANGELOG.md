@@ -6,9 +6,22 @@ wrong for you, [report it](https://github.com/Crazy3001/Leafline/issues/new?temp
 ## Unreleased
 
 - **A new look for the small in-game overlay.** One card with how far through the level you are, both rates, the session's clock, the top Next up step and your current quest's counters, in charcoal and amber with larger text. The old one-line strip is still there: Settings → Overlay → Compact overlay.
+- **Me on the desk is a character sheet:** your look, name, level and mesos with large stat figures, the build as a timeline, and a tile for each gear slot.
+- Website: the Map tab is gone. The map you're on opens in Look up (from the compass or the Current map card), follows you, and shows your session there, your note and "Not it?". The Go to box is in the compass and above Look up's maps. Number keys for Me and Inventory are now 4 and 5.
+- **On the website, the search bar sits in the middle of the top row** and is taller and ringed in
+  the accent colour. The compass card under it is only as wide as what it says, and centred.
+- **A tidier desk page on the website.** Cards with nothing to show yet stay off Now, the
+  compass appears once there is a map or a place to go, and the character strip is shorter on the
+  other views. With no build yet, Me shows the build and your stats as cards. The "open in another
+  tab" notice no longer covers the top row, the
+  search box can download the map data, the reading chip says "Reads", and the last read item has
+  an icon.
 - **What Leafline sees** now has a line for your picture from the Character Info window.
 - **Next up** can say a map should now beat the one you're on (after you level), with Go here and Not now.
 - The website's reading status now carries the HDR warning the program's has.
+- **A small "What Leafline sees" chip in the website's top row** shows how many of the five always-on
+  readings are coming through (0/5 to 5/5). Click it for the full list over the page, with Check
+  reading; click away or press Esc to close it. It takes no room on the page.
 - **A compass under the top row of every desk page** shows the map you're on, two ways, picked
   with the switch on it and remembered: a small picture of the whole map with every portal out
   marked where it stands, or a band of its portals beside it, each with the small box showing

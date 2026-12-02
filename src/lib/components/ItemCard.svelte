@@ -3,7 +3,7 @@
   // it has been scrolled, where it comes from, and the player's own notes. Leafline has no
   // market prices.
   import { tip } from "$lib/tip.svelte";
-  import { untrack, type Snippet } from "svelte";
+  import { untrack, type Component, type Snippet } from "svelte";
 
   import BuildFit from "./BuildFit.svelte";
   import Card from "./Card.svelte";
@@ -23,6 +23,7 @@
     record = null,
     map = null,
     title = "Item",
+    icon,
     plain = false,
     preview = false,
     action,
@@ -32,6 +33,7 @@
     record?: ItemRecord | null;
     map?: MapReading | null;
     title?: string;
+    icon?: Component<{ size?: number }>;
     plain?: boolean;
     /** Show the read stats and basic item facts without the lookup tools. */
     preview?: boolean;
@@ -193,7 +195,7 @@
   const likelyName = $derived(trust === "likely" && read ? read.name : null);
 </script>
 
-<Card {title} {plain}>
+<Card {title} {icon} {plain}>
   {#snippet aside()}
     <!-- Upgrades are read from the name's (+N) suffix, so say nothing when the name is unreadable. -->
     {#if scrolling}

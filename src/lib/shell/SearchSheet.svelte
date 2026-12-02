@@ -9,6 +9,8 @@
   import { backend } from "$lib/api";
   import LookupRow from "$lib/components/lookup/LookupRow.svelte";
   import LookupPanel from "$lib/components/LookupPanel.svelte";
+  import MapDataPanel from "$lib/components/map/MapDataPanel.svelte";
+  import { isWeb } from "$lib/platform";
   import { SEARCH_FOLD, type FoldedField, type SearchFold } from "$lib/components/lookup/SearchBar.svelte";
   import { blankQuery, itemSlot, itemView, lookup, showItemRead } from "$lib/items.svelte";
   import { mapData, watchMapData } from "$lib/mapdata.svelte";
@@ -284,7 +286,12 @@
     {/if}
 
     {#if !ready}
-      <p class="quiet">Items, monsters, maps and NPCs need the map data. Download it once in the Map tab.</p>
+      {#if isWeb}
+        <p class="quiet">Items, monsters, maps and NPCs need the map data. Download it once.</p>
+        <MapDataPanel compact />
+      {:else}
+        <p class="quiet">Items, monsters, maps and NPCs need the map data. Download it once in the Map tab.</p>
+      {/if}
     {:else if found}
       {#if found.items.total}
         {@render group("Items", found.items.total, "items")}

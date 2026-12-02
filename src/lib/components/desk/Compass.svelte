@@ -28,7 +28,8 @@
   import { nav, watchDestination } from "$lib/destination.svelte";
   import { formatNumber } from "$lib/format";
   import { openPeek } from "$lib/peek.svelte";
-  import { can } from "$lib/platform";
+  import { can, isWeb } from "$lib/platform";
+  import GoTo from "$lib/components/map/GoTo.svelte";
   import { live } from "$lib/readings.svelte";
   import { changeSettings, display } from "$lib/settings.svelte";
   import Switch from "$lib/ui/Switch.svelte";
@@ -240,8 +241,12 @@
             onchange={(on) => void changeSettings({ travel: { ...display.travel, enabled: on } })}
           />
         </div>
-      {:else}
+      {:else if !isWeb}
         <p class="note">Click a portal for its map, and Go to head there, or <button class="link" onclick={onpick}>pick a place</button> in the Map view.</p>
+      {/if}
+      {#if isWeb}
+        {#if !dest}<div class="goto"><GoTo /></div>{/if}
+        <p class="note">Click a portal for its map, or <button class="link" onclick={() => { open = false; onpick?.(); }}>open this one in Look up</button>.</p>
       {/if}
 {/snippet}
 
@@ -364,7 +369,10 @@
     border-radius: var(--radius-pill);
   }
 
+  /* Only as wide as what it says; the page centres it. */
   :global(:where(html[data-theme^="website-"])) .compass.bar {
+    width: fit-content;
+    max-width: 100%;
     padding: 9px 12px;
     min-height: 52px;
     border-radius: var(--radius);
@@ -407,7 +415,7 @@
 
   .compass.bar.inline-view .foot {
     display: grid;
-    grid-template-columns: auto fit-content(44%) minmax(0, 1fr) auto;
+    grid-template-columns: auto minmax(0, max-content) minmax(0, max-content) auto;
     align-items: center;
     gap: var(--space-3);
   }
@@ -701,6 +709,12 @@
   .end:hover {
     background: var(--surface-2);
     color: var(--text);
+  }
+
+  /* The drawer scrolls, so the matches take their own room in it instead of floating past its edge. */
+  .goto :global(.results) {
+    position: static;
+    margin-top: var(--space-1);
   }
 
   .drawer {

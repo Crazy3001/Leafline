@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isWeb } from "$lib/platform";
   import { tip } from "$lib/tip.svelte";
   import Ref from "$lib/components/Ref.svelte";
   import GoButton from "$lib/components/GoButton.svelte";
@@ -308,7 +309,7 @@
       <p class="footer faint">Scenery behind the Quest Helper can hide its text for a moment. UI Size: Ideal Ratio reads best.</p>
     {/if}
     {#if !ready}
-      <p class="footer">Download map data from the Map tab to see where to hunt for each objective.</p>
+      <p class="footer">Download map data {isWeb ? "under Look up, Maps," : "from the Map tab"} to see where to hunt for each objective.</p>
     {:else if unknownItems.length}
       <div class="footer lookup">
         <button onclick={lookUp} disabled={lookingUp}>
