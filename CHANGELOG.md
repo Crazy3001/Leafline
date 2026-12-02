@@ -6,6 +6,9 @@ wrong for you, [report it](https://github.com/Crazy3001/Leafline/issues/new?temp
 ## Unreleased
 
 - **A new look for the small in-game overlay.** One card with how far through the level you are, both rates, the session's clock, the top Next up step and your current quest's counters, in charcoal and amber with larger text. The old one-line strip is still there: Settings → Overlay → Compact overlay.
+- **What Leafline sees** now has a line for your picture from the Character Info window.
+- **Next up** can say a map should now beat the one you're on (after you level), with Go here and Not now.
+- The website's reading status now carries the HDR warning the program's has.
 - **A compass under the top row of every desk page** shows the map you're on, two ways, picked
   with the switch on it and remembered: a small picture of the whole map with every portal out
   marked where it stands, or a band of its portals beside it, each with the small box showing

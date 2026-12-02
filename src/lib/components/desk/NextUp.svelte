@@ -2,12 +2,14 @@
   import { websiteDesk } from "$lib/website/desk.svelte";
   // Next up: a short list of what's worth doing now, the best first, each with one button (see
   // nextup.svelte.ts for what goes in it). Suggestions to act on, never alerts.
-  import { Footprints, Gift, Plus, Sparkles } from "@lucide/svelte";
+  import { Footprints, Gift, Plus, Sparkles, TrendingUp } from "@lucide/svelte";
 
   import Pic from "$lib/ui/Pic.svelte";
   import GoButton from "$lib/components/GoButton.svelte";
   import Ref from "$lib/components/Ref.svelte";
-  import { nextSteps, watchNextUp } from "$lib/nextup.svelte";
+  import SpotList, { type BetterMap } from "$lib/components/SpotList.svelte";
+  import { faster, nextSteps, watchNextUp } from "$lib/nextup.svelte";
+  import { live } from "$lib/readings.svelte";
   import TitledCard from "$lib/ui/TitledCard.svelte";
 
   const webDesk = $derived(websiteDesk());
@@ -17,7 +19,21 @@
   watchNextUp();
   const steps = $derived(nextSteps());
 
-  const ICONS = { handin: Gift, ap: Plus, hunt: Footprints };
+  const ICONS = { handin: Gift, ap: Plus, hunt: Footprints, faster: TrendingUp };
+
+  // The faster-map step comes from Where to train's forecast, which SpotList works out; it stays
+  // out of sight here and hands over the map it would nudge towards.
+  let better = $state<BetterMap | null>(null);
+  let spotList = $state<{ wave: () => void } | null>(null);
+  $effect(() => {
+    faster.better = better;
+    faster.wave = spotList ? () => spotList?.wave() : null;
+    return () => {
+      faster.better = null;
+      faster.wave = null;
+    };
+  });
+  const level = $derived(live.analysis?.hud?.level ?? live.session?.level ?? null);
 </script>
 
 <TitledCard title="Next up" icon={Sparkles}>
@@ -39,6 +55,8 @@
           <span class="d">
             {#if s.kind === "handin"}
               {#if s.npc}To <Ref kind="npc" name={s.npc} />{#if s.map}{" "}· <Ref kind="map" id={s.map.id} name={s.map.name} />{/if}{:else}Ready to hand in{/if}
+            {:else if s.kind === "faster" && s.map}
+              <Ref kind="map" id={s.map.id} name={s.map.name} /> · {s.detail}
             {:else if s.kind === "hunt" && s.map}
               Most on <Ref kind="map" id={s.map.id} name={s.map.name} />{#if s.detail}{" "}· {s.detail}{/if}
             {:else}
@@ -51,6 +69,7 @@
             {:else if s.place}
               <GoButton place={s.place} />
             {/if}
+            {#if s.kind === "faster"}<button class="link" onclick={() => faster.wave?.()}>Not now</button>{/if}
           </span>
         </li>
       {/each}
@@ -59,6 +78,10 @@
     <p class="empty">Nothing waiting. Quests ready to hand in, AP to spend and where to hunt show here as they come up.</p>
   {/if}
 </TitledCard>
+
+<div class="unseen" hidden>
+  <SpotList {level} map={live.analysis?.map ?? null} session={live.session} bind:better bind:this={spotList} />
+</div>
 
 <style>
   .steps {
@@ -178,6 +201,23 @@
   .act {
     grid-column: 3;
     grid-row: 1 / 3;
+  }
+
+  .link {
+    display: block;
+    margin-top: var(--space-1);
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--muted);
+    font-size: var(--text-xs);
+    text-decoration: underline;
+    cursor: pointer;
+  }
+
+  .faster .ic {
+    background: color-mix(in srgb, var(--exp) 22%, transparent);
+    color: var(--exp-text);
   }
 
   .empty {

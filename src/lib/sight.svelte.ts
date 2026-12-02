@@ -26,7 +26,7 @@ export function watchSight() {
   setInterval(() => (sight.now = Date.now() / 1000), 1000);
 }
 
-type LiveSwitch = "pickupLog" | "itemTooltips" | "characterWindows" | "bagCheck" | "questWindow";
+type LiveSwitch = "pickupLog" | "itemTooltips" | "characterWindows" | "bagCheck" | "questWindow" | "characterLook";
 
 export interface ReaderInfo {
   reader: Reader;
@@ -64,6 +64,13 @@ export const READERS: ReaderInfo[] = [
     setting: "bagCheck",
   },
   { reader: "questWindow", label: "Quest window", need: "Open your Quest window.", optional: true, setting: "questWindow" },
+  {
+    reader: "characterLook",
+    label: "Your picture",
+    need: "Open your Character Info window and leave it open a moment.",
+    optional: true,
+    setting: "characterLook",
+  },
 ];
 
 /** A reading this recent counts as reading now. */
