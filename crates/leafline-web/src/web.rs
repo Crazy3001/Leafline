@@ -322,9 +322,15 @@ fn own(host: &WebHost, name: &str, args: serde_json::Value) -> Option<Reply> {
                 worn: SeenWorn,
             }
             match parse::<Worn>(args) {
-                Ok(Worn { worn }) => reply_result(worn::check(host, &Downloads, &worn).inspect(|check| {
-                    LAST_WORN.with(|w| *w.borrow_mut() = Some(check.clone()));
-                    emit(host, WORN_EVENT, check);
+                Ok(Worn { worn }) => reply_result(worn::check(host, &Downloads, &worn).map(|mut check| {
+                    LAST_WORN.with(|w| {
+                        if let Some(previous) = w.borrow().as_ref() {
+                            worn::keep_reads(previous, &mut check);
+                        }
+                        *w.borrow_mut() = Some(check.clone());
+                    });
+                    emit(host, WORN_EVENT, &check);
+                    check
                 })),
                 Err(err) => Err(err),
             }
@@ -352,7 +358,18 @@ fn own(host: &WebHost, name: &str, args: serde_json::Value) -> Option<Reply> {
                 character: Option<String>,
             }
             match parse::<Read>(args) {
-                Ok(Read { slot, piece, character }) => reply_result(worn::wear_read(host, slot, piece, character.as_deref())),
+                Ok(Read { slot, piece, character }) => {
+                    // The card shows this copy whether or not a build is planned.
+                    let shown = LAST_WORN.with(|w| {
+                        let mut last = w.borrow_mut();
+                        let check = last.as_mut().filter(|c| c.character == character)?;
+                        worn::add_read(check, slot, &piece).then(|| check.clone())
+                    });
+                    if let Some(check) = shown {
+                        emit(host, WORN_EVENT, &check);
+                    }
+                    reply_result(worn::wear_read(host, slot, piece, character.as_deref()))
+                }
                 Err(err) => Err(err),
             }
         }

@@ -262,7 +262,11 @@ const sampleWorn: WornCheck = {
     { slot: "Earring", state: { kind: "empty" } },
     { slot: "Cape", state: { kind: "empty" } },
     { slot: "Top", state: { kind: "named", ids: [1040002], name: "White Undershirt" } },
-    { slot: "Weapon", state: { kind: "named", ids: [1302000], name: "Sword" } },
+    {
+      slot: "Weapon",
+      state: { kind: "named", ids: [1302000], name: "Sword" },
+      read: { id: 0, item: 1302000, name: "Sword (+2)", itemType: "One-handed Sword", level: null, stats: [{ label: "STR", value: 2 }, { label: "Weapon Attack", value: 21 }], upgrades: 2, slotsLeft: 5, slots: 7 },
+    },
     { slot: "Shield", state: { kind: "empty" } },
     { slot: "Glove", state: { kind: "unknown" } },
     { slot: "Bottom", state: { kind: "named", ids: [1060002], name: "Blue Jean Shorts" } },

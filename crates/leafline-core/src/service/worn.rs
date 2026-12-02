@@ -96,6 +96,40 @@ pub struct WornSlotCheck {
     /// named. It stays on this PC.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
+    /// This copy as its tooltip showed it when hovered in the window: its own stats and upgrades.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read: Option<Piece>,
+}
+
+impl WornSlotCheck {
+    /// Whether `piece` is the item this slot was named as.
+    fn holds(&self, piece: &Piece) -> bool {
+        matches!(&self.state, WornState::Named { ids, .. } if piece.item.is_some_and(|item| ids.contains(&item)))
+    }
+}
+
+/// Carries each hovered copy over from the check before, where the slot still holds that item.
+pub fn keep_reads(previous: &WornCheck, next: &mut WornCheck) {
+    if previous.character != next.character {
+        return;
+    }
+    for slot in &mut next.slots {
+        let read = previous.slots.iter().find(|p| p.slot == slot.slot).and_then(|p| p.read.as_ref());
+        if let Some(read) = read.filter(|read| slot.holds(read)) {
+            slot.read = Some(read.clone());
+        }
+    }
+}
+
+/// Puts a copy hovered in `slot` on the check; whether it changed. A copy of anything else than
+/// the slot was named as is left out: the hover was read against a stale window.
+pub fn add_read(check: &mut WornCheck, slot: WornSlot, piece: &Piece) -> bool {
+    let Some(seen) = check.slots.iter_mut().find(|s| s.slot == slot) else { return false };
+    if !seen.holds(piece) || seen.read.as_ref() == Some(piece) {
+        return false;
+    }
+    seen.read = Some(piece.clone());
+    true
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -173,7 +207,7 @@ pub fn check(h: &dyn Host, pictures: &dyn Pictures, seen: &SeenWorn) -> Result<W
                 }
             }
         };
-        check.slots.push(WornSlotCheck { slot, state, icon });
+        check.slots.push(WornSlotCheck { slot, state, icon, read: None });
     }
     match keep_in_step(h, &catalog, seen.character.as_deref(), &check.slots) {
         Ok(changed) => check.changed = changed,
@@ -307,5 +341,39 @@ mod tests {
         };
         let back: SeenWorn = serde_json::from_str(&serde_json::to_string(&seen).unwrap()).unwrap();
         assert_eq!(back.pictures().unwrap(), vec![(WornSlot::Top, Some(picture)), (WornSlot::Hat, None)]);
+    }
+
+    fn club(attack: i32) -> Piece {
+        Piece {
+            id: 0,
+            item: Some(1_322_005),
+            name: "Wooden Club".into(),
+            item_type: Some("One-handed Blunt Weapon".into()),
+            level: None,
+            stats: vec![crate::build::plan::PieceStat { label: "Weapon Attack".into(), value: attack }],
+            upgrades: None,
+            slots_left: Some(7),
+            slots: Some(7),
+        }
+    }
+
+    fn named(slot: WornSlot, id: u32) -> WornSlotCheck {
+        WornSlotCheck { slot, state: WornState::Named { ids: vec![id], name: String::new() }, icon: None, read: None }
+    }
+
+    #[test]
+    fn a_hovered_copy_stays_while_the_slot_holds_it() {
+        let mut check = WornCheck { slots: vec![named(WornSlot::Weapon, 1_322_005)], ..WornCheck::default() };
+        assert!(add_read(&mut check, WornSlot::Weapon, &club(21)));
+        assert!(!add_read(&mut check, WornSlot::Weapon, &club(21)));
+        // Not what the slot holds: a stale hover is left out.
+        assert!(!add_read(&mut check, WornSlot::Top, &club(21)));
+        let mut next = WornCheck { slots: vec![named(WornSlot::Weapon, 1_322_005)], ..WornCheck::default() };
+        keep_reads(&check, &mut next);
+        assert_eq!(next.slots[0].read, Some(club(21)));
+        // Another weapon worn: the old copy goes.
+        let mut swapped = WornCheck { slots: vec![named(WornSlot::Weapon, 1_302_000)], ..WornCheck::default() };
+        keep_reads(&check, &mut swapped);
+        assert_eq!(swapped.slots[0].read, None);
     }
 }

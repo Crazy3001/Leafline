@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { CircleHelp, Shirt } from "@lucide/svelte";
+  import { CircleHelp, ScanLine, Shirt } from "@lucide/svelte";
   import Card from "../Card.svelte";
   import Ref from "../Ref.svelte";
   import { backend } from "$lib/api";
@@ -43,8 +43,10 @@
   const slots = $derived(PLACES.map((place) => {
     const read: WornSlotCheck | undefined = check?.slots.find((s) => s.slot === place.slot);
     const ids = read?.state.kind === "named" ? read.state.ids : [];
-    const piece = ids.length ? pieces.find((p) => p.item != null && ids.includes(p.item)) ?? null : null;
-    return { ...place, read, ids, piece };
+    const planned = ids.length ? pieces.find((p) => p.item != null && ids.includes(p.item)) ?? null : null;
+    // The copy hovered in game first: its own stats. Then the build's piece for it.
+    const piece = read?.read ?? planned;
+    return { ...place, read, ids, piece, seen: read?.read != null, planned: planned != null };
   }));
   const active = $derived(slots.find((s) => s.slot === (hovered ?? picked)) ?? null);
   const worn = $derived(slots.filter((s) => s.ids.length).length);
@@ -65,7 +67,7 @@
               <span class="empty-cell" aria-label={`${s.label}, nothing worn`}><span class="slot-name">{s.label}</span></span>
             {:else}
               {@const name = s.read?.state.kind === "named" ? s.read.state.name : "Unrecognized item"}
-              <button class:active={active?.slot === s.slot} class:read={s.piece != null}
+              <button class:active={active?.slot === s.slot} class:read={s.seen}
                 aria-label={`${s.label}: ${name}`}
                 aria-pressed={picked === s.slot}
                 onpointerenter={() => (hovered = s.slot)}
@@ -81,6 +83,7 @@
                 {:else}
                   <CircleHelp size={21} />
                 {/if}
+                {#if s.seen}<span class="read-dot" title="Stats read in game"><ScanLine size={11} /></span>{/if}
               </button>
             {/if}
           </li>
@@ -92,6 +95,9 @@
           <div class="name"><Ref kind="item" id={active.ids[0]} name={active.read.state.name} /></div>
           {#if active.ids.length > 1}<p class="hint">Drawn the same as {active.ids.length - 1} other item{active.ids.length > 2 ? "s" : ""}.</p>{/if}
           {#if active.piece}
+            <p class="source" class:seen={active.seen}>
+              {#if active.seen}<ScanLine size={12} /> This copy, read in game{:else}From your build{/if}
+            </p>
             {#if active.piece.stats.length}
               <ul class="stats">
                 {#each active.piece.stats as stat (stat.label)}
@@ -102,10 +108,10 @@
             <p class="hint">
               {#if active.piece.upgrades}{active.piece.upgrades} scroll{active.piece.upgrades === 1 ? "" : "s"} passed · {/if}
               {#if active.piece.slotsLeft != null}{active.piece.slotsLeft} slot{active.piece.slotsLeft === 1 ? "" : "s"} left · {/if}
-              In your build. Hover it in game to read this copy’s own stats.
+              {#if !active.seen}Hover it in game to read this copy’s own stats.{:else if !active.planned}Plan a build to keep it there.{:else}Kept in your build.{/if}
             </p>
           {:else}
-            <p class="hint">Not in a build yet. Plan a build to keep what you wear in it.</p>
+            <p class="hint">Hover it in game to read this copy’s own stats. Plan a build to keep what you wear in it.</p>
           {/if}
         {:else if active?.read?.state.kind === "unknown"}
           <p class="name">{active.label}</p>
@@ -174,6 +180,27 @@
   }
 
   .name { margin: 0; font-weight: 600; }
+
+  .source {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    margin: var(--space-1) 0 0;
+    color: var(--muted);
+    font-size: var(--text-xs);
+  }
+
+  .source.seen { color: var(--good); }
+
+  .read-dot {
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    display: grid;
+    padding: 2px;
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+  }
 
   .stats {
     display: grid;

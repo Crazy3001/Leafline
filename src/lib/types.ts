@@ -1468,6 +1468,8 @@ export interface WornSlotCheck {
   state: WornState;
   /** The slot's picture as a PNG (base64), for a slot no item picture matched. */
   icon?: string;
+  /** This copy as its tooltip showed it when hovered in game: its own stats and upgrades. */
+  read?: GearPiece;
 }
 
 /** What the Equipment window showed worn, slot by slot. */
