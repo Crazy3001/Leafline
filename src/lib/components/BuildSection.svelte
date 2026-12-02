@@ -538,7 +538,7 @@
           <button class="btn primary start" onclick={() => openPlanner()}><Pencil size={13} />Plan a build</button>
         {/if}
       </div>
-      <div class="part"><h4 class="part-title">Stats</h4><CharacterStats {character} /></div>
+      <div class="part"><h4 class="part-title">Stats</h4><CharacterStats {character} figures={false} /></div>
     </div>
   {:else}
   <header class="head strip">

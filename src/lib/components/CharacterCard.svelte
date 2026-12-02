@@ -125,13 +125,8 @@
     {#if bare}
       <SheetHead
         name={displayName}
-        level={level.value}
-        levelSeen={level.at}
-        job={job.value}
-        jobSeen={job.at}
         {look}
         lookAgo={look ? ago(look.readAt) : null}
-        {ago}
         mesos={sheetMesos?.value ?? null}
         mesosNote={sheetMesos?.note ?? null}
         hint={lookHint ? LOOK_TIP : null}
