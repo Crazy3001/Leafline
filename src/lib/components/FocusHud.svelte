@@ -320,8 +320,9 @@
     background: var(--f-surface);
   }
 
-  .label {
+  .rate .label {
     color: var(--f-faint);
+    font-size: 14px;
   }
 
   .value {
