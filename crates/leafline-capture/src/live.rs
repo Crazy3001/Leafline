@@ -556,6 +556,7 @@ impl LiveReader {
                 && let Some(seen) = name.as_deref().and_then(|own| kept.seen(own))
             {
                 self.windows.reads.look = Some(seen);
+                self.sight.saw(Reader::CharacterLook, at);
             }
         }
         if self.choice.quest_log && self.text.is_some() {

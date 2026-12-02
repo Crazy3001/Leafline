@@ -251,7 +251,8 @@ export type Reader =
   | "itemTooltip"
   | "characterWindows"
   | "inventory"
-  | "questWindow";
+  | "questWindow"
+  | "characterLook";
 
 /** What Leafline sees: each reader's last reading kept, the last picture, the readings left out. */
 export interface Sight {
