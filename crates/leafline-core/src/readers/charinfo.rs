@@ -405,10 +405,6 @@ pub fn read_name(view: &Frame, area: Rect, ocr: Option<&Ocr>) -> NameRead {
     if w == 0 || h == 0 {
         return NameRead::default();
     }
-    let Some((ground, _)) = commonest((y0..y0 + h).flat_map(|y| (x0..x0 + w).map(move |x| (x, y))).map(|(x, y)| rgb(view.get_pixel(x, y))))
-    else {
-        return NameRead::default();
-    };
     // Light letters on a dark box, or dark on light: by the box's middle brightness. A row the ink
     // spans most of is a rule along the box's edge, not letters.
     let mut lums: Vec<u8> = (y0..y0 + h).flat_map(|y| (x0..x0 + w).map(move |x| (x, y))).map(|(x, y)| luminance(view.get_pixel(x, y))).collect();
@@ -444,33 +440,51 @@ pub fn read_name(view: &Frame, area: Rect, ocr: Option<&Ocr>) -> NameRead {
         .map(|rows| gamefont::first_stretch(&rows, 12))
         .map(|rows| read_glyphs(&rows))
         .filter(|text| !text.is_empty());
-    let ocr = ocr.and_then(|ocr| ocr_name(view, band, ground, ocr));
+    let ocr = ocr.and_then(|ocr| ocr_name(view, band, ink, ocr));
     NameRead { glyphs, ocr }
 }
 
 /// The font the HUD's name is drawn in, whose glyphs the Pickup Log's reader knows.
 const NAME_FONT: gamefont::Font = gamefont::Font { glyphs: &[], rows: 11, baseline: 8, space: 4, narrow: &[] };
 
-/// OCR reads a small line best enlarged, with a margin, as dark text on light.
-const OCR_SCALE: u32 = 2;
+/// OCR's margin round the name.
 const OCR_PAD: u32 = 24;
 
-fn ocr_name(view: &Frame, band: Rect, ground: [u8; 3], ocr: &Ocr) -> Option<String> {
+/// The name's letters handed to OCR keyed already, black on white, one pixel per design pixel and
+/// cropped close: light letters on the game's grey box would otherwise read as a dark picture with
+/// nothing on it, and ocrs reads this pixel font right only at the game's own size.
+fn ocr_name(view: &Frame, band: Rect, ink: impl Fn(&Rgba<u8>) -> bool, ocr: &Ocr) -> Option<String> {
     let (x0, y0, w, h) = band.to_pixels(view.width(), view.height());
-    let dark_ground = ground.iter().map(|&c| u32::from(c)).sum::<u32>() < 3 * 128;
-    let (pw, ph) = (w * OCR_SCALE + 2 * OCR_PAD, h * OCR_SCALE + 2 * OCR_PAD);
-    let picture = Frame::from_fn(pw, ph, |x, y| {
-        let inside = x >= OCR_PAD && y >= OCR_PAD && x < pw - OCR_PAD && y < ph - OCR_PAD;
-        let px = if inside {
-            *view.get_pixel(x0 + (x - OCR_PAD) / OCR_SCALE, y0 + (y - OCR_PAD) / OCR_SCALE)
-        } else {
-            Rgba([ground[0], ground[1], ground[2], 255])
-        };
-        if dark_ground { Rgba([255 - px.0[0], 255 - px.0[1], 255 - px.0[2], 255]) } else { px }
-    });
-    let words = ocr.words(&picture).ok()?;
-    let text: String = words.iter().flat_map(|w| w.text.chars()).filter(|c| c.is_ascii_alphanumeric()).collect();
-    (!text.is_empty()).then_some(text)
+    // A row the ink spans most of is the box's rule, and a column it runs nearly the whole height
+    // of is the box's side: neither is a letter.
+    let rule: Vec<bool> = (y0..y0 + h).map(|y| (x0..x0 + w).filter(|&x| ink(view.get_pixel(x, y))).count() as u32 * 10 >= w * 6).collect();
+    let rows = rule.iter().filter(|&&r| !r).count() as u32;
+    let side: Vec<bool> = (x0..x0 + w)
+        .map(|x| (y0..y0 + h).zip(&rule).filter(|&(y, &r)| !r && ink(view.get_pixel(x, y))).count() as u32 * 10 >= rows * 6)
+        .collect();
+    let letter = |x: u32, y: u32| {
+        !rule[(y - y0) as usize] && !side[(x - x0) as usize] && ink(view.get_pixel(x, y))
+    };
+    let block = CANONICAL_SCALE as u32;
+    let (cols, lines) = (w / block, h / block);
+    let inked = |cx: u32, cy: u32| (0..block).any(|dy| (0..block).any(|dx| letter(x0 + cx * block + dx, y0 + cy * block + dy)));
+    let marks: Vec<(u32, u32)> = (0..lines).flat_map(|cy| (0..cols).map(move |cx| (cx, cy))).filter(|&(cx, cy)| inked(cx, cy)).collect();
+    let (left, right) = (marks.iter().map(|m| m.0).min()?, marks.iter().map(|m| m.0).max()?);
+    let (top, bottom) = (marks.iter().map(|m| m.1).min()?, marks.iter().map(|m| m.1).max()?);
+    // ocrs reads it best at the game's own size, Windows OCR made bigger: both are read, a line each.
+    let read = |zoom: u32| {
+        let (pw, ph) = ((right - left + 1) * zoom + 2 * OCR_PAD, (bottom - top + 1) * zoom + 2 * OCR_PAD);
+        let picture = Frame::from_fn(pw, ph, |x, y| {
+            let inside = x >= OCR_PAD && y >= OCR_PAD && x < pw - OCR_PAD && y < ph - OCR_PAD;
+            let mark = inside && inked(left + (x - OCR_PAD) / zoom, top + (y - OCR_PAD) / zoom);
+            if mark { Rgba([0, 0, 0, 255]) } else { Rgba([255, 255, 255, 255]) }
+        });
+        let words = ocr.words(&picture).ok().unwrap_or_default();
+        words.iter().flat_map(|w| w.text.chars()).filter(|c| c.is_ascii_alphanumeric()).collect::<String>()
+    };
+    let texts: Vec<String> = [1, 2 * block].into_iter().map(read).filter(|t| !t.is_empty()).collect();
+    (!texts.is_empty()).then(|| texts.join("
+"))
 }
 
 /// Whether the name read is `own` (the HUD's name). The game's font, where it reads every glyph,
@@ -487,8 +501,9 @@ pub fn names_match(read: &NameRead, own: &str) -> bool {
     {
         return glyphs.eq_ignore_ascii_case(own);
     }
+    // OCR may give a reading per line (the name read at two sizes): one must be the name.
     let Some(ocr) = &read.ocr else { return false };
-    if fold(ocr) != fold(own) {
+    if !ocr.lines().any(|line| fold(line) == fold(own)) {
         return false;
     }
     match &read.glyphs {
@@ -901,6 +916,11 @@ mod tests {
         assert!(!names_match(&ocr(Some("F?ssbank"), "Mossbank"), "Mossbank"));
         assert!(!names_match(&ocr(None, "Mossbanc"), "Mossbank"));
         assert!(!names_match(&NameRead::default(), "Mossbank"));
+        // One of OCR's readings must be the name.
+        assert!(names_match(&ocr(None, "Mossbanc
+Mossbank"), "Mossbank"));
+        assert!(!names_match(&ocr(None, "Mossbanc
+Moss"), "Mossbank"));
     }
 
     #[test]
