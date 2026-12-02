@@ -34,7 +34,6 @@
   import TimersCard from "$lib/components/TimersCard.svelte";
   import TrainingLog from "$lib/components/TrainingLog.svelte";
   import TrainPanel from "$lib/components/TrainPanel.svelte";
-  import TypedSessionCard from "$lib/components/TypedSessionCard.svelte";
   import BuildPlanner from "$lib/components/planner/BuildPlanner.svelte";
   import PotionPage from "$lib/shell/PotionPage.svelte";
   import RoutePage from "$lib/shell/RoutePage.svelte";
@@ -376,10 +375,6 @@
   }
 
   const level = $derived(live.analysis?.hud?.level ?? live.session?.level ?? null);
-  /** Reading the game times the session, so there's nothing to type in. */
-  const typedHidden = $derived(
-    can.liveReading ? live.liveStatus.state !== "off" : live.liveStatus.state === "reading" || live.liveStatus.state === "waiting",
-  );
   /** Views that are one page wide and read better not stretched across a big screen. */
   const narrowViews: DeskView[] = ["lookup", "inventory", "tools", "crafting", "drops", "timers", "sell", "tracked", "potions", "route", "share"];
 </script>
@@ -445,7 +440,7 @@
       </div>
     </div>
     {#if webDesk}
-      <DeskBar slim={view !== "now"} />
+      <DeskBar />
       <ShareBanner />
       <!-- With no map read and nowhere set to go, the compass has nothing to say. -->
       {#if trip.here || nav.destination}<div class="compass-slot"><Compass bar onpick={() => go("map")} /></div>{/if}
@@ -492,8 +487,6 @@
           {:else if trainPage === "where"}
             <div class="stack"><TrainPanel {level} map={live.analysis?.map ?? null} session={live.session} only="where" /></div>
           {:else}
-            <!-- Without live reading, a session can be typed in. -->
-            {#if !typedHidden}<div class="typed"><TypedSessionCard /></div>{/if}
             <div class="flow two"><TrainPanel {level} map={live.analysis?.map ?? null} session={live.session} only="session" glanced /></div>
           {/if}
         {:else if view === "tools"}
@@ -829,10 +822,6 @@
       overflow: visible;
       flex: none;
     }
-  }
-
-  .typed {
-    max-width: 640px;
   }
 
   .train-pages {
