@@ -38,6 +38,8 @@ pub enum Reader {
     QuestWindow,
     /// Your own picture in the Character Info window.
     CharacterLook,
+    /// The Equipment window's Equip tab.
+    EquipWindow,
 }
 
 /// When a reader last gave a reading that was kept, Unix seconds.

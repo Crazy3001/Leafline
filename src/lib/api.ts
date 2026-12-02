@@ -10,6 +10,7 @@ import type {
   MonsterFight,
   Analysis,
   BagCheck,
+  WornCheck,
   EstimateCheck,
   Build,
   BuildCatalog,
@@ -401,6 +402,9 @@ export interface Backend {
   /** The last bag check, if any. */
   lastBag(): Promise<BagCheck | null>;
   onBag(handler: (check: BagCheck) => void): Promise<UnlistenFn>;
+  /** The last read of the Equipment window, if any. */
+  lastWorn(): Promise<WornCheck | null>;
+  onWorn(handler: (check: WornCheck) => void): Promise<UnlistenFn>;
   onCharacterRead(handler: (read: CharacterRead) => void): Promise<UnlistenFn>;
   /** Gear for a character. `seenJob` is the job the HUD shows. Null until map data is downloaded. */
   findGear(who: GearFor, character: string | null, seenJob: string | null): Promise<GearFound | null>;

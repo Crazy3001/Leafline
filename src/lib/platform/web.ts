@@ -143,6 +143,7 @@ export const webBackend: Backend = {
     await invoke("bag_look_further");
   },
   lastBag: () => invoke("last_bag"),
+  lastWorn: () => invoke("last_worn"),
   currentReadings: async () => liveReadings(),
   pinStatus: async () => pins(),
   async pinPanel(panel) {

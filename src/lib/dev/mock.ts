@@ -8,6 +8,7 @@ import type {
   WholeQuest,
   Analysis,
   BagCheck,
+  WornCheck,
   BaseStats,
   CharacterLook,
   MonsterDrops,
@@ -251,6 +252,24 @@ const slotsFor = (character: string | null) => {
 const sessionPotions = new Map<number, SessionPotion[]>();
 const bagHandlers: ((check: BagCheck) => void)[] = [];
 /** A made-up Etc tab: names and prices are invented for the preview. */
+const sampleWorn: WornCheck = {
+  at: Math.floor(Date.now() / 1000) - 40,
+  character: "Leafy",
+  changed: false,
+  problem: null,
+  slots: [
+    { slot: "Hat", state: { kind: "empty" } },
+    { slot: "Earring", state: { kind: "empty" } },
+    { slot: "Cape", state: { kind: "empty" } },
+    { slot: "Top", state: { kind: "named", ids: [1040002], name: "White Undershirt" } },
+    { slot: "Weapon", state: { kind: "named", ids: [1302000], name: "Sword" } },
+    { slot: "Shield", state: { kind: "empty" } },
+    { slot: "Glove", state: { kind: "unknown" } },
+    { slot: "Bottom", state: { kind: "named", ids: [1060002], name: "Blue Jean Shorts" } },
+    { slot: "Shoes", state: { kind: "named", ids: [1072001], name: "Red Rubber Boots" } },
+  ],
+};
+
 const sampleBag: BagCheck = {
   busy: false,
   at: Math.floor(Date.now() / 1000),
@@ -347,7 +366,7 @@ let displaySettings: DisplaySettings = {
   compactShape: "card",
   hotkeys: { enabled: true, keys: {} },
   travel: { enabled: false, cabs: true, vipCabs: false, scrolls: true },
-  live: { enabled: true, interval: 2, pauseAfter: 15, window: null, pickupLog: true, itemTooltips: true, characterWindows: true, bagCheck: true, questWindow: true, characterLook: true },
+  live: { enabled: true, interval: 2, pauseAfter: 15, window: null, pickupLog: true, itemTooltips: true, characterWindows: true, bagCheck: true, questWindow: true, characterLook: true, wornGear: true },
   framesFolder: null,
   setupDone: true,
   updateCheck: false,
@@ -1548,6 +1567,8 @@ export const mockBackend: Backend = {
     bagHandlers.push(handler);
     return () => {};
   },
+  lastWorn: async () => (preview?.empty ? null : sampleWorn),
+  onWorn: async () => () => {},
   async findGear(who) {
     if (!mapStatus.ready) return null;
     const level = who.level ?? 1;

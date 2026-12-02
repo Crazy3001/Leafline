@@ -100,6 +100,7 @@ type LiveSettings = {
     bagCheck?: boolean;
     questWindow?: boolean;
     characterLook?: boolean;
+    wornGear?: boolean;
   };
 };
 
@@ -113,6 +114,7 @@ function choiceOf(s: LiveSettings): ReadingChoice {
     bagCheck: s.live?.bagCheck ?? true,
     questWindow: s.live?.questWindow ?? true,
     characterLook: s.live?.characterLook ?? true,
+    wornGear: s.live?.wornGear ?? true,
   };
 }
 
@@ -323,10 +325,39 @@ async function keepWindows(reads: WindowReads) {
   if (reads.character) await run("character's windows", "catch_up_character", { scan: reads.character });
   if (reads.questLog) await run("quest log", "follow_quest_log", reads.questLog);
   if (reads.look) await run("character's look", "keep_look", { look: reads.look });
+  if (reads.worn) {
+    const { readId, ...worn } = reads.worn;
+    await fetchPictures("worn_wants", { worn });
+    await run("worn gear", "check_worn", { worn });
+  }
+  if (reads.wornItem) await run("worn item", "wear_read", reads.wornItem);
   if (!desk && reads.bag) {
     const { readId, scroll, ...bag } = reads.bag;
     await readBag(bag);
   }
+}
+
+/** Fetches the pictures a check will try, several at a time, for the storage worker to find in
+ *  the browser's cache. */
+async function fetchPictures(command: string, args: Record<string, unknown>) {
+  let urls: string[] = [];
+  try {
+    urls = await invoke<string[]>(command, args);
+  } catch {
+    return;
+  }
+  let next = 0;
+  const one = async () => {
+    while (next < urls.length) {
+      const url = urls[next++];
+      try {
+        await (await fetch(url)).arrayBuffer();
+      } catch {
+        // The check goes on without it.
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: PICTURES_AT_ONCE }, one));
 }
 
 /** Pictures fetched for a bag check at once. */

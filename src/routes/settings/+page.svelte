@@ -858,6 +858,25 @@
         </div>
       </div>
       <div class="row">
+        <label for="web-worn-gear">
+          <span class="name">What you wear</span>
+          <span class="help"
+            >Open your Equipment window on the Equip tab and hold it still, and Leafline names what each slot holds and
+            keeps your build's worn gear in step. Hover a worn item in game to read that copy's own stats.</span
+          >
+        </label>
+        <div class="control">
+          <input
+            id="web-worn-gear"
+            class="switch"
+            type="checkbox"
+            role="switch"
+            checked={display.live.wornGear !== false}
+            onchange={(e) => setLive({ wornGear: e.currentTarget.checked })}
+          />
+        </div>
+      </div>
+      <div class="row">
         <label for="web-bag-check">
           <span class="name">Sell or keep</span>
           <span class="help"

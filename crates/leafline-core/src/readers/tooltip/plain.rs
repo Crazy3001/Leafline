@@ -135,7 +135,8 @@ fn bullet_names(frame: &Frame) -> Vec<Line> {
 pub(super) fn bullets(frame: &Frame) -> Vec<(Rect, Line)> {
     blobs(frame, is_bullet)
         .into_iter()
-        .filter_map(|(rect, area)| {
+        .filter_map(|(core, _)| {
+            let (rect, area) = bullet_extent(frame, core);
             let unit = rect.w.max(rect.h) / BULLET_SIDE;
             let expected = BULLET_AREA * unit * unit;
             let square = (rect.w - rect.h).abs() <= 2.0 + rect.w / 4.0;
@@ -149,6 +150,32 @@ pub(super) fn bullets(frame: &Frame) -> Vec<(Rect, Line)> {
         })
         .filter(|(_, line)| is_name(frame, line))
         .collect()
+}
+
+/// A bullet's whole square from the patch of its exact colour: a compressed frame blurs the
+/// bullet's edge into its ground (worst over the Equipment window's light ground), leaving that
+/// patch two thirds the size and the scale read from it wrong. Bright blue near the patch counts.
+fn bullet_extent(frame: &Frame, core: Rect) -> (Rect, f32) {
+    let bright = |px: &Rgba<u8>| {
+        let [r, g, b, _] = px.0.map(i16::from);
+        b >= 200 && g >= 140 && b - r >= 90
+    };
+    let reach = (core.w.max(core.h) / 2.0).ceil();
+    let near = Rect::new(core.x - reach, core.y - reach, core.w + 2.0 * reach, core.h + 2.0 * reach);
+    let (x, y, w, h) = near.to_pixels(frame.width(), frame.height());
+    let (mut left, mut top, mut right, mut bottom, mut area) = (u32::MAX, u32::MAX, 0, 0, 0.0);
+    for row in y..y + h {
+        for col in x..x + w {
+            if bright(frame.get_pixel(col, row)) {
+                (left, top, right, bottom) = (left.min(col), top.min(row), right.max(col), bottom.max(row));
+                area += 1.0;
+            }
+        }
+    }
+    if left > right {
+        return (core, 0.0);
+    }
+    (Rect::new(left as f32, top as f32, (right - left + 1) as f32, (bottom - top + 1) as f32), area)
 }
 
 /// Connected patches of pixels that `matches`, as their bounding box and pixel count. Only small
@@ -352,3 +379,4 @@ mod tests {
         }
     }
 }
+

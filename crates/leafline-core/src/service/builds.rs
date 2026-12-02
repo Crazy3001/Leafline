@@ -65,7 +65,7 @@ pub fn planned_gear(h: &dyn Host, character: Option<&str>, level: u32) -> std::c
     ids
 }
 
-fn changed(h: &dyn Host) -> Result<()> {
+pub(super) fn changed(h: &dyn Host) -> Result<()> {
     emit(h, BUILDS_EVENT, &());
     Ok(())
 }

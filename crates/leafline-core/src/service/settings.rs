@@ -147,6 +147,9 @@ pub struct LiveChoice {
     /// The character's look is taken from the Character Info window when it shows their own
     /// character, and shown as their picture in Leafline. Off, none is read or shown.
     pub character_look: bool,
+    /// What the character wears is kept in their build from the Equipment window's Equip tab,
+    /// and a worn item's tooltip, hovered there, gives that piece its own stats.
+    pub worn_gear: bool,
 }
 
 impl Default for LiveChoice {
@@ -162,6 +165,7 @@ impl Default for LiveChoice {
             bag_check: true,
             quest_window: true,
             character_look: true,
+            worn_gear: true,
         }
     }
 }
