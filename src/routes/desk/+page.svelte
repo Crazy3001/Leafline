@@ -68,6 +68,9 @@
   import { followTrip, startWayfinder } from "$lib/wayfinder.svelte";
   import type { ItemTooltip, PinStatus } from "$lib/types";
   import { can, isWeb } from "$lib/platform";
+  import { shownCharacter, watchProfile } from "$lib/profile.svelte";
+  import TitledCard from "$lib/ui/TitledCard.svelte";
+  import { Sparkles } from "@lucide/svelte";
 
   const webDesk = $derived(websiteDesk());
 
@@ -113,6 +116,9 @@
   /** Counts up to put the cursor in Look up's box. */
   let searchFocus = $state(0);
   let deskTooltips = $state<ItemTooltip[]>([]);
+  watchProfile();
+  /** The website with nothing read and nothing remembered: Now says so once, not in six empty cards. */
+  const idle = $derived(isWeb && !live.analysis && !live.session && !deskTooltips.length && !shownCharacter().lastMap);
 
   $effect(() => {
     if (isWeb && live.analysis?.tooltips.length) deskTooltips = live.analysis.tooltips;
@@ -424,6 +430,16 @@
     <div class="view" class:narrow={narrowViews.includes(view)} class:full={view === "planner" || view === "layout"} aria-label={viewName(view)}>
       {#key view}
         {#if view === "now"}
+          {#if idle}
+            <div class="now-idle">
+              <TitledCard title="Your desk fills in as you play" icon={Sparkles}>
+                <p class="idle">
+                  Once Leafline is reading, the map you're on, quests ready to hand in, what to do next, this session's rates,
+                  pickups and the last item you pointed at show here. Until then, search above, or open Look up, Map or Quests.
+                </p>
+              </TitledCard>
+            </div>
+          {:else}
           <div class="now">
             <div class="now-left">
               <div class="now-map"><DeskMap ongo={() => go("map")} /></div>
@@ -436,6 +452,7 @@
               <div class="now-session"><TrainPanel {level} map={live.analysis?.map ?? null} session={live.session} only="chart" /></div>
             </div>
           </div>
+          {/if}
         {:else if view === "quests"}
           <div class="stack"><PanelView panel="quests" analysis={live.analysis} session={live.session} roomy topSearch /></div>
         {:else if view === "map"}
@@ -687,6 +704,9 @@
     gap: var(--space-4);
     align-items: start;
   }
+
+  .idle { margin: 0; color: var(--muted); line-height: 1.5; }
+  .now-idle { max-width: 44rem; }
 
   .now-left, .now-right {
     display: grid;

@@ -54,10 +54,9 @@
     {#if s.tone === "off"}
       <span class="icon"><MonitorPlay size={18} /></span>
       <div class="text">
-        <p class="title">Leafline isn't reading your game yet</p>
+        <p class="title">Share your game to get started</p>
         <p>
-          Share the MapleStory window and it reads your level, EXP, mesos, map, quests and loot as you play. The picture stays
-          on this computer.{#if screensOnly}{" "}This browser shares whole screens: pick the one the game is on.{/if}
+          Leafline reads your level, EXP, map, quests and loot from the window. The picture stays on this computer.{#if screensOnly}{" "}This browser shares whole screens: pick the one the game is on.{/if}
         </p>
       </div>
       <div class="actions">
@@ -106,8 +105,9 @@
     background: color-mix(in srgb, var(--tone) 9%, var(--surface));
   }
 
+  /* Not reading yet is a first step, not a fault: the accent, not red. */
   .banner.off {
-    --tone: var(--bad);
+    --tone: var(--accent);
   }
 
   .banner.stuck,
