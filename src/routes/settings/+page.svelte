@@ -25,7 +25,7 @@
 
   import { backend } from "$lib/api";
   import { can, isWeb } from "$lib/platform";
-  import { base } from "$app/paths";
+  import { base } from "$lib/base";
   import HotkeyButton from "$lib/components/HotkeyButton.svelte";
   import Logo from "$lib/components/Logo.svelte";
   import ReaderStatus from "$lib/components/ReaderStatus.svelte";
