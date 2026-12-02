@@ -31,6 +31,16 @@ export function showHereMap(last: number | null) {
   lookup.mode = "maps";
 }
 
+/** Sets Look up's maps to the list of those a street or region name finds, lowest monsters first. */
+export function showMapsIn(place: string) {
+  mapView.query = { ...blankMapQuery(), text: place, sort: "level" };
+  mapView.id = null;
+  mapView.trail = [];
+  mapView.follow = false;
+  mapView.followed = null;
+  lookup.mode = "maps";
+}
+
 export const npcView = $state<{ id: number | null; query: NpcQuery }>({ id: null, query: blankNpcQuery() });
 
 /** Goes up with each link followed, so the overlay can open the tab. */

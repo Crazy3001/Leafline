@@ -176,7 +176,6 @@
       map={here}
       {picture}
       compact={websiteBar}
-      nextDirection={step?.direction}
       exits={card?.exits ?? []}
       {next}
       {came}

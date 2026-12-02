@@ -35,7 +35,7 @@
   import RouteFromHere from "./RouteFromHere.svelte";
   import RoutePlanner from "./RoutePlanner.svelte";
   import Section, { SECTION_LOOK } from "./Section.svelte";
-  import { setContext } from "svelte";
+  import { setContext, type Snippet } from "svelte";
   import Segmented from "$lib/ui/Segmented.svelte";
 
   let {
@@ -43,6 +43,8 @@
     current = null,
     variant = "full",
     split = false,
+    headed = false,
+    ways,
     onnavigate,
   }: {
     details: MapDetails;
@@ -53,6 +55,11 @@
     /** In the Map tab: each section a card of its own with an id to jump to, and the facts left
      *  to the map's own card above. */
     split?: boolean;
+    /** Set inside a card that has already named the map, its region and levels: those facts are
+     *  left off, and the picture stands without a heading of its own. */
+    headed?: boolean;
+    /** Something of the host's own about leaving this map, at the top of Portals. */
+    ways?: Snippet;
     onnavigate: (id: number) => void;
   } = $props();
 
@@ -69,18 +76,22 @@
   /** Shops opened to show what they sell, by NPC name. */
   let openShops = $state<string[]>([]);
 
-  const facts = $derived(mapFacts(details));
+  const facts = $derived(headed ? [] : mapFacts(details));
   const monsterNames = $derived([...new Set(details.mobs.map((m) => m.name))]);
-  /** The desk view has room for the map's picture; over the game it waits to be opened. */
-  const desk = typeof location !== "undefined" && location.pathname.startsWith("/desk");
+  /** The desk view has room for the map's picture; over the game it waits to be opened. The
+   *  website's address has its base path in front. */
+  const desk = typeof location !== "undefined" && /\/desk(\/|$)/.test(location.pathname);
   /** The monster under the pointer in the list, whose spawn points stand out on the picture. */
   let hovered = $state<string | null>(null);
 
   // The picture's size and marks, for the picture and for placing the portals where they stand.
   let picture = $state<Picture | null>(null);
   let pictureDone = $state(false);
+  // Its own value, so a fresh copy of the same map (Now follows the live reading) leaves the
+  // picture and its zoom alone.
+  const mapId = $derived(details.map.id);
   $effect(() => {
-    const id = details.map.id;
+    const id = mapId;
     picture = null;
     pictureDone = false;
     if (!display.showPictures) return;
@@ -145,20 +156,29 @@
   </div>
 {/if}
 
+{#snippet drawn()}
+  <MapPicture
+    {mapId}
+    {picture}
+    done={pictureDone}
+    highlight={hovered}
+    mobs={details.mobs}
+    npcs={details.npcs}
+    next={nextStep}
+    lit={litExit}
+    onhoverportal={(id) => (litExit = id)}
+    tallest={headed ? 300 : undefined}
+  />
+{/snippet}
+
 {#if display.showPictures}
-  <Section title={split ? "Picture" : "Map"} memory="map-picture-{desk ? 'desk' : 'overlay'}" open={desk} anchor={anchor("picture")}>
-    <MapPicture
-      mapId={details.map.id}
-      {picture}
-      done={pictureDone}
-      highlight={hovered}
-      mobs={details.mobs}
-      npcs={details.npcs}
-      next={nextStep}
-      lit={litExit}
-      onhoverportal={(id) => (litExit = id)}
-    />
-  </Section>
+  {#if headed}
+    <div class="drawn">{@render drawn()}</div>
+  {:else}
+    <Section title={split ? "Picture" : "Map"} memory="map-picture-{desk ? 'desk' : 'overlay'}" open={desk} anchor={anchor("picture")}>
+      {@render drawn()}
+    </Section>
+  {/if}
 {/if}
 
 {#if away}
@@ -172,18 +192,21 @@
     {#snippet aside()}
       {#if placed && !located}<span>rough positions</span>{/if}
     {/snippet}
-    {#if details.exits.length > 2}
+    {#if ways || details.exits.length > 2}
       <div class="portal-layout">
-        <Segmented
-          size="sm"
-          label="Show the portals as"
-          value={layout}
-          options={[
-            { id: "compass", label: "Compass", title: "Around the map, on the side each portal stands" },
-            { id: "list", label: "List", title: "Every portal in a row, left to right across the map" },
-          ]}
-          onchange={setLayout}
-        />
+        {#if ways}<div class="ways">{@render ways()}</div>{/if}
+        {#if details.exits.length > 2}
+          <Segmented
+            size="sm"
+            label="Show the portals as"
+            value={layout}
+            options={[
+              { id: "compass", label: "Compass", title: "Around the map, on the side each portal stands" },
+              { id: "list", label: "List", title: "Every portal in a row, left to right across the map" },
+            ]}
+            onchange={setLayout}
+          />
+        {/if}
       </div>
     {/if}
     <ConnectionCompass
@@ -318,7 +341,23 @@
   .portal-layout {
     display: flex;
     justify-content: flex-end;
+    align-items: flex-start;
+    gap: var(--space-3);
     margin: -2px 0 var(--space-1-5);
+  }
+
+  .ways {
+    flex: 0 1 320px;
+    min-width: 0;
+    margin-right: auto;
+  }
+
+  .drawn {
+    margin-top: var(--space-3);
+  }
+
+  .drawn:first-child {
+    margin-top: 0;
   }
 
   .facts {

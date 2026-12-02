@@ -4,6 +4,7 @@
   import { onMount } from "svelte";
   import { page } from "$app/state";
   import { backend } from "$lib/api";
+  import BigMap from "$lib/components/map/BigMap.svelte";
   import PeekHost from "$lib/components/peek/PeekHost.svelte";
   import TipHost from "$lib/ui/TipHost.svelte";
   import { followTheme } from "$lib/ui/theme.svelte";
@@ -31,6 +32,7 @@
 </script>
 
 {@render children()}
+<BigMap />
 <PeekHost />
 {#if webNotice && !testPage}{#await webNotice then notice}<notice.default />{/await}{/if}
 <TipHost />

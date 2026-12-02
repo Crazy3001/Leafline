@@ -6,6 +6,7 @@
   import { isTauri } from "@tauri-apps/api/core";
 
   import { backend } from "$lib/api";
+  import { bigMap, closeBigMap } from "$lib/bigmap.svelte";
   import { pageZoom } from "$lib/zoom";
   import CardContent from "./CardContent.svelte";
 
@@ -44,6 +45,14 @@
   const WIDTH = 380;
 
   const top = $derived(peek.stack.at(-1) ?? null);
+  /** Over the large map view, cards go above it. */
+  const lift = $derived(bigMap.shown ? 700 : 0);
+
+  /** The card's own tab, which the large map view would otherwise cover. */
+  function fullView(target: PeekTarget) {
+    closeBigMap();
+    openFull(target);
+  }
   let card = $state<HTMLElement | null>(null);
   let viewport = $state({ width: 0, height: 0 });
 
@@ -202,14 +211,14 @@
     style:top="{card.top}px"
     style:width="{Math.min(WIDTH, viewport.width - MARGIN * 2)}px"
     style:max-height="{Math.max(viewport.height - card.top - MARGIN, 160)}px"
-    style:z-index={900 + card.z}
+    style:z-index={900 + card.z + lift}
     onpointerdowncapture={() => raiseCard(card.key)}
   >
     <header class="grab" role="toolbar" aria-label="Card header: drag to move" tabindex="-1" onpointerdown={(e) => dragPinned(e, card)}>
       <span class="kind ref-{card.target.kind}">{KIND[card.target.kind].label}</span>
       <span class="pinned-name">{card.target.name ?? ""}</span>
       <span class="spacer"></span>
-      <button class="full" use:tip={`In the ${KIND[card.target.kind].tab} tab`} onclick={() => openFull(card.target)}>
+      <button class="full" use:tip={`In the ${KIND[card.target.kind].tab} tab`} onclick={() => fullView(card.target)}>
         <Maximize2 size={12} />Full view
       </button>
       <button class="icon" aria-label="Close" use:tip={"Close"} onclick={() => unpinCard(card.key)}><X size={14} /></button>
@@ -230,7 +239,7 @@
     style:top={place.top == null ? null : `${place.top + peek.drag.y}px`}
     style:bottom={place.bottom == null ? null : `${place.bottom - peek.drag.y}px`}
     style:max-height="{place.maxHeight}px"
-    style:z-index={900 + peek.z}
+    style:z-index={900 + peek.z + lift}
     onpointerdowncapture={() => raiseCard(null)}
   >
     <header class="grab" role="toolbar" aria-label="Card header: drag to move" tabindex="-1" onpointerdown={dragOpen}>
@@ -239,7 +248,7 @@
       {/if}
       <span class="kind ref-{top.kind}">{KIND[top.kind].label}</span>
       <span class="spacer"></span>
-      <button class="full" use:tip={`In the ${KIND[top.kind].tab} tab`} onclick={() => openFull(top)}>
+      <button class="full" use:tip={`In the ${KIND[top.kind].tab} tab`} onclick={() => fullView(top)}>
         <Maximize2 size={12} />Full view
       </button>
       <button class="icon" aria-label="Pin this card" use:tip={canPopOut ? "Pin: its own window, to move anywhere and keep beside the game" : "Pin: keep it here and open more beside it"} onclick={pin}

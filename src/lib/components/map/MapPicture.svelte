@@ -4,13 +4,14 @@
   // a teleport within the map points out where it comes out instead. The picture is downloaded
   // the first time it is shown.
   //
-  // The wheel zooms in on the pointer and dragging moves around; the marks stay the same size,
-  // so a crowded town spreads out. Zoomed all the way out, the wheel scrolls the panel as usual,
-  // so the picture never traps it. The portal the trip takes next, and portals pointed at in the
-  // Portals section, stand out. Spawn points show the monster's own picture, growing a little as
+  // Clicking the picture opens it large (BigMap), and only there does it zoom: the zoom buttons or
+  // a double-click zoom in, and dragging moves around; the marks stay the same size, so a crowded
+  // town spreads out. The wheel only ever scrolls. The portal the trip takes next, and portals
+  // pointed at in the Portals section, stand out. Spawn points show the monster's own picture, growing a little as
   // the zoom goes in; a dot stands in when pictures are off or missing.
-  import { LoaderCircle, Minus, Plus, Scan } from "@lucide/svelte";
+  import { LoaderCircle, Maximize2, Minus, Plus, Scan } from "@lucide/svelte";
 
+  import { openBigMap } from "$lib/bigmap.svelte";
   import { openPeek } from "$lib/peek.svelte";
   import { pictureUrl } from "$lib/pictures";
   import { formatNumber } from "$lib/format";
@@ -28,6 +29,8 @@
     next = null,
     lit = null,
     onhoverportal,
+    tallest,
+    large = false,
   }: {
     mapId: number;
     /** The picture's size and marks, fetched by the map's card; null while loading or missing. */
@@ -46,6 +49,10 @@
     lit?: number | null;
     /** Pointing at a portal out, or leaving it. */
     onhoverportal?: (to: number | null) => void;
+    /** The most height the picture takes, in pixels; a squarer map is then narrower and centred. */
+    tallest?: number;
+    /** This is the large view itself: it zooms, where a picture in the page opens that view. */
+    large?: boolean;
   } = $props();
 
   let failed = $state(false);
@@ -99,21 +106,6 @@
     cy = 0.5;
   }
 
-  /** The wheel zooms; at either end it lets the panel scroll instead. Needs a listener that can cancel. */
-  function wheel(node: HTMLElement) {
-    const on = (e: WheelEvent) => {
-      if (e.ctrlKey && e.deltaMode === 0 && Math.abs(e.deltaY) < 10) return; // a pinch: the window zooms
-      const step = e.deltaMode === 1 ? 0.08 : 0.0025;
-      const to = Math.min(Math.max(zoom * Math.exp(-e.deltaY * step), 1), MAX_ZOOM);
-      if (to === zoom) return;
-      e.preventDefault();
-      const box = node.getBoundingClientRect();
-      zoomTo(to, e.clientX - box.left, e.clientY - box.top);
-    };
-    node.addEventListener("wheel", on, { passive: false });
-    return { destroy: () => node.removeEventListener("wheel", on) };
-  }
-
   // Dragging moves around a zoomed picture. A press only becomes a drag once it moves a little,
   // so clicking a mark still opens its card; the click that ends a drag opens nothing.
   let press: { id: number; x: number; y: number; cx: number; cy: number } | null = null;
@@ -153,9 +145,17 @@
     e.preventDefault();
   }
 
-  /** Double-click: zoom in on the spot, or back out when already in. Not on a mark. */
+  const enlarge = () => openBigMap(mapId, next);
+
+  /** A click on the picture itself, not on a mark or a button, opens it large. */
+  function click(e: MouseEvent) {
+    if (large || !loaded || (e.target as Element).closest(".mark, .zoom")) return;
+    enlarge();
+  }
+
+  /** Double-click in the large view: zoom in on the spot, or back out when already in. Not on a mark. */
   function doubleClick(e: MouseEvent) {
-    if ((e.target as Element).closest(".mark, .zoom")) return;
+    if (!large || (e.target as Element).closest(".mark, .zoom")) return;
     if (zoom > 1) return reset();
     const box = (e.currentTarget as HTMLElement).getBoundingClientRect();
     zoomTo(2.5, e.clientX - box.left, e.clientY - box.top);
@@ -221,18 +221,22 @@
 </script>
 
 {#if picture && src && !failed}
+  <!-- The corner button does the same for the keyboard. -->
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
   <div
     class="stage"
+    class:large
     class:zoomed={zoom > 1}
     class:dragging
     style:aspect-ratio="{picture.width} / {picture.height}"
+    style:max-width={tallest ? `${(tallest * picture.width) / picture.height}px` : null}
     bind:clientWidth={width}
-    use:wheel
     onpointerdown={down}
     onpointermove={move}
     onpointerup={up}
     onpointercancel={up}
     onclickcapture={swallowDragClick}
+    onclick={click}
     ondblclick={doubleClick}
     role="group"
     aria-label="Map picture"
@@ -273,7 +277,6 @@
             {:else}
               <span class="shape"></span>
             {/if}
-            {#if nextMarks.has(point)}<span class="flag">Next</span>{/if}
           </button>
           {#snippet markTip()}
             {#if point.teleport}
@@ -330,7 +333,11 @@
       {/if}
     </div>
 
-    {#if loaded}
+    {#if loaded && !large}
+      <div class="zoom">
+        <button use:tip={"Enlarge the map"} aria-label="Enlarge the map" onclick={enlarge}><Maximize2 size={12} /></button>
+      </div>
+    {:else if loaded}
       <div class="zoom" role="toolbar" aria-label="Zoom">
         <button use:tip={"Zoom out"} aria-label="Zoom out" disabled={zoom <= 1} onclick={() => zoomTo(zoom / 1.6)}
           ><Minus size={12} /></button
@@ -351,7 +358,13 @@
     {#if counts.teleports}<span><i class="key teleport"></i>Teleports</span>{/if}
     {#if counts.npcs}<span><i class="key npc"></i>NPCs</span>{/if}
     {#if counts.spawns}<span><i class="key mob"></i>Spawns</span>{/if}
-    <span class="hint">{zoom > 1 ? "Drag to move · double-click to fit" : "Scroll to zoom · click a mark for its card"}</span>
+    <span class="hint"
+      >{!large
+        ? "Click to enlarge · click a mark for its card"
+        : zoom > 1
+          ? "Drag to move · double-click to fit"
+          : "Double-click to zoom · click a mark for its card"}</span
+    >
   </p>
 {:else if !done}
   <p class="note"><span class="spin"><LoaderCircle size={13} /></span> Getting the map picture…</p>
@@ -362,6 +375,7 @@
 <style>
   .stage {
     position: relative;
+    margin: 0 auto;
     overflow: hidden;
     border: 1px solid var(--border);
     border-radius: var(--radius);
@@ -371,6 +385,10 @@
   /* The picture is dimmed on the window's own dark, so the marks stand out on it. */
   .stage {
     background: var(--bg);
+  }
+
+  .stage:not(.large) {
+    cursor: zoom-in;
   }
 
   .stage.zoomed {
@@ -405,7 +423,8 @@
     opacity: 1;
   }
 
-  /* Zoom buttons in the top corner: quiet until the pointer is on the picture or it is zoomed. */
+  /* The corner buttons: enlarge, quiet until the pointer is on the picture; zoom, always there in
+     the large view. */
   .zoom {
     position: absolute;
     top: 6px;
@@ -424,7 +443,7 @@
   }
 
   .stage:hover .zoom,
-  .stage.zoomed .zoom,
+  .stage.large .zoom,
   .zoom:focus-within {
     opacity: 1;
   }
@@ -548,17 +567,21 @@
     filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.9)) drop-shadow(0 0 6px var(--marker-mob));
   }
 
-  /* NPCs: green rounded squares. */
+  /* NPCs: green rounded squares, ringed white then dark: green alone gets lost in grass and
+     leaves. Fixed colours, as the picture under them is the same in every look. */
   .npc {
     z-index: 2;
   }
 
   .npc .shape {
-    width: 14px;
-    height: 14px;
-    border: 2px solid var(--bg);
+    width: 12px;
+    height: 12px;
+    border: 2px solid #fff;
     border-radius: 4px;
     background: var(--marker-npc);
+    box-shadow:
+      0 0 0 2px #10130f,
+      0 0 7px 3px rgba(0, 0, 0, 0.55);
   }
 
   .npc:hover .shape {
@@ -600,7 +623,7 @@
       0 0 0 7px color-mix(in srgb, var(--marker-portal) 40%, transparent);
   }
 
-  /* The trip's next portal: amber, with a small "Next" flag above it. */
+  /* The trip's next portal: a bigger amber ring that breathes, with no words over the picture. */
   .portal.next {
     z-index: 4;
   }
@@ -608,25 +631,34 @@
   .portal.next .shape {
     border-color: var(--accent-strong);
     background: radial-gradient(circle, var(--accent-strong) 0 4px, var(--bg) 4.5px);
-    box-shadow:
-      0 0 0 2px var(--bg),
-      0 0 12px color-mix(in srgb, var(--accent) 70%, transparent);
+    transform: scale(1.3);
+    animation: next-portal 2.4s ease-in-out infinite;
   }
 
-  .flag {
-    position: absolute;
-    bottom: calc(100% - 1px);
-    left: 50%;
-    padding: 0 var(--space-1);
-    border-radius: var(--radius-sm);
-    background: var(--accent-strong);
-    color: var(--accent-ink);
-    font-size: var(--text-2xs);
-    font-weight: var(--weight-strong);
-    line-height: 14px;
-    white-space: nowrap;
-    transform: translateX(-50%);
-    pointer-events: none;
+  @keyframes next-portal {
+    0%,
+    100% {
+      box-shadow:
+        0 0 0 2px var(--bg),
+        0 0 0 4px color-mix(in srgb, var(--accent) 65%, transparent),
+        0 0 14px 4px color-mix(in srgb, var(--accent) 70%, transparent);
+    }
+    50% {
+      box-shadow:
+        0 0 0 2px var(--bg),
+        0 0 0 9px color-mix(in srgb, var(--accent) 25%, transparent),
+        0 0 18px 8px color-mix(in srgb, var(--accent) 45%, transparent);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .portal.next .shape {
+      animation: none;
+      box-shadow:
+        0 0 0 2px var(--bg),
+        0 0 0 6px color-mix(in srgb, var(--accent) 50%, transparent),
+        0 0 14px 6px color-mix(in srgb, var(--accent) 60%, transparent);
+    }
   }
 
   /* Teleports within the map: small and quiet, a dashed ring and no dot. */
@@ -687,8 +719,13 @@
   }
 
   .key.npc {
-    border-radius: 2px;
+    border: 1px solid #fff;
+    border-radius: 3px;
+    box-sizing: border-box;
+    width: 9px;
+    height: 9px;
     background: var(--marker-npc);
+    box-shadow: 0 0 0 1px #10130f;
   }
 
   .key.portal {

@@ -57,7 +57,7 @@
   import { characters } from "$lib/characters.svelte";
   import { blankQuery, gearView, itemView, lookup, showItemRead, watchItems } from "$lib/items.svelte";
   import { monsterView, watchMonsters } from "$lib/monsters.svelte";
-  import { mapView, npcView, showHereMap } from "$lib/places.svelte";
+  import { mapView, npcView, showHereMap, showMapsIn } from "$lib/places.svelte";
   import { deskWindow, logRequest, plannerRequest, tabRequest } from "$lib/nav.svelte";
   import { placeLinks, watchPlaces } from "$lib/places.svelte";
   import { questView, watchQuests } from "$lib/quests.svelte";
@@ -301,6 +301,13 @@
     });
   }
 
+  /** Look up's list of the maps on a street or in a region. */
+  function openMapsIn(name: string) {
+    showMapsIn(name);
+    seedWords = "";
+    land();
+  }
+
   function prepareLastItem() {
     showItemRead();
     seedWords = "";
@@ -442,8 +449,8 @@
     {#if webDesk}
       <DeskBar />
       <ShareBanner />
-      <!-- With no map read and nowhere set to go, the compass has nothing to say. -->
-      {#if trip.here || nav.destination}<div class="compass-slot"><Compass bar onpick={() => go("map")} /></div>{/if}
+      <!-- The strip and the map card already name the map, so the GPS shows only on a trip. -->
+      {#if nav.destination || trip.arrived}<div class="compass-slot"><Compass bar onpick={() => go("map")} /></div>{/if}
     {/if}
     <div class="view" class:narrow={narrowViews.includes(view)} class:full={view === "planner" || view === "layout"} aria-label={viewName(view)}>
       {#key view}
@@ -460,7 +467,7 @@
           {:else}
           <div class="now">
             <div class="now-left">
-              <div class="now-map"><DeskMap ongo={(id) => (isWeb ? openHereMap(id) : go("map"))} /></div>
+              <div class="now-map"><DeskMap ongo={(id) => (isWeb ? openHereMap(id) : go("map"))} onmaps={openMapsIn} /></div>
               <!-- On the website, a card with nothing to show yet stays off the page. -->
               {#if isWeb && (!webDesk || deskTooltips[0])}<div class="now-item"><LastReadItem item={deskTooltips[0] ?? null} onlookup={openLastItem} /></div>{/if}
               {#if !webDesk || (profile.live && live.session?.loot?.watched)}<div class="now-pickups"><DeskPickups ongo={() => { pickTrain("session"); go("train"); }} /></div>{/if}
@@ -601,7 +608,11 @@
   :global(:where(html[data-theme^="website-"])) .compass-slot {
     display: flex;
     justify-content: center;
-    margin: 4px var(--space-4) 14px;
+    margin: var(--space-4) var(--space-4) 0;
+  }
+
+  :global(:where(html[data-theme^="website-"])) .main > :global(.banner) {
+    margin-top: var(--space-4);
   }
 
   @container desk-main (max-width: 760px) {
@@ -707,6 +718,11 @@
 
   .view.full {
     overflow: hidden;
+  }
+
+  /* The same gap under the strip, or under the GPS, as between the cards. */
+  :global(:where(html[data-theme^="website-"])) .view {
+    padding-top: var(--space-4);
   }
 
   .pane {
