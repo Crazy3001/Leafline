@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { websiteDesk } from "$lib/website/desk.svelte";
   // The desk's search box, typed in where it sits: matches drop down under it as you type, grouped
   // by kind with a picture and a line each, and chips with counts narrow them to one kind. Arrow
   // keys move, Enter opens the pick in Look up (a quest on the Quests page), Esc closes. With
@@ -10,6 +9,7 @@
   import { untrack, type Component } from "svelte";
 
   import { backend } from "$lib/api";
+  import MapDataPanel from "$lib/components/map/MapDataPanel.svelte";
   import { blankQuery, itemSlot } from "$lib/items.svelte";
   import { mapData, watchMapData } from "$lib/mapdata.svelte";
   import { blankMonsterQuery } from "$lib/monsters.svelte";
@@ -239,7 +239,7 @@
     <input
       bind:this={box}
       type="search"
-      placeholder={filter?.placeholder ?? (websiteDesk() ? "Search items, monsters, quests, or maps" : "Search items, monsters, maps, NPCs, quests…")}
+      placeholder={filter?.placeholder ?? "Search items, monsters, maps, NPCs, quests…"}
       aria-label={filter?.label ?? "Search everything"}
       role="combobox"
       aria-expanded={showing}
@@ -268,7 +268,7 @@
   {#if showing}
     <div class="drop" id="desk-search-list" role="listbox" aria-label="Matches">
       {#if !ready}
-        <p class="quiet">Searching needs the map data. Download it once in the Map tab.</p>
+        <div class="get-data"><MapDataPanel compact /></div>
       {:else if found}
         <div class="chips" role="group" aria-label="Show">
           <button aria-pressed={chip === "all"} onclick={() => ((chip = "all"), (active = -1))}>All <span class="n">{total.toLocaleString()}</span></button>
@@ -349,6 +349,29 @@
     border-color: color-mix(in srgb, var(--accent) 60%, transparent);
   }
 
+  /* On the website it is the middle of the top row: taller, ringed in the accent, easy to spot. */
+  :global(:where(html[data-theme^="website-"])) .box {
+    height: 40px;
+    border: 1.5px solid color-mix(in srgb, var(--accent) 55%, var(--control-line));
+    border-radius: var(--radius-pill);
+    background: var(--surface-2);
+    color: var(--accent-text);
+    box-shadow: 0 2px 14px color-mix(in srgb, var(--accent) 14%, transparent);
+  }
+
+  :global(:where(html[data-theme^="website-"])) .box:hover {
+    border-color: var(--accent);
+  }
+
+  :global(:where(html[data-theme^="website-"])) .box:focus-within {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 28%, transparent);
+  }
+
+  :global(:where(html[data-theme^="website-"])) .box input::placeholder {
+    color: var(--muted);
+  }
+
   .box input {
     flex: 1;
     min-width: 0;
@@ -427,6 +450,16 @@
     border-radius: var(--radius-lg);
     background: var(--surface);
     box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  }
+
+  /* The search is centred on the website, so its results are too. After .drop, or its left wins. */
+  :global(:where(html[data-theme^="website-"])) .drop {
+    left: 50%;
+    transform: translateX(-50%);
+  }
+
+  .get-data {
+    padding: var(--space-2);
   }
 
   .chips {

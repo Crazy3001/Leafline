@@ -104,6 +104,9 @@
   });
   const src = $derived(picture && display.showPictures && !failed ? pictureUrl("mapview", mapId) : null);
 
+  /** The compact box's width when the data has no picture to size it by. */
+  const UNPLACED = 280;
+
   /** Room kept round the map, so marks and names at its edges stay in the box. */
   const EDGE = 10;
   /** Narrower than this, the box grows taller for the map. */
@@ -161,7 +164,7 @@
 </script>
 
 <div class="box" class:rough={!placed} class:routing={compact && nextMarks.size > 0}
-  style:max-width={compact && placed ? `${(boxHeight - 2 * EDGE) / aspect + 2 * EDGE}px` : null} style:height="{boxHeight}px" bind:clientWidth={width}>
+  style:width={compact ? `${placed ? Math.round((boxHeight - 2 * EDGE) / aspect + 2 * EDGE) : UNPLACED}px` : null} style:height="{boxHeight}px" bind:clientWidth={width}>
   {#if frame}
     <div class="layer" style:width="{frame.w}px" style:height="{frame.h}px" style:left="{frame.left}px" style:top="{frame.top}px">
       <!-- The frame hugs the map; the box's room around it stays the card's. -->
@@ -228,6 +231,7 @@
 <style>
   .box {
     position: relative;
+    max-width: 100%;
     overflow: hidden;
   }
 

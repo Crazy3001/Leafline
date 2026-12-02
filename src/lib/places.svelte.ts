@@ -9,13 +9,27 @@ import type { MapQuery, NpcQuery } from "./types";
 export const blankMapQuery = (): MapQuery => ({ text: "", kind: null, region: null, area: null, levelMin: null, levelMax: null, sort: null, offset: 0 });
 export const blankNpcQuery = (): NpcQuery => ({ text: "", kind: null, region: null, area: null, sort: null, offset: 0 });
 
-export const mapView = $state<{ id: number | null; trail: number[]; query: MapQuery }>({
+export const mapView = $state<{ id: number | null; trail: number[]; query: MapQuery; follow: boolean; followed: number | null }>({
   /** The map open. */
   id: null,
   /** The maps opened on the way here, to go back through. */
   trail: [],
   query: blankMapQuery(),
+  /** The page open follows the map the player is on. */
+  follow: false,
+  /** The map following last opened: any other one open was picked elsewhere, which ends it. */
+  followed: null,
 });
+
+/** Opens Look up's maps on the map the player is on, following them; `last` shows until it is read. */
+export function showHereMap(last: number | null) {
+  mapView.query = blankMapQuery();
+  mapView.trail = [];
+  mapView.id = last;
+  mapView.followed = last;
+  mapView.follow = true;
+  lookup.mode = "maps";
+}
 
 export const npcView = $state<{ id: number | null; query: NpcQuery }>({ id: null, query: blankNpcQuery() });
 

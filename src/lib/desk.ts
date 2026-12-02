@@ -45,6 +45,7 @@ export function loadView(web = false): DeskView {
   try {
     const saved = localStorage.getItem(VIEW_KEY);
     if (web && (saved === "sell" || saved === "inventory")) return "inventory";
+    if (web && saved === "map") return "now";
     const views: string[] = ["now", "quests", "map", "train", "me", "lookup", "tools", "planner", "layout", ...DESK_TOOL_PAGES];
     return saved && views.includes(saved) ? (saved as DeskView) : "now";
   } catch {

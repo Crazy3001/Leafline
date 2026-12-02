@@ -1,18 +1,23 @@
 <script lang="ts">
-  import type { Snippet } from "svelte";
+  import type { Component, Snippet } from "svelte";
 
   let {
     title,
+    icon,
     aside,
     plain = false,
     children,
   }: {
     title: string;
+    /** A small picture before the title. */
+    icon?: Component<{ size?: number }>;
     aside?: Snippet;
     /** Content only, without the frame and title: for a pinned panel, whose window names it. */
     plain?: boolean;
     children: Snippet;
   } = $props();
+
+  const Icon = $derived(icon);
 </script>
 
 {#if plain}
@@ -23,7 +28,7 @@
 {:else}
   <section class="card">
     <header class="strip">
-      <span class="strip-title">{title}</span>
+      <span class="strip-title">{#if Icon}<span class="ic" aria-hidden="true"><Icon size={17} /></span>{/if}{title}</span>
       {#if aside}<span class="aside">{@render aside()}</span>{/if}
     </header>
     {@render children()}
@@ -40,6 +45,13 @@
   header {
     justify-content: space-between;
     margin: 0 0 var(--space-2);
+  }
+
+  .ic {
+    display: inline-block;
+    margin-right: var(--space-2);
+    color: var(--accent-text);
+    vertical-align: -3px;
   }
 
   .plain-aside {

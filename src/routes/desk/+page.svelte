@@ -13,6 +13,7 @@
   import Compass from "$lib/components/desk/Compass.svelte";
   import DeskColumns from "$lib/components/desk/DeskColumns.svelte";
   import DeskReading from "$lib/components/desk/DeskReading.svelte";
+  import SightChip from "$lib/components/desk/SightChip.svelte";
   import DeskPickups from "$lib/components/desk/DeskPickups.svelte";
   import DeskBar from "$lib/components/desk/DeskBar.svelte";
   import DeskSidebar from "$lib/components/desk/DeskSidebar.svelte";
@@ -57,7 +58,7 @@
   import { characters } from "$lib/characters.svelte";
   import { blankQuery, gearView, itemView, lookup, showItemRead, watchItems } from "$lib/items.svelte";
   import { monsterView, watchMonsters } from "$lib/monsters.svelte";
-  import { mapView, npcView } from "$lib/places.svelte";
+  import { mapView, npcView, showHereMap } from "$lib/places.svelte";
   import { deskWindow, logRequest, plannerRequest, tabRequest } from "$lib/nav.svelte";
   import { placeLinks, watchPlaces } from "$lib/places.svelte";
   import { questView, watchQuests } from "$lib/quests.svelte";
@@ -65,7 +66,9 @@
   import { live, watchLive } from "$lib/readings.svelte";
   import { watchSettings } from "$lib/settings.svelte";
   import { watchTyping } from "$lib/typing";
-  import { followTrip, startWayfinder } from "$lib/wayfinder.svelte";
+  import { followTrip, startWayfinder, trip } from "$lib/wayfinder.svelte";
+  import { nav } from "$lib/destination.svelte";
+  import { profile } from "$lib/profile.svelte";
   import type { ItemTooltip, PinStatus } from "$lib/types";
   import { can, isWeb } from "$lib/platform";
 
@@ -177,6 +180,8 @@
 
   /** Shows a view a link asked for, remembering where you were. */
   function go(next: DeskView) {
+    // The website has no Map view: links to it open the player's map in Look up.
+    if (isWeb && next === "map") return openHereMap();
     untrack(() => {
       if (next === view) return;
       from = view;
@@ -282,6 +287,15 @@
     go("lookup");
   }
 
+  /** The player's map in Look up; `shown` is the one clicked, for when none is being read. */
+  function openHereMap(shown?: number) {
+    untrack(() => {
+      showHereMap(shown ?? trip.here?.id ?? null);
+      seedWords = "";
+      land();
+    });
+  }
+
   function prepareLastItem() {
     showItemRead();
     seedWords = "";
@@ -335,8 +349,8 @@
     }
   });
 
-  /** The five tabs by number, in the sidebar's order. */
-  const NUMBERED: DeskView[] = ["now", "train", "quests", "map", "me"];
+  /** The tabs by number, in the sidebar's order. */
+  const NUMBERED: DeskView[] = isWeb ? ["now", "train", "quests", "me", "inventory"] : ["now", "train", "quests", "map", "me"];
 
   /**
    * "/" puts the cursor in the search box, and number keys open the sidebar tabs, unless
@@ -352,9 +366,6 @@
     } else if (/^[1-5]$/.test(event.key)) {
       event.preventDefault();
       pick(NUMBERED[Number(event.key) - 1]);
-    } else if (isWeb && event.key === "6") {
-      event.preventDefault();
-      pick("inventory");
     }
   }
 
@@ -369,6 +380,12 @@
 
 <svelte:head><title>{isWeb ? "Leafline" : "Leafline — Desk view"}</title></svelte:head>
 <svelte:window bind:innerWidth={width} onkeydown={keys} />
+
+{#snippet backButton()}
+  {#if from}
+    <button class="pill" onclick={back}><ArrowLeft size={14} />Back to {viewName(from)}</button>
+  {/if}
+{/snippet}
 
 <div class="desk" class:small class:expanded={small && smallExpanded}>
   <DeskSidebar
@@ -385,14 +402,17 @@
 
   <div class="main">
     {#if !webDesk}<DeskBar /><ShareBanner />{/if}
+    <!-- On the website the row is three columns, so the search stays in the middle. -->
     <div class="top">
       {#if webDesk}
-        <h1>{viewName(view)}</h1>
-        <DeskReading />
-        <span class="spacer"></span>
-      {/if}
-      {#if from}
-        <button class="pill" onclick={back}><ArrowLeft size={14} />Back to {viewName(from)}</button>
+        <div class="lead">
+          <h1>{viewName(view)}</h1>
+          <DeskReading />
+          <SightChip />
+          {@render backButton()}
+        </div>
+      {:else}
+        {@render backButton()}
       {/if}
       {#if view !== "lookup"}
         <DeskSearch bind:this={deskSearch} onopen={openFound} onwords={searchWords} filter={view === "quests" ? questFilter : null} />
@@ -402,38 +422,42 @@
         <div class="compass-slot"><Compass bar onpick={() => go("map")} /></div>
         <span class="spacer"></span>
       {/if}
-      {#if can.popOut}<button
-        class="pill"
-        aria-pressed={poppedOut}
-        use:tip={poppedOut ? "Close the small Now window" : "A small window of Now's numbers, kept over the game"}
-        onclick={togglePopOut}><PictureInPicture2 size={14} />{poppedOut ? "Popped out" : "Pop out"}</button
-      >{/if}
-      {#if can.onTop}<button
-        class="pill icon"
-        aria-pressed={onTop}
-        aria-label={onTop ? "Stop keeping this window on top" : "Keep this window on top"}
-        use:tip={onTop ? "Stop keeping on top" : "Keep this window on top"}
-        onclick={toggleOnTop}>{#if onTop}<PinOff size={14} />{:else}<Pin size={14} />{/if}</button
-      >{/if}
+      <div class="trail">
+        {#if can.popOut}<button
+          class="pill"
+          aria-pressed={poppedOut}
+          use:tip={poppedOut ? "Close the small Now window" : "A small window of Now's numbers, kept over the game"}
+          onclick={togglePopOut}><PictureInPicture2 size={14} />{poppedOut ? "Popped out" : "Pop out"}</button
+        >{/if}
+        {#if can.onTop}<button
+          class="pill icon"
+          aria-pressed={onTop}
+          aria-label={onTop ? "Stop keeping this window on top" : "Keep this window on top"}
+          use:tip={onTop ? "Stop keeping on top" : "Keep this window on top"}
+          onclick={toggleOnTop}>{#if onTop}<PinOff size={14} />{:else}<Pin size={14} />{/if}</button
+        >{/if}
+      </div>
     </div>
     {#if webDesk}
-      <DeskBar />
+      <DeskBar slim={view !== "now"} />
       <ShareBanner />
-      <div class="compass-slot"><Compass bar onpick={() => go("map")} /></div>
+      <!-- With no map read and nowhere set to go, the compass has nothing to say. -->
+      {#if trip.here || nav.destination}<div class="compass-slot"><Compass bar onpick={() => go("map")} /></div>{/if}
     {/if}
     <div class="view" class:narrow={narrowViews.includes(view)} class:full={view === "planner" || view === "layout"} aria-label={viewName(view)}>
       {#key view}
         {#if view === "now"}
           <div class="now">
             <div class="now-left">
-              <div class="now-map"><DeskMap ongo={() => go("map")} /></div>
-              {#if isWeb}<div class="now-item"><LastReadItem item={deskTooltips[0] ?? null} onlookup={openLastItem} /></div>{/if}
-              <div class="now-pickups"><DeskPickups ongo={() => { pickTrain("session"); go("train"); }} /></div>
+              <div class="now-map"><DeskMap ongo={(id) => (isWeb ? openHereMap(id) : go("map"))} /></div>
+              <!-- On the website, a card with nothing to show yet stays off the page. -->
+              {#if isWeb && (!webDesk || deskTooltips[0])}<div class="now-item"><LastReadItem item={deskTooltips[0] ?? null} onlookup={openLastItem} /></div>{/if}
+              {#if !webDesk || (profile.live && live.session?.loot?.watched)}<div class="now-pickups"><DeskPickups ongo={() => { pickTrain("session"); go("train"); }} /></div>{/if}
             </div>
             <div class="now-right">
               <div class="now-next"><NextUp onme={() => go("me")} /></div>
               <div class="now-quests"><DeskQuests ongo={() => go("quests")} /></div>
-              <div class="now-session"><TrainPanel {level} map={live.analysis?.map ?? null} session={live.session} only="chart" /></div>
+              {#if !webDesk || (live.session?.activeSeconds ?? 0) > 0}<div class="now-session"><TrainPanel {level} map={live.analysis?.map ?? null} session={live.session} only="chart" /></div>{/if}
             </div>
           </div>
         {:else if view === "quests"}
@@ -496,7 +520,7 @@
 
   .desk {
     display: flex;
-    height: calc(100vh / var(--page-zoom, 1));
+    height: calc(100vh / var(--page-zoom, 1) - var(--notice-h, 0px));
     background: var(--bg);
   }
 
@@ -519,19 +543,42 @@
     flex: 1;
   }
 
+  .trail {
+    display: contents;
+  }
+
   :global(:where(html[data-theme^="website-"])) .top {
+    display: grid;
+    grid-template-columns: minmax(max-content, 1fr) minmax(0, 560px) minmax(max-content, 1fr);
+    gap: var(--space-3);
+    min-height: 62px;
+  }
+
+  .lead {
+    display: flex;
     flex-wrap: wrap;
-    min-height: 54px;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  :global(:where(html[data-theme^="website-"])) .top :global(.wrap) {
+    grid-column: 2;
+    grid-row: 1;
+    min-width: 0;
+  }
+
+  :global(:where(html[data-theme^="website-"])) .trail {
+    display: flex;
+    grid-column: 3;
+    grid-row: 1;
+    justify-self: end;
+    gap: var(--space-2);
   }
 
   :global(:where(html[data-theme^="website-"])) .top h1 {
     font: 700 var(--text-xl)/1 var(--font-display);
     margin: 0 8px 0 0;
     letter-spacing: -.04em;
-  }
-
-  :global(:where(html[data-theme^="website-"])) .top :global(.wrap) {
-    flex-basis: 440px;
   }
 
   :global(:where(html:not([data-theme^="website-"]))) .compass-slot {
@@ -542,7 +589,9 @@
   }
 
   :global(:where(html[data-theme^="website-"])) .compass-slot {
-    margin: 10px var(--space-4) 14px;
+    display: flex;
+    justify-content: center;
+    margin: 4px var(--space-4) 14px;
   }
 
   @container desk-main (max-width: 760px) {
@@ -577,15 +626,20 @@
     margin-left: 60px;
   }
 
-  @container desk-main (max-width: 540px) {
+  /* No room for three columns: the search takes a row of its own. */
+  @container desk-main (max-width: 860px) {
     :global(:where(html[data-theme^="website-"])) .top {
-      gap: 6px;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: var(--space-2);
     }
 
     :global(:where(html[data-theme^="website-"])) .top :global(.wrap) {
-      order: 2;
-      flex: 1 1 100%;
-      min-width: 0;
+      grid-column: 1 / -1;
+      grid-row: 2;
+    }
+
+    :global(:where(html[data-theme^="website-"])) .trail {
+      grid-column: 2;
     }
   }
 

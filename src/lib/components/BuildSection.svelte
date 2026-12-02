@@ -518,6 +518,22 @@
   {/if}
 {:else}
 <section class="build full" aria-label="Build plan">
+  {#if whole && (!ready || (!error && loaded && !plan))}
+    <!-- No plan yet, in the desk view: the build and the stats as a card each, like the filled view. -->
+    <div class="parts">
+      <div class="part">
+        <h4 class="part-title">Build</h4>
+        {#if !ready}
+          <p class="lead">Plan your AP and SP level by level. Builds use the skills and equipment in the map data.</p>
+          <MapDataPanel compact />
+        {:else}
+          <p class="lead">No build yet. Pick a job and your goals, and Leafline lays them out level by level.</p>
+          <button class="btn primary start" onclick={() => openPlanner()}><Pencil size={13} />Plan a build</button>
+        {/if}
+      </div>
+      <div class="part"><h4 class="part-title">Stats</h4><CharacterStats {character} /></div>
+    </div>
+  {:else}
   <header class="head strip">
     <span class="title strip-title">Build</span>
     {#if plan && step}<span class="plan" use:clipped>{plan.build.name}</span>{/if}
@@ -764,6 +780,7 @@
       {/if}
     </footer>
   {/if}
+  {/if}
 </section>
 {/if}
 
@@ -789,6 +806,10 @@
     border-radius: var(--radius-lg);
     background: var(--surface);
     box-shadow: var(--card-shadow);
+  }
+
+  .part .start {
+    justify-self: start;
   }
 
   .parts .part-title {

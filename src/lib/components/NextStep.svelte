@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isWeb } from "$lib/platform";
   import { tip } from "$lib/tip.svelte";
   import Ref from "$lib/components/Ref.svelte";
   // The slim "next step" bar for "Go here", under the overlay's header, in the compact HUD and
@@ -325,7 +326,7 @@
     <button class="icon-btn xs close" aria-label="Cancel the trip" onclick={() => endTrip()}><X size={11} /></button>
   </div>
 {:else if pin && !trip.offer}
-  <p class="idle">Not heading anywhere. Pick <strong>Go</strong> beside a map or NPC, or <strong>Go to…</strong> in the Map tab.</p>
+  <p class="idle">Not heading anywhere. Pick <strong>Go</strong> beside a map or NPC, or <strong>Go to…</strong> in {isWeb ? "Look up, Maps" : "the Map tab"}.</p>
 {/if}
 
 <style>
