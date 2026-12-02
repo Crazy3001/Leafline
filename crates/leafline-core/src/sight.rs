@@ -36,6 +36,8 @@ pub enum Reader {
     CharacterWindows,
     Inventory,
     QuestWindow,
+    /// Your own picture in the Character Info window.
+    CharacterLook,
 }
 
 /// When a reader last gave a reading that was kept, Unix seconds.

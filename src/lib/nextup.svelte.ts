@@ -6,10 +6,12 @@
 
 import { untrack } from "svelte";
 
+import type { BetterMap } from "$lib/components/SpotList.svelte";
+
 import { backend } from "./api";
 import { damage, followDamage } from "./damage.svelte";
 import { mapPlace, npcPlace } from "./destination.svelte";
-import { groundDistance, questTitle } from "./format";
+import { formatCompact, groundDistance, questTitle } from "./format";
 import { mapData, watchMapData } from "./mapdata.svelte";
 import { questLog, readyToHandIn, watchQuestLog } from "./questlog.svelte";
 import { huntOrder, orderGrounds } from "./quests.svelte";
@@ -18,7 +20,7 @@ import type { Destination, Guide, MapRef, QuestSheet } from "./types";
 
 export type NextStep = {
   key: string;
-  kind: "handin" | "ap" | "hunt";
+  kind: "handin" | "ap" | "hunt" | "faster";
   title: string;
   npc?: string | null;
   map?: MapRef | null;
@@ -26,6 +28,12 @@ export type NextStep = {
   /** Where to go for it; none when it is here, or for AP. */
   place?: Destination | null;
 };
+
+/**
+ * A map the forecast now puts above the one being trained on, handed over by Next up's own
+ * Where-to-train list (SpotList works it out), and the way to put it away until the next level.
+ */
+export const faster = $state<{ better: BetterMap | null; wave: (() => void) | null }>({ better: null, wave: null });
 
 /** Where each tracked quest's objectives are, and who takes it in; and the quest log's ready ones. */
 const known = $state<{ guide: Guide | null; sheets: Record<number, QuestSheet> }>({ guide: null, sheets: {} });
@@ -147,6 +155,19 @@ export function nextSteps(): NextStep[] {
       });
       break outer;
     }
+  }
+
+  // A map that should now beat this one, when the player has levelled since starting here.
+  const better = faster.better;
+  if (better) {
+    out.push({
+      key: `f:${better.spot.map.id}`,
+      kind: "faster",
+      title: `Train on ${better.spot.map.name}`,
+      map: better.spot.map,
+      detail: `About ${formatCompact(better.there)} EXP/hr against ${formatCompact(better.here)} here, at Lv ${better.level}`,
+      place: mapPlace(better.spot.map),
+    });
   }
   return out.slice(0, 4);
 }

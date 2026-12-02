@@ -254,7 +254,7 @@ function onWorker({ data }: MessageEvent<FromLive>) {
               height: data.height,
               frames: data.frames,
               readMs: read.ms,
-              hdr: false,
+              hdr,
               held,
             }
           : { state: "waiting", reason: notFound(data.width, data.height, data.dark, data.still) },

@@ -364,6 +364,8 @@ fn follow_look(app: &AppHandle, watch: &mut LookWatch, frame: &Frame, analysis: 
     let Some(look) = own.and_then(|own| kept.seen(own)) else { return };
     if let Err(err) = records::keep_look(&AppHost::new(app), look) {
         report::note(format!("Couldn't keep the character's look: {err}"));
+    } else {
+        see(app, Reader::CharacterLook);
     }
 }
 
