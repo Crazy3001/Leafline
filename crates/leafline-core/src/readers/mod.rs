@@ -4,6 +4,7 @@
 pub mod character;
 pub mod charinfo;
 pub mod counts;
+pub mod equipment;
 mod digits;
 pub(crate) mod gamefont;
 pub mod hud;

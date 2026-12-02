@@ -252,7 +252,8 @@ export type Reader =
   | "characterWindows"
   | "inventory"
   | "questWindow"
-  | "characterLook";
+  | "characterLook"
+  | "equipWindow";
 
 /** What Leafline sees: each reader's last reading kept, the last picture, the readings left out. */
 export interface Sight {
@@ -309,6 +310,9 @@ export interface LiveChoice {
   /** The character's look is taken from the Character Info window when it shows their own, and
    *  shown as their picture. Off, none is read or shown. */
   characterLook: boolean;
+  /** What the character wears is kept in their build from the Equipment window, and a worn item's
+   *  tooltip hovered there gives that piece its own stats. */
+  wornGear?: boolean;
 }
 
 export interface ShortcutInfo {
@@ -1451,6 +1455,31 @@ export interface BagCheck {
   wide: boolean;
   /** Pictures "Look further" would still download. */
   more: number;
+  problem: string | null;
+}
+
+/** A slot of the in-game Equipment window. */
+export type WornSlot = "Hat" | "Earring" | "Cape" | "Top" | "Weapon" | "Shield" | "Glove" | "Bottom" | "Shoes";
+
+export type WornState = { kind: "empty" } | { kind: "named"; ids: number[]; name: string } | { kind: "unknown" };
+
+export interface WornSlotCheck {
+  slot: WornSlot;
+  state: WornState;
+  /** The slot's picture as a PNG (base64), for a slot no item picture matched. */
+  icon?: string;
+  /** This copy as its tooltip showed it when hovered in game: its own stats and upgrades. */
+  read?: GearPiece;
+}
+
+/** What the Equipment window showed worn, slot by slot. */
+export interface WornCheck {
+  /** Unix seconds. */
+  at: number;
+  character: string | null;
+  slots: WornSlotCheck[];
+  /** The build was changed to match. */
+  changed: boolean;
   problem: string | null;
 }
 

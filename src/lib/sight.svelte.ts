@@ -26,7 +26,7 @@ export function watchSight() {
   setInterval(() => (sight.now = Date.now() / 1000), 1000);
 }
 
-type LiveSwitch = "pickupLog" | "itemTooltips" | "characterWindows" | "bagCheck" | "questWindow" | "characterLook";
+type LiveSwitch = "pickupLog" | "itemTooltips" | "characterWindows" | "bagCheck" | "questWindow" | "characterLook" | "wornGear";
 
 export interface ReaderInfo {
   reader: Reader;
@@ -70,6 +70,13 @@ export const READERS: ReaderInfo[] = [
     need: "Open your Character Info window and leave it open a moment.",
     optional: true,
     setting: "characterLook",
+  },
+  {
+    reader: "equipWindow",
+    label: "Equipment window",
+    need: "Open your Equipment window on the Equip tab and hold it still.",
+    optional: true,
+    setting: "wornGear",
   },
 ];
 

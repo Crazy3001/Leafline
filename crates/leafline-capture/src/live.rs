@@ -32,7 +32,10 @@ use leafline_core::pipeline::CharacterScan;
 use leafline_core::readers::charinfo::{self, SeenLook};
 use leafline_core::readers::{character, inventory, questlog};
 use leafline_core::readers::questlog::QuestLogReading;
+use leafline_core::readers::equipment::{self, EquipTab, EquipWindow, WornSlot};
 use leafline_core::service::bag::SeenBag;
+use leafline_core::service::worn::{self as worn_service, SeenWorn};
+use leafline_core::build::plan::Piece;
 
 use crate::engine::OcrsEngine;
 use crate::identity::IdentityReader;
@@ -86,12 +89,76 @@ pub struct WindowReads {
     /// own character.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub look: Option<SeenLook>,
+    /// The Equipment window's Equip tab: what each slot shows.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub worn: Option<SeenWorn>,
+    /// A worn item hovered in the Equipment window: this very copy, as its tooltip shows it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub worn_item: Option<WornRead>,
 }
 
 impl WindowReads {
     pub fn is_empty(&self) -> bool {
-        self.character.is_none() && self.bag.is_none() && self.equip.is_none() && self.quest_log.is_none() && self.look.is_none()
+        self.character.is_none()
+            && self.bag.is_none()
+            && self.equip.is_none()
+            && self.quest_log.is_none()
+            && self.look.is_none()
+            && self.worn.is_none()
+            && self.worn_item.is_none()
     }
+}
+
+/// A worn piece read from its tooltip, and whose.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WornRead {
+    pub slot: WornSlot,
+    pub piece: Piece,
+    pub character: Option<String>,
+}
+
+/// Follows the Equipment window: its last read, how many reads in a row showed it the same, and
+/// what was last handed over.
+#[derive(Default)]
+struct WornWatch {
+    last: Option<EquipWindow>,
+    same: u32,
+    handed: Option<EquipWindow>,
+}
+
+impl WornWatch {
+    /// The window to hand over, once it has shown the same twice and differs from the last handed.
+    fn settled(&mut self, now: Option<EquipWindow>) -> Option<EquipWindow> {
+        let now = now.filter(|w| w.tab == EquipTab::Equip);
+        match (&self.last, &now) {
+            (Some(last), Some(now)) if same_worn(last, now) => self.same += 1,
+            _ => self.same = 0,
+        }
+        self.last = now;
+        let window = self.last.as_ref().filter(|_| self.same >= 1)?;
+        if self.handed.as_ref().is_some_and(|handed| same_worn(handed, window)) {
+            return None;
+        }
+        self.handed = Some(window.clone());
+        Some(window.clone())
+    }
+}
+
+/// Two reads of the window show the same: every slot filled or empty alike, and its picture alike
+/// within a video's noise.
+fn same_worn(a: &EquipWindow, b: &EquipWindow) -> bool {
+    a.slots.len() == b.slots.len()
+        && a.slots.iter().zip(&b.slots).all(|(x, y)| {
+            x.slot == y.slot
+                && x.empty() == y.empty()
+                && {
+                    let total: u32 = x.picture.pixels.iter().zip(&y.picture.pixels)
+                        .map(|(p, q)| p.iter().zip(q).map(|(a, b)| u32::from(a.abs_diff(*b))).sum::<u32>())
+                        .sum();
+                    total as f32 / (x.picture.pixels.len().max(1) * 3) as f32 <= 6.0
+                }
+        })
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -119,6 +186,7 @@ struct WindowChoice {
     bag: bool,
     quest_log: bool,
     look: bool,
+    worn: bool,
 }
 
 /// What follows the windows from one read to the next.
@@ -132,6 +200,9 @@ struct Windows {
     quest_closed: u32,
     quest_fresh: bool,
     look: charinfo::LookWatch,
+    worn: WornWatch,
+    /// The character on the HUD at the last full read, for a worn item's tooltip.
+    who: (Option<String>, Option<u32>),
     reads: WindowReads,
 }
 
@@ -199,7 +270,7 @@ impl LiveReader {
         Self {
             ocr: Ocr::none(),
             text: None,
-            choice: WindowChoice { character: true, bag: true, quest_log: true, look: true },
+            choice: WindowChoice { character: true, bag: true, quest_log: true, look: true, worn: true },
             windows: Windows::default(),
             recogniser: None,
             tooltips: TooltipReader::default(),
@@ -460,6 +531,16 @@ impl LiveReader {
         {
             self.windows.reads.equip = Some(SlotTooltip { read_id: *read_id, slot, item: item.clone() });
         }
+        if self.choice.worn
+            && let Some(window) = &self.windows.worn.last
+            && let Some((item, drawn)) = pairs.first()
+            && self.items.first().is_some_and(|first| first.panel.x == item.panel.x)
+            && (!item.stats.is_empty() || item.remaining_enhancements.is_some())
+            && let Some(slot) = hovered_worn_slot(frame, window, drawn)
+            && let Some(piece) = worn_service::piece_of(catalog, slot, item, self.windows.who.1)
+        {
+            self.windows.reads.worn_item = Some(WornRead { slot, piece, character: self.windows.who.0.clone() });
+        }
         let mut items = self.items.clone();
         for (read, _) in pairs {
             if let Some(item) = items.iter_mut().find(|t| t.panel.x == read.panel.x) {
@@ -489,8 +570,11 @@ impl LiveReader {
 impl LiveReader {
     /// The player's switches: update the build from the Character Stat and Skill windows; check
     /// the inventory tab that's open (sell or keep); keep the quest log from the Quest window.
-    pub fn set_windows(&mut self, character: bool, bag: bool, quest_log: bool, look: bool) {
-        self.choice = WindowChoice { character, bag, quest_log, look };
+    pub fn set_windows(&mut self, character: bool, bag: bool, quest_log: bool, look: bool, worn: bool) {
+        self.choice = WindowChoice { character, bag, quest_log, look, worn };
+        if !worn {
+            self.windows.worn = WornWatch::default();
+        }
         if !bag {
             self.windows.bag = inventory::TabWatch::default();
             self.windows.equip = None;
@@ -513,6 +597,17 @@ impl LiveReader {
         let name = hud.and_then(|h| h.name.clone());
         let level = hud.and_then(|h| h.level);
         let scale = analysis.hud_layout.as_ref().map(|layout| ui::hud_scale(frame, layout));
+        self.windows.who = (name.clone(), level);
+        // A tooltip hides slots and may be one of the window's own: the window is read when none shows.
+        let tooltip_shown = (self.choice.bag || self.choice.worn) && !tooltip::name_lines(frame).is_empty();
+        if self.choice.worn && !tooltip_shown
+            && let Some(window) = self.windows.worn.settled(equipment::read(frame))
+        {
+            let mut seen = SeenWorn::new(&window, name.clone(), level);
+            seen.read_id = Some((at * 1000.0) as u64);
+            self.windows.reads.worn = Some(seen);
+            self.sight.saw(Reader::EquipWindow, at);
+        }
         if self.choice.character
             && let Some(layout) = &analysis.hud_layout
         {
@@ -526,7 +621,7 @@ impl LiveReader {
                 self.sight.saw(Reader::CharacterWindows, at);
             }
         }
-        if self.choice.bag && tooltip::name_lines(frame).is_empty() {
+        if self.choice.bag && !tooltip_shown {
             let view = inventory::read_video(frame);
             if let Some((_, kept)) = self.windows.equip.as_mut() {
                 if let Some(view) = view.as_ref().filter(|view| inventory::same_tab(kept, view)) {
@@ -593,6 +688,19 @@ impl LiveReader {
     pub fn read_quest_window(&self, frame: &Frame, scale: Option<f32>) -> Option<QuestLogReading> {
         questlog::read_list_only(frame, scale, self.text.as_ref()?).ok().flatten()
     }
+}
+
+/// The Equipment window slot a tooltip is of: the cursor sits a fixed way from the tooltip's
+/// name bullet, as in the Item Inventory. A tooltip pushed in by the frame's edge doesn't say.
+fn hovered_worn_slot(frame: &Frame, window: &EquipWindow, name: &NameLines) -> Option<WornSlot> {
+    let unit = window.unit as f32;
+    if (name.unit - unit).abs() > 0.45
+        || name.bullet.x + 239.0 * unit >= frame.width() as f32
+        || tooltip::stat_lines(frame, name).last().is_some_and(|line| line.bottom() + 18.0 * unit >= frame.height() as f32)
+    {
+        return None;
+    }
+    window.slot_at(name.bullet.x + name.bullet.w / 2.0 - 18.0 * unit, name.bullet.center_y() - 40.0 * unit)
 }
 
 /// Tooltips found at the last looks: where (their bullets), since when, and whether read.
