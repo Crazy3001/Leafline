@@ -256,6 +256,8 @@ export type Reader =
 
 /** What Leafline sees: each reader's last reading kept, the last picture, the readings left out. */
 export interface Sight {
+  /** Website: readers that can't read this visit because a download they need failed. */
+  unread?: ("name" | "map")[];
   /** Unix seconds each reader last read. */
   seen: { reader: Reader; at: number }[];
   /** Left out as doubtful, the newest first. */

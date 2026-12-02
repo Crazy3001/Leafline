@@ -139,6 +139,8 @@ export function verdict(info: ReaderInfo, since = sight.value?.since ?? 0): Verd
   if (rejected) return { tone: "bad", text: rejected.reason };
   const problem = pictureProblem();
   if (problem) return { tone: "bad", text: "Not read." };
+  if (value?.unread?.some((r) => r === info.reader))
+    return { tone: "bad", text: "Not read: a download it needs failed. Check your connection, then stop and start reading." };
   const onBar = info.reader === "level" || info.reader === "exp" || info.reader === "name";
   if (onBar && value?.picture?.smoothedUi)
     return { tone: "bad", text: "Not read yet: UI Size Default Ratio smooths the text. Ideal Ratio reads best." };

@@ -37,6 +37,8 @@ let analysis: Analysis | null = null;
 let session: SessionSummary | null = null;
 /** What Leafline sees, as the worker last said. */
 let sight: Sight | null = null;
+/** Readers whose download failed since reading started. */
+let unread = new Set<"name" | "map">();
 let worker: Worker | null = null;
 let shared: SharedWindow | null = null;
 let held = false;
@@ -241,6 +243,7 @@ function onWorker({ data }: MessageEvent<FromLive>) {
       sight = read.sight.picture
         ? { ...read.sight, picture: { ...read.sight.picture, hdr, dark: read.sight.picture.dark || data.dark, still: data.still } }
         : read.sight;
+      if (unread.size) sight = { ...sight, unread: [...unread] };
       void emit("sight", sight);
       // Remembered for showing, dated, after the page is opened again (the worker keeps to once a
       // minute unless the level, job or map changed).
@@ -288,6 +291,10 @@ function onWorker({ data }: MessageEvent<FromLive>) {
     case "picture":
       pictureWanted?.(data.png);
       pictureWanted = null;
+      break;
+    case "unread":
+      for (const reader of data.readers) unread.add(reader);
+      console.error("Live reading:", data.message);
       break;
     case "error":
       console.error("Live reading:", data.message);
@@ -392,6 +399,7 @@ export async function startLive(): Promise<void> {
   keeper = { id: recovered?.id ?? null, savedAt: 0 };
   lastActive = { seconds: 0, at: Date.now() };
   const choice = await settings();
+  unread = new Set();
   send({
     op: "start",
     ...choice,

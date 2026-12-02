@@ -91,6 +91,8 @@ export type FromLive =
   | { type: "snapshot"; tracker: string }
   | { type: "ended" }
   | { type: "error"; message: string }
+  /** Text reading is missing a download: the model (names and maps) or the map data (maps). */
+  | { type: "unread"; readers: ("name" | "map")[]; message: string }
   /** The last picture fully read, for "This misread"; null before any. */
   | { type: "picture"; png: Blob | null };
 
@@ -270,7 +272,7 @@ async function loadTextReading(target: Live, modelUrl: string, sources: string[]
   try {
     target.set_text_model(await download([modelUrl]));
   } catch (err) {
-    post({ type: "error", message: `Text in the game can't be read: ${err instanceof Error ? err.message : String(err)}` });
+    post({ type: "unread", readers: ["name", "map"], message: `Text in the game can't be read: ${err instanceof Error ? err.message : String(err)}` });
   }
   for (const [i, file] of DATA_FILES.entries()) {
     try {
@@ -278,8 +280,9 @@ async function loadTextReading(target: Live, modelUrl: string, sources: string[]
       if (live !== target) return;
       target.set_data(file, bytes);
     } catch (err) {
-      const what = file === "maps.json" ? "The map name" : "Quest and item names";
-      post({ type: "error", message: `${what} can't be settled: ${err instanceof Error ? err.message : String(err)}` });
+      const why = err instanceof Error ? err.message : String(err);
+      if (file === "maps.json") post({ type: "unread", readers: ["map"], message: `The map name can't be settled: ${why}` });
+      else post({ type: "error", message: `Quest and item names can't be settled: ${why}` });
     }
   }
 }
