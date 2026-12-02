@@ -18,10 +18,13 @@
   let {
     character,
     showRead = true,
+    figures = true,
   }: {
     character: string | null;
     /** The build's header has its own Read button. */
     showRead?: boolean;
+    /** The four big stats and AP left. Off where the character sheet header shows them. */
+    figures?: boolean;
   } = $props();
 
   $effect(() => {
@@ -171,6 +174,7 @@
       <p class="quiet-line">With your buffs on. Each number they change has the one without them beside it.</p>
     {/if}
 
+    {#if figures}
     <!-- The four stats you put AP into, with what your gear adds, and the AP still to spend. -->
     <dl class="main">
       {#each BASE as stat (stat.key)}
@@ -187,6 +191,7 @@
         <dd class="num">{sheet.abilityPoints ?? "—"}</dd>
       </div>
     </dl>
+    {/if}
 
     <dl class="pairs">
       <div>

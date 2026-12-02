@@ -82,6 +82,13 @@
   /** Coming up as shown: where the Gear card sits beside it, only levels that spend SP or AP or advance. */
   const comingShown = $derived(whole ? steps.filter((s) => s.level > at && (s.advance || s.sp.length || s.ap.length)).slice(0, COMING) : coming);
   const advance = $derived(steps.find((s) => s.level > at && s.advance));
+  /** The timeline: the last couple of milestones behind, this level's step, and the next few with something to do. */
+  const railSteps = $derived.by(() => {
+    if (!step) return [];
+    const behind = steps.filter((s) => s.level < step.level && hasWork(s)).slice(-2);
+    const ahead = steps.filter((s) => s.level > step.level && hasWork(s)).slice(0, 6);
+    return [...behind, step, ...ahead];
+  });
   /** The next level that brings a gear goal within reach. */
   const nextGear = $derived(steps.find((s) => s.level > at && s.gear.length));
   /** The advancement the checklist is for: the next one, or this level's until the next level. */
@@ -537,7 +544,7 @@
     <p class="lead">Plan your AP and SP level by level. Builds use the skills and equipment in the map data.</p>
     <MapDataPanel compact />
     <h4 class="sub">Stats</h4>
-    <CharacterStats {character} />
+    <CharacterStats {character} figures={!whole} />
   {:else if error}
     <p class="lead">{error}</p>
   {:else if loaded && !plan}
@@ -546,7 +553,7 @@
     </p>
     <button class="btn primary" onclick={() => openPlanner()}><Pencil size={13} />Plan a build</button>
     <h4 class="sub">Stats</h4>
-    <CharacterStats {character} />
+    <CharacterStats {character} figures={!whole} />
   {:else if plan && step}
     {#snippet planPart()}
     {@render todo(step)}
@@ -639,9 +646,31 @@
       {/if}
     {/snippet}
     {#snippet statsPart()}
-    <CharacterStats character={character ?? plan?.build.character ?? null} showRead={false} />
+    <CharacterStats character={character ?? plan?.build.character ?? null} showRead={false} figures={!whole} />
     {/snippet}
-    {#snippet gearPart()}
+    {#snippet tiles(o: Outfit)}
+      <!-- One tile per equip slot: what is worn there and the plan's next piece for it. -->
+      <ul class="tiles">
+        {#each o.slots as row (row.slot)}
+          {@const piece = row.wearing}
+          <li class="tile" class:empty={!piece}>
+            <span class="tile-slot">{slotName(row.slot)}</span>
+            {#if piece}
+              <span class="tile-name">{#if piece.item != null}<Ref kind="item" id={piece.item} name={piece.name} />{:else}{piece.name}{/if}</span>
+              <span class="tile-meta tabular">
+                {#if piece.level != null}Lv {piece.level}{/if}{#if piece.upgrades}<span class="sep">{" · "}</span>+{piece.upgrades}{/if}{#if piece.slotsLeft != null}<span class="sep">{" · "}</span>{piece.slotsLeft} slots left{/if}
+              </span>
+            {:else}
+              <span class="tile-none">Nothing worn</span>
+            {/if}
+            {#if row.next}
+              <span class="tile-next"><span class="faint">Plan's next</span> <Ref kind="item" id={row.next.item.id} name={row.next.item.name} />{#if row.next.level != null}<span class="tabular faint">{" · Lv "}{row.next.level}</span>{/if}</span>
+            {/if}
+          </li>
+        {/each}
+      </ul>
+    {/snippet}
+    {#snippet gearList()}
     <!--
       Gear slot by slot, as the equip window has it: what you wear (its own stats, scrolls and all,
       which can be put right here), the plan's next goal for the slot, and the best you can wear
@@ -732,14 +761,43 @@
         </p>
       {/if}
     {/if}
-    {@render putOn()}
+    {/snippet}
+    {#snippet gearPart()}
+      {#if whole && outfit}
+        {@render tiles(outfit)}
+        <details class="gear-more">
+          <summary>Each slot in detail, goals and fixes</summary>
+          {@render gearList()}
+        </details>
+      {:else}
+        {@render gearList()}
+      {/if}
+      {@render putOn()}
+    {/snippet}
+    {#snippet timeline()}
+      <!-- The plan's milestones: where the character has been, where they are, what the plan has next. -->
+      <ol class="rail" aria-label="Build timeline">
+        {#each railSteps as s (s.level)}
+          <li class="node" class:done={s.level < (step?.level ?? 0)} class:here={s === step}>
+            <span class="dot" aria-hidden="true"></span>
+            <span class="node-lv tabular">Lv {s.level}</span>
+            <span class="node-what">
+              {#if s.advance}<b>{s.advance}</b>{/if}
+              {#each s.ap as gain (gain.stat)}<span>{statLabel(gain.stat)} <span class="tabular">+{gain.amount}</span></span>{/each}
+              {#each s.sp.slice(0, 2) as gain (gain.skillId)}<span>{gain.name} <span class="tabular">+{gain.to - gain.from}</span></span>{/each}
+              {#if s.sp.length > 2}<span class="faint">+{s.sp.length - 2} more skills</span>{/if}
+            </span>
+          </li>
+        {/each}
+      </ol>
     {/snippet}
     {#if whole}
       <!-- Room for every part at once, as in the desk view: side by side where it fits. -->
       <div class="parts">
+        {#if railSteps.length}<div class="part span"><h4 class="part-title">Build timeline</h4>{@render timeline()}</div>{/if}
+        <div class="part span"><h4 class="part-title">Gear</h4>{@render gearPart()}</div>
         <div class="part"><h4 class="part-title">Stats</h4>{@render statsPart()}</div>
         <div class="part"><h4 class="part-title">Level up</h4>{@render planPart()}</div>
-        <div class="part"><h4 class="part-title">Gear</h4>{@render gearPart()}</div>
         <div class="part"><h4 class="part-title">Skills</h4>{@render skillsView()}</div>
         {#if canAdvance && nextAdvance?.advance && plan.build.plan.job}<div class="part"><h4 class="part-title">Job advance</h4>{@render advancePart()}</div>{/if}
       </div>
@@ -789,6 +847,153 @@
     border-radius: var(--radius-lg);
     background: var(--surface);
     box-shadow: var(--card-shadow);
+  }
+
+  .parts .span {
+    grid-column: 1 / -1;
+  }
+
+  .rail {
+    display: flex;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0 0 var(--space-1);
+    overflow-x: auto;
+    list-style: none;
+  }
+
+  .node {
+    position: relative;
+    display: grid;
+    flex: 1 0 132px;
+    align-content: start;
+    gap: 2px;
+    padding: var(--space-5) var(--space-3) var(--space-3);
+    border-radius: var(--radius-lg);
+    background: var(--surface-2);
+    font-size: var(--text-md);
+  }
+
+  /* A rail through the dots, so the nodes read as one path. */
+  .node::before {
+    content: "";
+    position: absolute;
+    top: 14px;
+    left: 0;
+    right: calc(-1 * var(--space-2));
+    height: 2px;
+    background: var(--line);
+  }
+
+  .node:last-child::before {
+    right: 0;
+  }
+
+  .dot {
+    position: absolute;
+    top: 9px;
+    left: var(--space-3);
+    z-index: 1;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    border: 2px solid var(--muted);
+    background: var(--surface);
+  }
+
+  .node.done {
+    opacity: 0.6;
+  }
+
+  .node.done .dot {
+    border-color: var(--good);
+    background: var(--good);
+  }
+
+  .node.here {
+    background: var(--accent-soft);
+    outline: 1px solid color-mix(in srgb, var(--accent) 50%, transparent);
+  }
+
+  .node.here .dot {
+    border-color: var(--accent);
+    background: var(--accent);
+  }
+
+  .node-lv {
+    font-family: var(--font-display);
+    font-weight: var(--weight-strong);
+  }
+
+  .node-what {
+    display: grid;
+    gap: 1px;
+    color: var(--muted);
+    font-size: var(--text-xs);
+  }
+
+  .node-what b {
+    color: var(--text);
+    font-weight: var(--weight-strong);
+  }
+
+  .tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .tile {
+    display: grid;
+    align-content: start;
+    gap: 2px;
+    min-width: 0;
+    padding: var(--space-3);
+    border-radius: var(--radius-lg);
+    background: var(--surface-2);
+    font-size: var(--text-md);
+  }
+
+  .tile.empty {
+    background: transparent;
+    outline: 1px dashed var(--line);
+  }
+
+  .tile-slot {
+    color: var(--muted);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-strong);
+  }
+
+  .tile-name {
+    font-weight: var(--weight-strong);
+    overflow-wrap: anywhere;
+  }
+
+  .tile-meta,
+  .tile-none {
+    color: var(--faint);
+    font-size: var(--text-xs);
+  }
+
+  .tile-next {
+    margin-top: var(--space-1);
+    padding-top: var(--space-1);
+    border-top: 1px solid var(--line);
+    font-size: var(--text-xs);
+  }
+
+  .gear-more {
+    margin-top: var(--space-2);
+  }
+
+  .gear-more summary {
+    color: var(--muted);
+    font-size: var(--text-xs);
+    cursor: pointer;
   }
 
   .parts .part-title {

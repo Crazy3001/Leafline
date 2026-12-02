@@ -10,6 +10,7 @@
   import { LOOK_TIP, lookOf, watchLooks } from "$lib/looks.svelte";
   import { display } from "$lib/settings.svelte";
   import Gauge from "./Gauge.svelte";
+  import SheetHead from "./SheetHead.svelte";
   import { openPanel } from "$lib/nav.svelte";
   import { ago, lastKnown, profile, watchProfile } from "$lib/profile.svelte";
   import { formatCompact, formatDuration, formatNumber, formatPercent, splitMapLabel } from "$lib/format";
@@ -73,6 +74,13 @@
   /** With none kept, a line on how to get one, where the game can be read. */
   const lookHint = $derived(remember && !look && can.liveReading && display.live.characterLook !== false && displayName != null);
 
+  /** The mesos for the sheet's header, and how old they are where they are only remembered. */
+  const sheetMesos = $derived(
+    mesos && onScreen ? { value: mesos.mesos, note: null } : now?.mesos != null
+      ? { value: now.mesos, note: `${formatDuration(now.mesosAge)} ago` }
+      : coins.value != null && coins.at != null ? { value: coins.value, note: `as of ${ago(coins.at)}` } : null,
+  );
+
   const fraction = (g: GaugeReading | null | undefined) => (g ? g.current / g.max : null);
   const gaugeText = (g: GaugeReading | null | undefined) =>
     g ? `${formatNumber(g.current)} / ${formatNumber(g.max)}` : "not read";
@@ -114,6 +122,21 @@
     the build and stats.
   -->
   {#if children || can.liveReading || coins.at != null || look}<section class="more" class:card={!bare} class:bare>
+    {#if bare}
+      <SheetHead
+        name={displayName}
+        level={level.value}
+        levelSeen={level.at}
+        job={job.value}
+        jobSeen={job.at}
+        {look}
+        lookAgo={look ? ago(look.readAt) : null}
+        {ago}
+        mesos={sheetMesos?.value ?? null}
+        mesosNote={sheetMesos?.note ?? null}
+        hint={lookHint ? LOOK_TIP : null}
+      />
+    {:else}
     {#if look}
       <div class="look-line">
         <span class="portrait"><LookPicture {look} size={72} /></span>
@@ -122,6 +145,7 @@
     {/if}
     {#if can.liveReading || coins.at != null}<div class="purse-line">{@render purse()}</div>{/if}
     {#if lookHint}<p class="look-hint">{LOOK_TIP}</p>{/if}
+    {/if}
     {#if children}{@render children()}{/if}
   </section>{/if}
 {:else}
@@ -307,6 +331,8 @@
   }
 
   .more.bare {
+    display: grid;
+    gap: var(--space-4);
     margin: 0;
     padding: 0;
   }
