@@ -8,7 +8,9 @@ wrong for you, [report it](https://github.com/Crazy3001/Leafline/issues/new?temp
 - Website: **Train is rearranged.** While you play, This session leads with the graph, then this map
   against your bests and the time to your next level, then your maps and what you earned. Before you
   play it shows your last session, your best runs and three maps to try. The Training log's tabs and
-  filters share a row. Train's three pages are large tabs across the view.
+  filters share a row. Train's three pages are one
+  joined switch. This session shows the loot worth most without opening it, says what setting up
+  potions gets you, and has your timers.
 - Fixed: the hint that another map should now beat yours was forgotten when you changed pages, and
   Mesos / hr in the top row showed a dash when only the Pickup Log had counted them.
 - **A new look for the small in-game overlay.** One card with how far through the level you are, both rates, the session's clock, the top Next up step and your current quest's counters, in charcoal and amber with larger text. The old one-line strip is still there: Settings → Overlay → Compact overlay.

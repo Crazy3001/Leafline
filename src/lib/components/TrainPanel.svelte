@@ -379,7 +379,7 @@
       quickSlots={session.quickSlots ?? null}
       lootPerHour={lootValueRate}
     />
-    <LootLog loot={session.loot} reading={liveState === "reading"} />
+    <LootLog loot={session.loot} reading={liveState === "reading"} preview={page} />
   {/if}
 {/snippet}
 
@@ -704,6 +704,7 @@
         {@render goalCard()}
       </div>
     {/if}
+    <div class="timers"><TimersCard /></div>
   </div>
 {:else if onSession}
   <!-- Before a session: how it starts. Once one runs, its heading and buttons head the card. -->
@@ -762,6 +763,16 @@
     flex-direction: column;
     gap: var(--space-3);
     margin-bottom: var(--space-3);
+  }
+
+  .timers :global(.card),
+  .timers :global(.add-row) {
+    margin: 0;
+  }
+
+  .timers :global(.add-row) {
+    padding: 0;
+    border: 0;
   }
 
   .pair {

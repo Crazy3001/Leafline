@@ -36,6 +36,8 @@
   const OPEN_KEY = "leafline.train.potionsOpen";
 
   let slots = $state<PotionSlot[]>([]);
+  /** The slots have been asked for and came back, so none means none set up. */
+  let loaded = $state(false);
   let counts = $state<SessionPotion[]>([]);
   let opened = $state(stored(OPEN_KEY) === "true");
   const open = $derived(!collapsible || opened);
@@ -70,7 +72,9 @@
     backend
       .potionSlots(who)
       .then((rows) => {
-        if (character === who) slots = rows;
+        if (character !== who) return;
+        slots = rows;
+        loaded = true;
       })
       .catch(() => {});
   }
@@ -137,6 +141,14 @@
     }
   }
 
+  /** Folded with nothing set up: the row says what it gives, with the way in. */
+  const unset = $derived(loaded && !open && !slots.length && !counts.length);
+
+  function setUp() {
+    toggle();
+    startEditing();
+  }
+
   const count = (value: string) => {
     const n = Math.round(Number(value));
     return value.trim() === "" || !Number.isFinite(n) || n < 0 ? null : n;
@@ -193,6 +205,7 @@
 
 <div class="potions">
   {#if collapsible}
+    <div class="head-row">
     <button class="head" aria-expanded={open} onclick={toggle}>
       <span class="chevron" class:open><ChevronRight size={12} /></span>
       <span class="title">Potions</span>
@@ -202,10 +215,12 @@
           ><span class="muted">{lootPerHour != null ? "with loot, after potions" : "after potions"}</span>
           {formatCompact(net)} mesos / hr</span
         >
-      {:else if !slots.length}
-        <span class="muted">Not set up</span>
+      {:else if unset}
+        <span class="muted">See mesos / hr after potion costs</span>
       {/if}
     </button>
+    {#if unset}<Button size="sm" onclick={setUp}>Set up</Button>{/if}
+    </div>
   {/if}
 
   {#if open}
@@ -316,7 +331,15 @@
     gap: var(--space-1-5);
   }
 
+  .head-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
   .head {
+    flex: 1;
+    min-width: 0;
     display: flex;
     align-items: center;
     gap: var(--space-1-5);

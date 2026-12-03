@@ -1,6 +1,6 @@
 <script lang="ts">
-  // The Train view's three pages, as a bar of large tabs across the view: small chips under the
-  // player bar were easy to miss. Each says in a few words what is behind it.
+  // The Train view's three pages, as one joined switch under the player bar: separate small chips
+  // there were easy to miss, and a bar of large tabs took too much room.
   import { ChartLine, History, MapPinned } from "@lucide/svelte";
 
   import type { DeskTrain } from "$lib/desk";
@@ -8,50 +8,52 @@
   let { value, onchange }: { value: DeskTrain; onchange: (page: DeskTrain) => void } = $props();
 
   const PAGES = [
-    { id: "session", label: "This session", hint: "How you're doing now", icon: ChartLine },
-    { id: "where", label: "Where to train", hint: "Maps ranked for you", icon: MapPinned },
-    { id: "log", label: "Training log", hint: "Past sessions and records", icon: History },
+    { id: "session", label: "This session", icon: ChartLine },
+    { id: "where", label: "Where to train", icon: MapPinned },
+    { id: "log", label: "Training log", icon: History },
   ] as const;
 </script>
 
 <div class="tabs" role="group" aria-label="Train shows">
   {#each PAGES as page (page.id)}
-    <button class="card" aria-pressed={page.id === value} onclick={() => onchange(page.id)}>
-      <span class="icon"><page.icon size={20} /></span>
-      <span class="words">
-        <span class="label">{page.label}</span>
-        <span class="hint">{page.hint}</span>
-      </span>
+    <button aria-pressed={page.id === value} onclick={() => onchange(page.id)}>
+      <span class="icon" aria-hidden="true"><page.icon size={15} /></span>
+      {page.label}
     </button>
   {/each}
 </div>
 
 <style>
   .tabs {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--space-2);
-    width: 100%;
-    container-type: inline-size;
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+    max-width: 100%;
+    padding: var(--space-1);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-pill);
+    background: var(--surface);
   }
 
   button {
-    display: flex;
+    display: inline-flex;
     align-items: center;
-    justify-content: center;
-    gap: var(--space-3);
-    min-width: 0;
-    margin: 0;
-    padding: var(--space-2) var(--space-3);
-    color: var(--muted);
+    gap: var(--space-1-5);
+    height: var(--control-h);
+    padding: 0 var(--space-4);
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: transparent;
+    color: var(--text);
     font: inherit;
-    text-align: left;
+    font-size: var(--text-md);
+    font-weight: var(--weight-strong);
+    white-space: nowrap;
     cursor: pointer;
   }
 
   button:hover:not([aria-pressed="true"]) {
     background: var(--surface-2);
-    color: var(--text);
   }
 
   button:focus-visible {
@@ -59,48 +61,17 @@
     outline-offset: 1px;
   }
 
-  /* The open page: ringed and underlined in the accent, so it reads as the tab you're on. */
   button[aria-pressed="true"] {
-    border-color: var(--accent);
-    box-shadow: inset 0 -3px 0 var(--accent);
-    color: var(--text);
+    background: var(--accent);
+    color: var(--accent-ink);
   }
 
   .icon {
     display: inline-flex;
-    flex: none;
-  }
-
-  [aria-pressed="true"] .icon {
     color: var(--accent-text);
   }
 
-  .words {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-  }
-
-  .label {
-    font-size: var(--text-lg);
-    font-weight: var(--weight-strong);
-  }
-
-  .hint {
-    color: var(--muted);
-    font-size: var(--text-xs);
-  }
-
-  /* Narrow: the names alone. */
-  @container (max-width: 560px) {
-    .icon,
-    .hint {
-      display: none;
-    }
-
-    .label {
-      font-size: var(--text-md);
-      text-align: center;
-    }
+  [aria-pressed="true"] .icon {
+    color: inherit;
   }
 </style>
