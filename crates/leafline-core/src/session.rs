@@ -40,7 +40,7 @@ use crate::loot::{LootSummary, LootTally, Pickup};
 use crate::pipeline::Analysis;
 use crate::readers::hud::{self, Exp};
 use crate::readers::map::MapReading;
-use crate::readers::quickslot;
+use crate::readers::quickslot::{self, Look, SlotPicture};
 
 /// What one frame says, at one moment.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -66,8 +66,19 @@ pub struct Sample {
     /// The base EXP of each monster on the map, when the map data knows it. Gains are matched
     /// against these to count kills and to tell quest EXP from hunting.
     pub kill_exp: Vec<u32>,
-    /// The count on each quick slot, when the bar was found: `None` for a slot with no count.
-    pub quick_slots: Option<[Option<u32>; quickslot::SLOTS]>,
+    /// The quick slots holding something, when the bar was found.
+    pub quick_slots: Option<Vec<SeenSlot>>,
+}
+
+/// A quick slot as read: its number, its count (`None` with none, or one not read for sure),
+/// and what the item looks like, which follows it when it's moved to another slot.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SeenSlot {
+    pub slot: u32,
+    pub count: Option<u32>,
+    pub look: Look,
+    /// The slot's picture, for naming the item.
+    pub picture: SlotPicture,
 }
 
 /// A quest counter as read: what it counts and how far along it is.
@@ -104,7 +115,9 @@ impl Sample {
                 .map(|o| Counter { target: o.target.clone(), current: o.current, required: o.required })
                 .collect(),
             kill_exp: Vec::new(),
-            quick_slots: analysis.quick_slots.as_ref().map(|q| q.counts),
+            quick_slots: analysis.quick_slots.as_ref().map(|bar| {
+                bar.slots.iter().map(|s| SeenSlot { slot: s.index, count: s.count, look: s.picture.look(), picture: s.picture.clone() }).collect()
+            }),
         }
     }
 }
@@ -334,14 +347,38 @@ pub struct MapSummary {
     pub mesos_per_hour: Option<f64>,
 }
 
-/// One quick slot over the session: the count it shows now, and how many went from it.
+/// One item on the quick slots over the session: the slot it was last on, the count it shows
+/// now, and how many were used.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct QuickSlotUse {
-    /// 0 to 7: the top row left to right, then the bottom row.
+    /// See [`quickslot::SLOTS`].
     pub slot: u32,
     pub count: Option<u32>,
     pub used: u32,
+    /// Its picture last seen with a count ([`SlotPicture::encode`]), for the records' side to name
+    /// it by; empty once named, or when not seen since the tracker was restored.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub picture: String,
+    /// The items it is, by its picture (more than one when drawn alike); empty when not named.
+    #[serde(default)]
+    pub ids: Vec<u32>,
+    #[serde(default)]
+    pub name: Option<String>,
+    /// The least an NPC shop asks for one, when one sells it.
+    #[serde(default)]
+    pub price: Option<i64>,
+}
+
+/// One item followed on the quick slots.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+struct ItemTrack {
+    slot: u32,
+    look: Look,
+    /// Kept with the look; not saved with the tracker (the next sighting brings it back).
+    #[serde(skip)]
+    picture: SlotPicture,
+    track: SlotTrack,
 }
 
 /// A drop bigger than this, plus [`SLOT_USE_PER_SECOND`] for each second since the last count,
@@ -787,9 +824,9 @@ pub struct SessionTracker {
 
     maps: Vec<MapTotals>,
     lines: Vec<SessionLine>,
-    /// Each quick slot's count and what has been used from it.
+    /// Each item seen on the quick slots with a count, and what has been used of it.
     #[serde(default)]
-    quick_slots: [SlotTrack; quickslot::SLOTS],
+    quick_items: Vec<ItemTrack>,
     counters: Vec<CounterTrack>,
     counter_totals: Vec<CounterRate>,
     rejected: Rejected,
@@ -882,10 +919,38 @@ impl SessionTracker {
         }
         self.exchange_seen |= sample.exchange;
         self.push_counters(sample);
-        if let Some(slots) = sample.quick_slots {
-            let confirmations = self.config.confirmations;
-            for (track, count) in self.quick_slots.iter_mut().zip(slots) {
-                track.see(count, sample.at, confirmations);
+        if let Some(slots) = &sample.quick_slots {
+            self.push_quick_slots(slots, sample.at);
+        }
+    }
+
+    /// Follows each item on the quick slots by its look, so one moved to another slot keeps its
+    /// count, and two items swapped aren't taken for a restock and a drink.
+    fn push_quick_slots(&mut self, slots: &[SeenSlot], at: f64) {
+        let confirmations = self.config.confirmations;
+        for seen in slots {
+            let matched = self
+                .quick_items
+                .iter()
+                .enumerate()
+                .filter_map(|(i, item)| item.look.distance(&seen.look).filter(|d| *d <= quickslot::SAME_LOOK).map(|d| (i, item, d)))
+                // The item last on this slot first, then the closest look.
+                .min_by(|a, b| (a.1.slot != seen.slot).cmp(&(b.1.slot != seen.slot)).then(a.2.total_cmp(&b.2)))
+                .map(|(i, _, _)| i);
+            let item = match matched {
+                Some(i) => &mut self.quick_items[i],
+                // An item with no count (a skill, an emote) isn't followed.
+                None if seen.count.is_none() => continue,
+                None => {
+                    self.quick_items.push(ItemTrack { slot: seen.slot, look: seen.look.clone(), picture: seen.picture.clone(), track: SlotTrack::default() });
+                    self.quick_items.last_mut().expect("just pushed")
+                }
+            };
+            item.track.see(seen.count, at, confirmations);
+            item.slot = seen.slot;
+            if seen.count.is_some() {
+                item.look = seen.look.clone();
+                item.picture = seen.picture.clone();
             }
         }
     }
@@ -1834,13 +1899,22 @@ impl SessionTracker {
             party: self.party.value,
             maps,
             lines,
-            quick_slots: self
-                .quick_slots
-                .iter()
-                .enumerate()
-                .filter(|(_, t)| t.count.is_some() || t.used > 0)
-                .map(|(slot, t)| QuickSlotUse { slot: slot as u32, count: t.count, used: t.used })
-                .collect(),
+            quick_slots: {
+                let mut uses: Vec<QuickSlotUse> = self
+                    .quick_items
+                    .iter()
+                    .filter(|i| i.track.count.is_some() || i.track.used > 0)
+                    .map(|i| QuickSlotUse {
+                        slot: i.slot,
+                        count: i.track.count,
+                        used: i.track.used,
+                        picture: if i.picture.pixels.is_empty() { String::new() } else { i.picture.encode() },
+                        ..QuickSlotUse::default()
+                    })
+                    .collect();
+                uses.sort_by_key(|u| u.slot);
+                uses
+            },
             counters,
             rejected: self.rejected,
             loot: self.loot.summary(self.clock, self.config.min_rate_seconds),
@@ -2061,10 +2135,45 @@ mod tests {
         assert_eq!(summary.level, Some(60));
     }
 
+    /// A made-up item's look: a plain colour of its own.
+    fn item_look(item: u8) -> Look {
+        Look(vec![Some([item.wrapping_mul(50), 255 - item.wrapping_mul(40), 90]); 36])
+    }
+
+    /// Slots and their counts, each slot holding an item of its own.
+    fn slots_of(counts: &[(usize, Option<u32>)]) -> Vec<SeenSlot> {
+        items_on(&counts.iter().map(|&(slot, count)| (slot, count, slot as u8)).collect::<Vec<_>>())
+    }
+
+    /// Slots, their counts and which item is on each.
+    fn items_on(slots: &[(usize, Option<u32>, u8)]) -> Vec<SeenSlot> {
+        slots.iter().map(|&(slot, count, item)| SeenSlot { slot: slot as u32, count, look: item_look(item), picture: SlotPicture::default() }).collect()
+    }
+
+    #[test]
+    fn a_potion_moved_to_another_slot_keeps_its_count() {
+        let mut tracker = SessionTracker::new(TrackerConfig { confirmations: 1, ..TrackerConfig::default() });
+        let at = |t: f64, slots: &[(usize, Option<u32>, u8)]| Sample { quick_slots: Some(items_on(slots)), ..sample(t, 30, 1_000, 1.0) };
+        // Red on slot 5 and blue on 1; then moved to 9 and 11, drinking on the way; then the two
+        // swapped, which by slot would look like a restock of one and a burst of the other.
+        for s in [
+            at(0.0, &[(5, Some(236), 1), (1, Some(21), 2)]),
+            at(1.0, &[(5, Some(233), 1), (1, Some(20), 2)]),
+            at(20.0, &[(9, Some(231), 1), (11, Some(20), 2)]),
+            at(21.0, &[(9, Some(20), 2), (11, Some(231), 1)]),
+            at(22.0, &[(9, Some(19), 2), (11, Some(230), 1)]),
+        ] {
+            tracker.push(&s);
+        }
+        let summary = tracker.summary();
+        let used: Vec<(u32, Option<u32>, u32)> = summary.quick_slots.iter().map(|s| (s.slot, s.count, s.used)).collect();
+        assert_eq!(used, [(9, Some(19), 2), (11, Some(230), 6)]);
+    }
+
     #[test]
     fn potions_drunk_are_counted_from_the_quick_slots() {
         let slots = |at: f64, del: u32, end: Option<u32>| Sample {
-            quick_slots: Some([None, Some(3), None, None, None, Some(del), end, None]),
+            quick_slots: Some(slots_of(&[(1, Some(3)), (5, Some(del)), (6, end)])),
             ..sample(at, 30, 1_000, 1.0)
         };
         // One reading is enough here, as for a folder of screenshots.
@@ -2091,7 +2200,7 @@ mod tests {
     fn a_misread_slot_count_needs_a_second_look_live() {
         let mut tracker = SessionTracker::new(TrackerConfig::default());
         let at = |t: f64, del: u32| Sample {
-            quick_slots: Some([None, None, None, None, None, Some(del), None, None]),
+            quick_slots: Some(slots_of(&[(5, Some(del))])),
             ..sample(t, 30, 1_000, 1.0)
         };
         for s in [at(0.0, 161), at(1.0, 16), at(2.0, 161), at(3.0, 160), at(4.0, 160)] {

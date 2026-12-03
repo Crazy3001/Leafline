@@ -101,7 +101,15 @@ const preview =
   (globalThis as { __LEAFLINE_PREVIEW__?: Preview }).__LEAFLINE_PREVIEW__ ??
   (typeof location !== "undefined" && new URLSearchParams(location.search).has("empty") ? { empty: true } : undefined);
 const sampleAnalysis = preview?.analysis ?? (sample as unknown as Analysis);
-const sampleSessionSummary = { ...withTimeline(sampleSession as unknown as SessionSummary), ...preview?.session };
+const sampleSessionSummary: SessionSummary = {
+  ...withTimeline(sampleSession as unknown as SessionSummary),
+  // Made-up quick-slot readings: one potion named by its picture, one item no picture fit.
+  quickSlots: [
+    { slot: 1, count: 3, used: 4 },
+    { slot: 2, count: 112, used: 38, ids: [2000000], name: "Red Potion", price: 50 },
+  ],
+  ...preview?.session,
+};
 
 const status: OverlayStatus = {
   visible: true,
@@ -255,7 +263,8 @@ const historyHandlers: (() => void)[] = [];
 
 // Potion slots and per-session counts, as the backend keeps them.
 // Slots by lower-cased character name; the empty name is the shared set.
-const potionSlotSets = new Map<string, PotionSlot[]>();
+// The sample session's named potion is set up at the shop's price, as reading it would.
+const potionSlotSets = new Map<string, PotionSlot[]>(preview?.empty ? [] : [["", [{ slot: 1, name: "Red Potion", price: 50, quickSlot: null }]]]);
 const slotsFor = (character: string | null) => {
   const own = potionSlotSets.get((character ?? "").trim().toLowerCase()) ?? [];
   return own.length || !character ? own : (potionSlotSets.get("") ?? []);

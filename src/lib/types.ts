@@ -1590,6 +1590,14 @@ export interface QuickSlotUse {
   slot: number;
   count: number | null;
   used: number;
+  /** The slot's picture as read, for naming on this PC only; dropped before showing or saving. */
+  picture?: string;
+  /** The items the picture fits (alike ones together), the likeliest first. */
+  ids?: number[];
+  /** The likeliest item's name; none when no picture fits clearly. */
+  name?: string | null;
+  /** The least an NPC shop asks for it. */
+  price?: number | null;
 }
 
 /** A slot's counts for a session, with the name and price as they were when typed. */

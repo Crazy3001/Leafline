@@ -112,16 +112,46 @@
     read: number | null;
     /** What counts: read, else typed. */
     used: number | null;
+    /** The quick slot it was read on, set up there or found there by its picture. */
+    readOn: number | null;
+  }
+
+  const sameName = (a: string | null | undefined, b: string) => !!a && a.trim().toLowerCase() === b.trim().toLowerCase();
+
+  /** The running session's reading for a slot, as the records count it
+   *  (crates/leafline-core/src/userdata/potions.rs `read_for`): the quick slots its potion was seen
+   *  on by name, else the quick slot it was set up on unless another potion was seen there. */
+  function liveFor(s: { name: string; quickSlot?: number | null }): { used: number; count: number | null; on: number } | null {
+    const named = (quickSlots ?? []).filter((q) => sameName(q.name, s.name));
+    if (named.length) {
+      const count = named.every((q) => q.count == null) ? null : named.reduce((a, q) => a + (q.count ?? 0), 0);
+      return { used: named.reduce((a, q) => a + q.used, 0), count, on: named[0].slot };
+    }
+    const quick = s.quickSlot ?? null;
+    const there = quick != null ? quickSlots?.find((q) => q.slot === quick) : null;
+    if (!there || (there.name && slots.some((o) => sameName(there.name, o.name)))) return null;
+    return { used: there.used, count: there.count, on: there.slot };
   }
 
   /** Every slot set up now, plus counts kept under a slot since removed. */
   const rows = $derived.by(() => {
     const row = (s: { slot: number; name: string; price: number; quickSlot?: number | null }, typed: SessionPotion | null, gone: boolean): Row => {
       const quick = s.quickSlot ?? null;
-      const live = quick != null ? (quickSlots?.find((q) => q.slot === quick) ?? null) : null;
+      const live = gone ? null : liveFor(s);
       const read = live?.used ?? typed?.read ?? null;
       const typedUsed = typed && typed.start != null && typed.now != null ? typed.used : null;
-      return { slot: s.slot, name: s.name, price: s.price, quickSlot: quick, typed, gone, reading: live?.count ?? null, read, used: read ?? typedUsed };
+      return {
+        slot: s.slot,
+        name: s.name,
+        price: s.price,
+        quickSlot: quick,
+        typed,
+        gone,
+        reading: live?.count ?? null,
+        read,
+        used: read ?? typedUsed,
+        readOn: live?.on ?? quick,
+      };
     };
     const out = slots.map((s) => row(s, counts.find((c) => c.slot === s.slot) ?? null, false));
     for (const c of counts) if (!slots.some((s) => s.slot === c.slot)) out.push(row(c, c, true));
@@ -130,7 +160,26 @@
   const cost = $derived(rows.reduce((a, r) => a + (r.used ?? 0) * (r.typed?.price ?? r.price), 0));
   const net = $derived(netMesosPerHour(mesosPerHour, cost, activeSeconds, lootPerHour));
   const anyUsed = $derived(rows.some((r) => r.used != null));
-  const anyRead = $derived(slots.some((s) => s.quickSlot != null));
+  const anyRead = $derived(slots.some((s) => s.quickSlot != null) || !!quickSlots?.some((q) => q.name));
+  const drunk = $derived(rows.reduce((a, r) => a + (r.used ?? 0), 0));
+  /** Quick slots drunk from whose item no picture named and no potion set up there covers: the
+   *  player says what it is. */
+  const unknown = $derived(
+    (quickSlots ?? []).filter(
+      (q) => q.used > 0 && !rows.some((r) => !r.gone && r.read != null && r.readOn === q.slot) && !slots.some((s) => sameName(q.name, s.name)),
+    ),
+  );
+  /** Mesos and loot picked up, less potions, over the session so far. */
+  const profit = $derived(
+    mesosPerHour != null && activeSeconds > 0 ? Math.round(((mesosPerHour + (lootPerHour ?? 0)) * activeSeconds) / 3600 - cost) : null,
+  );
+
+  /** Opens the editor with a row for the unknown item on quick slot `quick`. */
+  function nameUnknown(quick: number, name: string | null | undefined, price: number | null | undefined) {
+    startEditing();
+    const row = { slot: 0, name: name ?? "", price: price != null ? String(price) : "", quickSlot: String(quick) };
+    draft = draft.length === 1 && !draft[0].name && !draft[0].price ? [row] : [...draft, row];
+  }
 
   function toggle() {
     opened = !opened;
@@ -272,7 +321,7 @@
                   </td>
                   {#if row.read != null}
                     <td class="read muted" colspan="2">
-                      {row.quickSlot != null ? QUICK_SLOTS[row.quickSlot].split(" · ")[1] : "Quick slot"}{row.reading != null
+                      {row.readOn != null ? QUICK_SLOTS[row.readOn].split(" · ")[1] : "Quick slot"}{row.reading != null
                         ? `, ${formatNumber(row.reading)} left`
                         : ""}
                     </td>
@@ -302,18 +351,37 @@
                   <td class="tabular">{row.used ? formatNumber(row.used * (row.typed?.price ?? row.price)) : "—"}</td>
                 </tr>
               {/each}
+              {#each unknown as q (q.slot)}
+                <tr class="unknown">
+                  <td>
+                    <span class="pname">{q.name ?? "Unknown item"}</span>
+                    <span class="muted">{QUICK_SLOTS[q.slot]?.split(" · ")[1] ?? `Quick slot ${q.slot + 1}`}</span>
+                  </td>
+                  <td colspan="2">
+                    <Button variant="ghost" size="sm" onclick={() => nameUnknown(q.slot, q.name, q.price)}>What is it?</Button>
+                  </td>
+                  <td class="tabular">{formatNumber(q.used)}</td>
+                  <td class="tabular">—</td>
+                </tr>
+              {/each}
             </tbody>
           </table>
           <div class="totals tabular">
+            <span><span class="muted">Used</span> {formatNumber(drunk)}</span>
             <span><span class="muted">Potions</span> {cost ? `−${formatNumber(cost)}` : "0"}</span>
+            <span>
+              <span class="muted">{lootPerHour != null ? "Profit with loot" : "Profit"}</span>
+              <strong>{profit != null ? formatNumber(profit) : "—"}</strong>
+            </span>
             <span>
               <span class="muted">Mesos / hr after potions</span>
               <strong>{net != null ? formatCompact(net) : "—"}</strong>
             </span>
           </div>
           <p class="muted small">
-            {#if anyRead}Potions on a quick slot are counted as you drink them; buying more doesn't count as drunk. Keep the
-              quick-slot bar in view. For the rest, type{:else}Type{/if} your count when you start and again when you check. Bought more
+            {#if anyRead}Potions on the quick slots are found by their pictures, priced at the cheapest shop (edit to change),
+              and counted as you drink them; buying more doesn't count as drunk. Keep the quick-slot bar in view. For the
+              rest, type{:else}Type{/if} your count when you start and again when you check. Bought more
             while hunting? Add them to Start.
           </p>
         {/if}

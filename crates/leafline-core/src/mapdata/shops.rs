@@ -255,6 +255,11 @@ impl Atlas {
     }
 
     /// The lowest price any NPC shop asks for the item with this id, if one sells it.
+    /// Every item some NPC shop sells.
+    pub fn sold_ids(&self) -> std::collections::BTreeSet<u32> {
+        self.shops.iter().flat_map(|s| s.item_ids.iter().flatten().copied()).collect()
+    }
+
     pub fn cheapest_price(&self, id: u32) -> Option<u64> {
         let name = self.item_names.get(&id)?;
         self.sold_by(&[id], name, |_| None).first().map(|offer| offer.price)

@@ -12,6 +12,7 @@ pub mod mapdata;
 pub mod nav;
 pub mod quests;
 pub mod questwindow;
+pub mod quick_slots;
 pub mod records;
 pub mod settings;
 pub mod sheet;
