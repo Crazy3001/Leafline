@@ -40,7 +40,9 @@ const TEXT_WIDTH: f32 = 290.0;
 /// Lines of one wrapped name are closer than this; a tag sits further down.
 const NAME_WRAP: f32 = 16.0;
 
-/// The bullet is a diamond this many game pixels across, 13 square game pixels in all.
+/// The bullet is a diamond this many game pixels across, 13 square game pixels in all. Blurred
+/// (a JPEG, a browser's video) its corners fill in, up to the whole square's 25: it may be twice
+/// the diamond.
 const BULLET_SIDE: f32 = 5.0;
 const BULLET_AREA: f32 = 13.0;
 
@@ -135,11 +137,12 @@ fn bullet_names(frame: &Frame) -> Vec<Line> {
 pub(super) fn bullets(frame: &Frame) -> Vec<(Rect, Line)> {
     blobs(frame, is_bullet)
         .into_iter()
-        .filter_map(|(rect, area)| {
+        .filter_map(|(core, _)| {
+            let (rect, area) = bullet_extent(frame, core);
             let unit = rect.w.max(rect.h) / BULLET_SIDE;
             let expected = BULLET_AREA * unit * unit;
             let square = (rect.w - rect.h).abs() <= 2.0 + rect.w / 4.0;
-            let sized = (0.8..=3.5).contains(&unit) && area >= 0.6 * expected && area <= 1.6 * expected;
+            let sized = (0.8..=3.5).contains(&unit) && area >= 0.6 * expected && area <= 2.0 * expected;
             (square && sized).then(|| {
                 let top = rect.center_y() - NAME_HEIGHT * unit / 2.0;
                 let line =
@@ -149,6 +152,32 @@ pub(super) fn bullets(frame: &Frame) -> Vec<(Rect, Line)> {
         })
         .filter(|(_, line)| is_name(frame, line))
         .collect()
+}
+
+/// A bullet's whole square from the patch of its exact colour: a compressed frame blurs the
+/// bullet's edge into its ground (worst over the Equipment window's light ground), leaving that
+/// patch two thirds the size and the scale read from it wrong. Bright blue near the patch counts.
+fn bullet_extent(frame: &Frame, core: Rect) -> (Rect, f32) {
+    let bright = |px: &Rgba<u8>| {
+        let [r, g, b, _] = px.0.map(i16::from);
+        b >= 200 && g >= 140 && b - r >= 90
+    };
+    let reach = (core.w.max(core.h) / 2.0).ceil();
+    let near = Rect::new(core.x - reach, core.y - reach, core.w + 2.0 * reach, core.h + 2.0 * reach);
+    let (x, y, w, h) = near.to_pixels(frame.width(), frame.height());
+    let (mut left, mut top, mut right, mut bottom, mut area) = (u32::MAX, u32::MAX, 0, 0, 0.0);
+    for row in y..y + h {
+        for col in x..x + w {
+            if bright(frame.get_pixel(col, row)) {
+                (left, top, right, bottom) = (left.min(col), top.min(row), right.max(col), bottom.max(row));
+                area += 1.0;
+            }
+        }
+    }
+    if left > right {
+        return (core, 0.0);
+    }
+    (Rect::new(left as f32, top as f32, (right - left + 1) as f32, (bottom - top + 1) as f32), area)
 }
 
 /// Connected patches of pixels that `matches`, as their bounding box and pixel count. Only small
@@ -341,6 +370,18 @@ mod tests {
         assert!(bullet_names(&diamond_scene(false)).is_empty());
     }
 
+    /// A JPEG or a browser's video fills the diamond's corners with a paler blue, so the bullet
+    /// shows as its whole square (the Wooden Club's, over the Equipment window, on 2026-12-03).
+    #[test]
+    fn a_bullet_blurred_to_its_square_still_counts() {
+        let clean = diamond_scene(true);
+        let blurred = Frame::from_fn(400, 400, |x, y| {
+            let corner = (100..110).contains(&x) && (100..110).contains(&y) && *clean.get_pixel(x, y) != Rgba([85, 204, 255, 255]);
+            if corner { Rgba([104, 152, 205, 255]) } else { *clean.get_pixel(x, y) }
+        });
+        assert_eq!(bullet_names(&blurred).len(), 1);
+    }
+
     #[test]
     fn the_box_shade_is_pale_and_slightly_blue() {
         for shade in [[204, 204, 219], [192, 193, 208], [185, 185, 199]] {
@@ -352,3 +393,4 @@ mod tests {
         }
     }
 }
+

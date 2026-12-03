@@ -547,7 +547,7 @@ mod tests {
 
     #[test]
     fn a_sessions_loot_is_kept_replaced_on_each_save_and_deleted_with_it() {
-        use crate::loot::{LootItem, LootSummary};
+        use crate::loot::{LootItem, LootSummary, MapLoot};
         let mut db = UserData::open_in_memory().unwrap();
         let shell = |count| LootItem { id: 4000000, name: "Snail Shell".into(), count };
         let mut first = session(30.0, 6000, &[]);
@@ -556,11 +556,14 @@ mod tests {
         let mut later = first.clone();
         later.loot.items = vec![shell(5), LootItem { id: 2000000, name: "Red Potion".into(), count: 1 }];
         later.loot.mesos = 1200;
+        let on_map = MapLoot { map: "Victoria Road : Henesys Hunting Ground I".into(), id: 4000000, name: "Snail Shell".into(), count: 4 };
+        later.loot.by_map = vec![on_map.clone()];
         db.update_session(id, &later, 2).unwrap();
         let loot = db.sessions().unwrap()[0].loot.clone().expect("kept");
         assert_eq!((loot.mesos, loot.seconds), (1200, 1700.0));
         let items: Vec<(&str, u64)> = loot.items.iter().map(|i| (i.name.as_str(), i.count)).collect();
         assert_eq!(items, [("Snail Shell", 5), ("Red Potion", 1)]);
+        assert_eq!(loot.by_map, [on_map]);
         db.delete_session(id).unwrap();
         db.save_session(&session(30.0, 6000, &[]), "", 3).unwrap();
         assert_eq!(db.sessions().unwrap()[0].loot, None, "deleted with its session; an unwatched log keeps nothing");

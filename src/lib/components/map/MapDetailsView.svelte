@@ -31,6 +31,7 @@
   import MapPicture from "./MapPicture.svelte";
   import { display } from "$lib/settings.svelte";
   import MapDrops from "./MapDrops.svelte";
+  import MapHistory from "./MapHistory.svelte";
   import ShopStock from "../item/ShopStock.svelte";
   import RouteFromHere from "./RouteFromHere.svelte";
   import RoutePlanner from "./RoutePlanner.svelte";
@@ -44,6 +45,7 @@
     variant = "full",
     split = false,
     headed = false,
+    onNow = false,
     ways,
     onnavigate,
   }: {
@@ -58,6 +60,9 @@
     /** Set inside a card that has already named the map, its region and levels: those facts are
      *  left off, and the picture stands without a heading of its own. */
     headed?: boolean;
+    /** On Now's map card: everything is here, the long Drops list folded and short lists open,
+     *  with folds remembered apart from Look up's. */
+    onNow?: boolean;
     /** Something of the host's own about leaving this map, at the top of Portals. */
     ways?: Snippet;
     onnavigate: (id: number) => void;
@@ -251,17 +256,20 @@
   </Section>
 {/if}
 
-<!-- A pinned window stops at the monsters; portals, drops, quests, NPCs and routes are in the tab. -->
+<!-- A pinned window stops at the monsters; history, drops, quests, NPCs and routes are in the tab. -->
 {#if !glance}
+{#if !details.isTown}
+  <MapHistory map={details.map} open={!onNow} memory={onNow ? "now-history" : undefined} anchor={anchor("history")} />
+{/if}
 {#if monsterNames.length}
-  <Section title="Drops" anchor={anchor("drops")}>
+  <Section title="Drops" open={!onNow} memory={onNow ? "now-drops" : undefined} anchor={anchor("drops")}>
     <MapDrops monsters={monsterNames} />
   </Section>
 {/if}
 
 {#if details.quests.length}
   {@const left = notDone(details.quests.map((need) => need.quest.id))}
-  <Section title="Quests hunting here" count={details.quests.length} open={!compact && details.quests.length <= 4} anchor={anchor("quests")}>
+  <Section title="Quests hunting here" count={details.quests.length} open={onNow ? details.quests.length <= 3 : !compact && details.quests.length <= 4} memory={onNow ? "now-quests" : undefined} anchor={anchor("quests")}>
     {#if left != null}
       <p class="undone">{left === 0 ? "Your quest log shows them all done." : `${left} not done, going by your quest log.`}</p>
     {/if}
@@ -283,7 +291,7 @@
 {/if}
 
 {#if details.npcs.length}
-  <Section title="NPCs" count={details.npcs.length} open={!compact} anchor={anchor("npcs")}>
+  <Section title="NPCs" count={details.npcs.length} open={onNow ? details.npcs.length <= 6 : !compact} memory={onNow ? "now-npcs" : undefined} anchor={anchor("npcs")}>
     <ul class="npcs">
       {#each details.npcs as npc (npc.id)}
         <li>
@@ -300,7 +308,7 @@
 {/if}
 
 {#if details.shops?.length}
-  <Section title="Shops" count={details.shops.length} open={!compact} anchor={anchor("shops")}>
+  <Section title="Shops" count={details.shops.length} open={onNow ? details.shops.length <= 4 : !compact} memory={onNow ? "now-shops" : undefined} anchor={anchor("shops")}>
     <ul class="shops">
       {#each details.shops as shop (shop.npc)}
         {@const open = openShops.includes(shop.npc)}

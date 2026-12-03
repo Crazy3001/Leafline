@@ -214,7 +214,7 @@
     if (pickedMesos != null) return `${formatCompact(pickedMesos)} picked up`;
     return null;
   });
-  const lootValueRate = $derived(session?.loot?.watched ? lootRate(session.loot.items, session.loot.seconds) : null);
+  const lootValueRate = $derived(session?.loot?.watched ? lootRate(session.loot.rateItems ?? session.loot.items, session.loot.seconds) : null);
   const reminder = $derived(session ? mesosReminder(session) : null);
 
   /** How Mesos / hr is counted, behind the tile's info mark. */

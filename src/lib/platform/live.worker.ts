@@ -23,9 +23,10 @@ interface Live {
   set_pickup_log(on: boolean): void;
   set_item_tooltips(on: boolean): void;
   take_items(): string;
-  set_windows(character: boolean, bag: boolean, questLog: boolean, look: boolean): void;
+  set_windows(character: boolean, bag: boolean, questLog: boolean, look: boolean, worn: boolean): void;
   take_windows(): string;
   reset(): void;
+  resume(saved: string): boolean;
 }
 const wasm = built as { Live: new (idleAfter: number, saved?: string | null) => Live };
 
@@ -35,6 +36,8 @@ export type ToLive =
   | ({ op: "settings" } & ReadingChoice)
   | { op: "held"; held: boolean }
   | { op: "reset" }
+  /** Back to a session put aside (Undo after New, Continue after a break), from its snapshot. */
+  | { op: "resume"; tracker: string }
   | { op: "stop" }
   /** The last picture fully read, as a PNG, for "This misread". */
   | { op: "picture" };
@@ -55,6 +58,8 @@ export interface ReadingChoice {
   questWindow: boolean;
   /** Take the character's look from the Character Info window when it shows their own. */
   characterLook: boolean;
+  /** Keep what the character wears from the Equipment window, and a hovered worn item's stats. */
+  wornGear: boolean;
 }
 
 /** What the game's windows gave at a full read (crates/leafline-capture, live.rs WindowReads),
@@ -66,6 +71,10 @@ export interface WindowReads {
   questLog?: { name: string; reading: unknown; fresh: boolean };
   /** The character's look, only ever their own (the window's name matched the HUD's). */
   look?: { name: string; png: string; width: number; height: number };
+  /** The Equipment window's Equip tab: each slot's picture, and whose. */
+  worn?: { readId?: number; character: string | null; level: number | null; slots: unknown[] };
+  /** A worn item hovered there: this copy, as its tooltip shows it. */
+  wornItem?: { slot: string; piece: unknown; character: string | null };
 }
 
 export interface LiveRead {
@@ -89,6 +98,8 @@ export type FromLive =
   /** A window held open was read. */
   | { type: "windows"; reads: WindowReads }
   | { type: "snapshot"; tracker: string }
+  /** The session's tracker just before a reset put it aside, for Undo or Continue. */
+  | { type: "aside"; tracker: string }
   | { type: "ended" }
   | { type: "error"; message: string }
   /** Text reading is missing a download: the model (names and maps) or the map data (maps). */
@@ -193,7 +204,7 @@ self.onmessage = async ({ data }: MessageEvent<ToLive>) => {
       live = new wasm.Live(data.idleAfter, data.saved);
       live.set_pickup_log(data.pickupLog);
       live.set_item_tooltips(data.itemTooltips);
-      live.set_windows(data.characterWindows, data.bagCheck, data.questWindow, data.characterLook);
+      live.set_windows(data.characterWindows, data.bagCheck, data.questWindow, data.characterLook, data.wornGear);
       post({ type: "summary", session: JSON.parse(live.summary()) as SessionSummary });
       void loadTextReading(live, data.textModel, data.dataSources);
       break;
@@ -202,7 +213,7 @@ self.onmessage = async ({ data }: MessageEvent<ToLive>) => {
       live?.set_idle_after(data.idleAfter);
       live?.set_pickup_log(data.pickupLog);
       live?.set_item_tooltips(data.itemTooltips);
-      live?.set_windows(data.characterWindows, data.bagCheck, data.questWindow, data.characterLook);
+      live?.set_windows(data.characterWindows, data.bagCheck, data.questWindow, data.characterLook, data.wornGear);
       if (live) {
         const items = live.take_items();
         if (items) post({ type: "items", tooltips: JSON.parse(items) as ItemTooltip[] });
@@ -220,8 +231,15 @@ self.onmessage = async ({ data }: MessageEvent<ToLive>) => {
       if (live) post({ type: "summary", session: JSON.parse(live.summary()) as SessionSummary });
       break;
     case "reset":
+      if (live) post({ type: "aside", tracker: live.snapshot() });
       live?.reset();
       if (live) post({ type: "summary", session: JSON.parse(live.summary()) as SessionSummary });
+      break;
+    case "resume":
+      if (live?.resume(data.tracker)) {
+        post({ type: "summary", session: JSON.parse(live.summary()) as SessionSummary });
+        post({ type: "snapshot", tracker: live.snapshot() });
+      }
       break;
     case "picture": {
       let png: Blob | null = null;

@@ -942,7 +942,8 @@ fn read_pickups(
     ui_scale: Option<f32>,
     ocr: &Ocr,
 ) -> bool {
-    let read = reader.read(unix_seconds(SystemTime::now()), frame, ui_scale, ocr);
+    let now = unix_seconds(SystemTime::now());
+    let read = reader.read(now, frame, ui_scale, ocr);
     if read.layout.is_some() {
         tracker.watching_loot();
         see(app, Reader::PickupLog);
@@ -952,7 +953,7 @@ fn read_pickups(
     }
     let catalog = app.state::<MapDataState>().catalog();
     let lines: Vec<Pickup> = read.arrivals.iter().map(|a| as_pickup(catalog.as_deref(), a)).collect();
-    tracker.push_pickups(&lines);
+    tracker.push_pickups(&lines, now);
     true
 }
 

@@ -274,6 +274,21 @@ CREATE TABLE character_looks (
     height INTEGER NOT NULL,
     read_at INTEGER NOT NULL);
 ",
+    "
+CREATE TABLE character_worn (
+    name TEXT PRIMARY KEY COLLATE NOCASE,
+    worn TEXT NOT NULL,
+    read_at INTEGER NOT NULL);
+",
+    "
+CREATE TABLE session_map_loot (
+    started_at INTEGER NOT NULL,
+    map TEXT NOT NULL,
+    item_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    count INTEGER NOT NULL,
+    PRIMARY KEY (started_at, map, item_id));
+",
 ];
 
 /// Daily copies of the records that are kept.

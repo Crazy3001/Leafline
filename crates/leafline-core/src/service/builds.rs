@@ -65,7 +65,7 @@ pub fn planned_gear(h: &dyn Host, character: Option<&str>, level: u32) -> std::c
     ids
 }
 
-fn changed(h: &dyn Host) -> Result<()> {
+pub(super) fn changed(h: &dyn Host) -> Result<()> {
     emit(h, BUILDS_EVENT, &());
     Ok(())
 }
@@ -175,6 +175,8 @@ fn wear(h: &dyn Host, piece: Piece, character: Option<String>) -> Result<()> {
     pieces.retain(|p| !Piece::clashes(&p.slot(&catalog), &slot));
     let id = pieces.iter().map(|p| p.id).max().unwrap_or(0) + 1;
     pieces.push(Piece { id, ..piece });
+    // Gear is one character's: a build tied to nobody becomes theirs with it.
+    build.character = build.character.or(character);
     h.records().with(|db| db.save_build(&build, now()))?;
     changed(h)
 }

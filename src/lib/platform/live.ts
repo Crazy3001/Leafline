@@ -9,7 +9,7 @@
 
 import { base } from "$lib/base";
 import { page } from "$app/state";
-import type { Analysis, LiveStatus, SessionSummary, Sight } from "../types";
+import type { Analysis, LiveStatus, SessionSummary, SessionTurn, Sight } from "../types";
 import { emit, listen } from "./bus";
 import { canRead, cantRead, shareWindow, type SharedWindow } from "./capture";
 import type { FromLive, ReadingChoice, ToLive, WindowReads } from "./live.worker";
@@ -48,6 +48,16 @@ let unlistenSettings: (() => void) | null = null;
 let keeper: { id: number | null; savedAt: number } = { id: null, savedAt: 0 };
 /** The session's active time when it last grew, and when that was. */
 let lastActive = { seconds: 0, at: Date.now() };
+/** The session last put aside by New, a break or a late return, kept so Undo or Continue can
+ *  bring it back while the new one has gained nothing. */
+let aside: {
+  turn: SessionTurn | null;
+  tracker: string | null;
+  id: number | null;
+  /** When its recovery file was written, to write it back as it was (reading stopped). */
+  savedAt: number;
+  session: SessionSummary | null;
+} | null = null;
 /** The name to save sessions under while the HUD's name hasn't been read yet. */
 let character: () => string | null = () => null;
 
@@ -102,6 +112,7 @@ type LiveSettings = {
     bagCheck?: boolean;
     questWindow?: boolean;
     characterLook?: boolean;
+    wornGear?: boolean;
   };
 };
 
@@ -115,6 +126,7 @@ function choiceOf(s: LiveSettings): ReadingChoice {
     bagCheck: s.live?.bagCheck ?? true,
     questWindow: s.live?.questWindow ?? true,
     characterLook: s.live?.characterLook ?? true,
+    wornGear: s.live?.wornGear ?? true,
   };
 }
 
@@ -134,11 +146,13 @@ async function recoveryFile(create: boolean): Promise<FileSystemFileHandle | nul
   }
 }
 
-async function writeRecovery(tracker: string) {
+async function writeRecovery(tracker: string, savedAt = Date.now(), about: SessionSummary | null = session) {
   const file = await recoveryFile(true);
   if (!file) return;
   try {
-    const text = `{"version":${RECOVERY_VERSION},"savedAt":${Date.now()},"id":${keeper.id ?? "null"},"tracker":${tracker}}`;
+    // What the session covered rides along, to say what a late return put aside.
+    const covered = `"activeSeconds":${about?.activeSeconds ?? 0},"startedAt":${about?.startedAt ?? "null"}`;
+    const text = `{"version":${RECOVERY_VERSION},"savedAt":${savedAt},"id":${keeper.id ?? "null"},${covered},"tracker":${tracker}}`;
     const writable = await file.createWritable();
     await writable.write(text);
     await writable.close();
@@ -155,19 +169,25 @@ async function clearRecovery() {
   }
 }
 
-/** The tracker and log id to carry on with, if they were kept less than a break ago. */
-async function readRecovery(): Promise<{ tracker: string; id: number | null } | null> {
+type Recovered = { tracker: string; id: number | null; savedAt: number; activeSeconds: number; startedAt: number | null };
+
+/** The tracker and log id kept in this browser, however old: `fresh` when less than a break ago,
+ *  so reading carries on with it. */
+async function readRecovery(): Promise<(Recovered & { fresh: boolean }) | null> {
   const file = await recoveryFile(false);
   if (!file) return null;
   try {
-    const saved = JSON.parse(await (await file.getFile()).text()) as {
-      version: number;
-      savedAt: number;
-      id: number | null;
-      tracker: unknown;
+    const saved = JSON.parse(await (await file.getFile()).text()) as Partial<Recovered> & { version: number; tracker: unknown };
+    if (saved.version !== RECOVERY_VERSION || !saved.tracker) return null;
+    const savedAt = saved.savedAt ?? 0;
+    return {
+      tracker: JSON.stringify(saved.tracker),
+      id: saved.id ?? null,
+      savedAt,
+      activeSeconds: saved.activeSeconds ?? 0,
+      startedAt: saved.startedAt ?? null,
+      fresh: Date.now() - savedAt <= BREAK_ENDS_SESSION_MS,
     };
-    if (saved.version !== RECOVERY_VERSION || Date.now() - saved.savedAt > BREAK_ENDS_SESSION_MS) return null;
-    return { tracker: JSON.stringify(saved.tracker), id: saved.id };
   } catch {
     return null;
   }
@@ -186,12 +206,62 @@ async function save(summary: SessionSummary | null, force = false) {
   }
 }
 
-/** Puts the session aside and starts a fresh one: saved first, its recovery forgotten. */
-async function freshKeeper(before: SessionSummary | null) {
+/** Puts the session aside and starts a fresh one: saved first, its recovery forgotten. Returns
+ *  its log id, null when it was too short to keep. */
+async function freshKeeper(before: SessionSummary | null): Promise<number | null> {
   await save(before, true);
+  const id = keeper.id;
   keeper = { id: null, savedAt: 0 };
   lastActive = { seconds: 0, at: Date.now() };
   await clearRecovery();
+  return id;
+}
+
+/**
+ * Ends the session for `reason` and says so (the "session-turn" event): how long it was and
+ * whether the Training log kept it. Kept aside, with its tracker (`tracker`, or the worker's
+ * "aside" message that follows a reset), for Undo or Continue; another character's can't come back.
+ */
+async function putAside(reason: SessionTurn["reason"], before: SessionSummary | null, tracker: string | null = null, savedAt = 0) {
+  const entry: NonNullable<typeof aside> = { turn: null, tracker, id: null, savedAt, session: before };
+  aside = before && before.activeSeconds > 0 ? entry : null;
+  const id = await freshKeeper(before);
+  if (aside !== entry || !before) return;
+  entry.id = id;
+  entry.turn = {
+    reason,
+    at: Date.now(),
+    before: { startedAt: before.startedAt, activeSeconds: before.activeSeconds },
+    saved: id != null,
+    canResume: reason !== "other",
+  };
+  void emit("session-turn", entry.turn);
+}
+
+/** Brings back the session put aside, unless the new one has gained EXP since (they aren't
+ *  merged: the new one would be lost). Asked for by the "session-resume" event, from any tab. */
+async function resumeAside() {
+  const back = aside;
+  if (!back?.turn?.canResume || !back.tracker) return;
+  if (session && session.expGained > 0 && session !== back.session) return;
+  aside = null;
+  keeper = { id: back.id, savedAt: 0 };
+  lastActive = { seconds: back.session?.activeSeconds ?? back.turn.before.activeSeconds, at: Date.now() };
+  void emit("session-turn", null);
+  if (worker) {
+    send({ op: "resume", tracker: back.tracker });
+  } else {
+    // Not reading: put its recovery back as it was, and show it again.
+    await writeRecovery(back.tracker, back.savedAt || Date.now(), back.session);
+    if (back.session) publishSession(back.session);
+  }
+}
+
+if (typeof window !== "undefined") void listen("session-resume", () => void resumeAside());
+
+/** Undo after New, or Continue after a break: back to the session put aside. */
+export async function resumeLiveSession() {
+  await emit("session-resume");
 }
 
 const send = (message: ToLive, transfer: Transferable[] = []) => worker?.postMessage(message, transfer);
@@ -232,7 +302,7 @@ function onWorker({ data }: MessageEvent<FromLive>) {
       // A long break, game open or not, ends the session so tonight's play isn't added to
       // this afternoon's.
       if (!held && lastActive.seconds > 0 && Date.now() - lastActive.at >= BREAK_ENDS_SESSION_MS) {
-        void freshKeeper(read.session);
+        void putAside("break", read.session);
         send({ op: "reset" });
       } else {
         void save(read.session);
@@ -265,7 +335,10 @@ function onWorker({ data }: MessageEvent<FromLive>) {
       break;
     }
     case "other":
-      void freshKeeper(data.before);
+      void putAside("other", data.before);
+      break;
+    case "aside":
+      if (aside && !aside.tracker) aside.tracker = data.tracker;
       break;
     case "summary":
       publishSession(data.session);
@@ -330,10 +403,39 @@ async function keepWindows(reads: WindowReads) {
   if (reads.character) await run("character's windows", "catch_up_character", { scan: reads.character });
   if (reads.questLog) await run("quest log", "follow_quest_log", reads.questLog);
   if (reads.look) await run("character's look", "keep_look", { look: reads.look });
+  if (reads.worn) {
+    const { readId, ...worn } = reads.worn;
+    await fetchPictures("worn_wants", { worn });
+    await run("worn gear", "check_worn", { worn });
+  }
+  if (reads.wornItem) await run("worn item", "wear_read", reads.wornItem);
   if (!desk && reads.bag) {
     const { readId, scroll, ...bag } = reads.bag;
     await readBag(bag);
   }
+}
+
+/** Fetches the pictures a check will try, several at a time, for the storage worker to find in
+ *  the browser's cache. */
+async function fetchPictures(command: string, args: Record<string, unknown>) {
+  let urls: string[] = [];
+  try {
+    urls = await invoke<string[]>(command, args);
+  } catch {
+    return;
+  }
+  let next = 0;
+  const one = async () => {
+    while (next < urls.length) {
+      const url = urls[next++];
+      try {
+        await (await fetch(url)).arrayBuffer();
+      } catch {
+        // The check goes on without it.
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: PICTURES_AT_ONCE }, one));
 }
 
 /** Pictures fetched for a bag check at once. */
@@ -395,8 +497,17 @@ export async function startLive(): Promise<void> {
   }
   shared = got;
   held = false;
-  const recovered = await readRecovery();
+  const kept = await readRecovery();
+  const recovered = kept?.fresh ? kept : null;
   keeper = { id: recovered?.id ?? null, savedAt: 0 };
+  if (kept && !kept.fresh && kept.activeSeconds > 0) {
+    // Back after more than a break: a new session, and the old one kept aside for Continue.
+    const before = { startedAt: kept.startedAt, activeSeconds: kept.activeSeconds };
+    aside = { turn: null, tracker: kept.tracker, id: kept.id, savedAt: kept.savedAt, session: null };
+    aside.turn = { reason: "away", at: Date.now(), before, saved: kept.id != null, canResume: true };
+    await clearRecovery();
+    void emit("session-turn", aside.turn);
+  }
   lastActive = { seconds: 0, at: Date.now() };
   const choice = await settings();
   unread = new Set();
@@ -446,9 +557,12 @@ export function setLiveHeld(next: boolean) {
 
 /** Starts a new session: the one so far saved, then put aside. */
 export async function resetLiveSession() {
-  await freshKeeper(session);
-  if (worker) send({ op: "reset" });
-  else {
+  if (worker) {
+    void putAside("new", session);
+    send({ op: "reset" });
+  } else {
+    const kept = await readRecovery();
+    await putAside("new", session, kept?.tracker ?? null, kept?.savedAt ?? 0);
     session = null;
     analysis = null;
     void emit("session", null);

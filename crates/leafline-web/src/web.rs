@@ -14,6 +14,9 @@ use leafline_core::readers::inventory::{SLOT_SIZE, Tab, off_ground};
 use leafline_core::readers::questlog::QuestLogReading;
 use leafline_core::service::bag::{self, BAG_EVENT, BagCheck, BagRead, Pictures, SeenBag};
 use leafline_core::service::builds;
+use leafline_core::service::worn::{self, SeenWorn, WORN_EVENT};
+use leafline_core::readers::equipment::WornSlot;
+use leafline_core::build::plan::Piece;
 use leafline_core::service::damage::DamageState;
 use leafline_core::service::questwindow::{QuestWindow, Strictness};
 use leafline_core::service::files::Files;
@@ -309,6 +312,72 @@ fn own(host: &WebHost, name: &str, args: serde_json::Value) -> Option<Reply> {
             }
         }
         "last_bag" => reply(LAST_BAG.with(|b| b.borrow().1.clone())),
+        // The Equipment window's Equip tab, read by the live reading: each slot named by its
+        // picture and the build kept in step with what is worn.
+        "check_worn" => {
+            #[derive(Deserialize)]
+            struct Worn {
+                worn: SeenWorn,
+            }
+            match parse::<Worn>(args) {
+                Ok(Worn { worn }) => reply_result(worn::check(host, &Downloads, &worn).map(|mut check| {
+                    if let Ok(Some(previous)) = worn::last(host, check.character.as_deref()) {
+                        worn::keep_reads(&previous, &mut check);
+                    }
+                    // Kept as the character's last read; a failure to keep it shouldn't spoil the check.
+                    let _ = worn::keep(host, &check);
+                    emit(host, WORN_EVENT, &check);
+                    check
+                })),
+                Err(err) => Err(err),
+            }
+        }
+        // The pictures a worn check would try, for the page to fetch together first.
+        "worn_wants" => {
+            #[derive(Deserialize)]
+            struct Worn {
+                worn: SeenWorn,
+            }
+            match parse::<Worn>(args) {
+                Ok(Worn { worn }) => reply_result(worn::wanted(host, &worn).map(|wanted| {
+                    wanted.into_iter().map(|(_, url)| url).filter(|url| !Downloads.has(url)).collect::<Vec<_>>()
+                })),
+                Err(err) => Err(err),
+            }
+        }
+        "last_worn" => {
+            #[derive(Deserialize)]
+            struct Whose {
+                character: Option<String>,
+            }
+            match parse::<Whose>(args) {
+                Ok(Whose { character }) => reply_result(worn::last(host, character.as_deref())),
+                Err(err) => Err(err),
+            }
+        }
+        // A worn item hovered in the Equipment window: this copy, its own stats, in the build.
+        "wear_read" => {
+            #[derive(Deserialize)]
+            struct Read {
+                slot: WornSlot,
+                piece: Piece,
+                character: Option<String>,
+            }
+            match parse::<Read>(args) {
+                Ok(Read { slot, piece, character }) => {
+                    // The card shows this copy whether or not a build is planned.
+                    if let Ok(Some(mut check)) = worn::last(host, character.as_deref())
+                        && character.is_some()
+                        && worn::add_read(&mut check, slot, &piece)
+                    {
+                        let _ = worn::keep(host, &check);
+                        emit(host, WORN_EVENT, &check);
+                    }
+                    reply_result(worn::wear_read(host, slot, piece, character.as_deref()))
+                }
+                Err(err) => Err(err),
+            }
+        }
         // "This misread": what was read, put the way the program saves it beside the picture.
         "misread_report" => {
             #[derive(Deserialize)]

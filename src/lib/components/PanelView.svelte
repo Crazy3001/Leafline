@@ -64,7 +64,9 @@
 {:else if panel === "character"}
   <!-- One card for who the character is and where the build plan has them, so the level shows once. -->
   <CharacterCard hud={analysis?.hud ?? null} mesos={analysis?.mesos ?? null} {session} remember plain={pinned} linkTrain={!pinned} trim={shelled} bare={wide && !pinned}>
-    <BuildSection level={analysis?.hud?.level ?? session?.level ?? null} character={profile.live ? (analysis?.hud?.name ?? profile.name) : profile.name} glance={pinned} whole={wide && !pinned} />
+    {#snippet children(extra)}
+      <BuildSection level={analysis?.hud?.level ?? session?.level ?? null} character={profile.live ? (analysis?.hud?.name ?? profile.name) : profile.name} glance={pinned} whole={wide && !pinned} {extra} />
+    {/snippet}
   </CharacterCard>
   <!-- Each bag tab as last read, for the character looked at. -->
   {#if !pinned && !inventoryInDesk}<KnownBag />{/if}

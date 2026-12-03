@@ -133,10 +133,10 @@ mod web {
         }
 
         /// The player's switches for the windows read when open: the Character Stat and Skill
-        /// windows, the inventory tab (sell or keep), the Quest window, and the Character Info
-        /// window for the character's look.
-        pub fn set_windows(&mut self, character: bool, bag: bool, quest_log: bool, look: bool) {
-            self.0.set_windows(character, bag, quest_log, look);
+        /// windows, the inventory tab (sell or keep), the Quest window, the Character Info
+        /// window for the character's look, and the Equipment window for what is worn.
+        pub fn set_windows(&mut self, character: bool, bag: bool, quest_log: bool, look: bool, worn: bool) {
+            self.0.set_windows(character, bag, quest_log, look, worn);
         }
 
         /// What the game's windows gave since this was last asked, as JSON (see
@@ -176,6 +176,11 @@ mod web {
 
         pub fn reset(&mut self) {
             self.0.reset();
+        }
+
+        /// Goes back to the session in `saved` (a snapshot's JSON); false if it can't be read.
+        pub fn resume(&mut self, saved: &str) -> bool {
+            serde_json::from_str(saved).is_ok_and(|value| self.0.resume(value))
         }
     }
 }

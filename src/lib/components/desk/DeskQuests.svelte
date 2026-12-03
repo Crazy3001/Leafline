@@ -1,71 +1,63 @@
 <script lang="ts">
-  import { websiteDesk } from "$lib/website/desk.svelte";
-  // The desk view's quest card on Now: quests ready to hand in first, then the ones the Quest
-  // Helper tracks, each with its first step still to do and how far along it is.
+  // The desk view's quest card on Now: the quests the Quest Helper tracks that still have something
+  // to do, each with its first step and how far along it is. Finished ones are Next up's to say.
   import { Flag } from "@lucide/svelte";
 
-  import { questTitle } from "$lib/format";
-  import { questLog, readyToHandIn, watchQuestLog } from "$lib/questlog.svelte";
-  import { live } from "$lib/readings.svelte";
+  import { objectiveProgress, questTitle } from "$lib/format";
+  import { questDone } from "$lib/nextup.svelte";
+  import { ago, watchProfile } from "$lib/profile.svelte";
+  import { live, readingStopped } from "$lib/readings.svelte";
   import TitledCard from "$lib/ui/TitledCard.svelte";
-
-  const webDesk = $derived(websiteDesk());
 
   let { ongo }: { ongo: () => void } = $props();
 
-  watchQuestLog();
+  watchProfile();
 
   const SHOWN = 4;
   const tracked = $derived((live.analysis?.quest?.quests ?? []).filter((q) => q.title));
+  const open = $derived(tracked.filter((q) => !questDone(q.objectives)));
+  const stopped = $derived(readingStopped() && live.analysis != null);
 
-  type Row = { key: string; title: string; tag: string | null; ready: boolean; line: string; current?: number; required?: number };
+  type Row = { key: string; title: string; tag: string | null; line: string; current?: number; required?: number; done: number };
 
-  const rows = $derived.by(() => {
-    const out: Row[] = [];
-    const seen = new Set<string>();
-    for (const q of tracked) {
-      const done = q.objectives.length > 0 && q.objectives.every((o) => !o.unread && o.current >= o.required);
-      const next = q.objectives.find((o) => !o.unread && o.current < o.required) ?? q.objectives.find((o) => o.unread);
-      const progress = webDesk && done && q.objectives.length === 1 ? q.objectives[0] : next;
+  const rows = $derived(
+    open.slice(0, SHOWN).map((q): Row => {
+      const next = q.objectives.find((o) => !o.unread && objectiveProgress(o) < 1) ?? q.objectives.find((o) => o.unread);
       const t = questTitle(q.title);
-      seen.add(q.title.toLowerCase());
-      out.push({
-        key: `t:${q.title}`,
+      return {
+        key: q.title,
         title: t.name,
         tag: t.tag,
-        ready: done,
-        line: done ? (webDesk ? q.objectives.map((o) => o.target).join(" · ") : "Ready to hand in") : next ? next.target : "Counts not read yet",
-        current: progress && !progress.unread ? progress.current : undefined,
-        required: progress && !progress.unread ? progress.required : undefined,
-      });
-    }
-    for (const q of questLog.log?.quests ?? []) {
-      if (!readyToHandIn(q) || seen.has(q.title.toLowerCase())) continue;
-      const t = questTitle(q.title);
-      out.push({ key: `l:${q.key}`, title: t.name, tag: t.tag, ready: true, line: "Ready to hand in" });
-    }
-    // Ready ones first, then the game's order.
-    return out.sort((a, b) => Number(b.ready) - Number(a.ready)).slice(0, SHOWN);
-  });
+        line: next ? next.target : "Counts not read yet",
+        current: next && !next.unread ? next.current : undefined,
+        required: next && !next.unread ? next.required : undefined,
+        done: next && !next.unread ? objectiveProgress(next) : 0,
+      };
+    }),
+  );
 </script>
 
-<TitledCard title={webDesk ? "Active quests" : "Quests"} tone="rose" icon={Flag} more={webDesk ? "Quest list" : rows.length ? "All quests" : "Quests"} onmore={ongo}>
+<TitledCard title="Tracked quests" tone="rose" icon={Flag} more="Quest list" onmore={ongo}>
   {#if rows.length}
-    <ul class="rows">
+    {#if stopped}<p class="asof">Not reading now: counts as last read{live.readAt != null ? ` ${ago(live.readAt)}` : ""}.</p>{/if}
+    <ul class="rows" class:stopped>
       {#each rows as r (r.key)}
-        <li class:ready={r.ready}>
+        <li>
           <div class="top">
             <span class="name">{r.title}</span>
             {#if r.tag}<span class="badge">{r.tag}</span>{/if}
-            {#if r.ready}<span class="badge good">Ready</span>{/if}{#if r.current != null}<span class="count num">{r.current}<span class="of"> / {r.required}</span></span>{/if}
+            {#if r.current != null}<span class="count num">{r.current}<span class="of"> / {r.required}</span></span>{/if}
           </div>
           <div class="line">{r.line}</div>
-          {#if (webDesk && r.ready) || (r.current != null && r.required)}
-            <div class="bar" aria-hidden="true"><span style:width="{r.ready ? 100 : Math.min(1, (r.current ?? 0) / (r.required || 1)) * 100}%"></span></div>
+          {#if r.current != null}
+            <div class="bar" aria-hidden="true"><span style:width="{r.done * 100}%"></span></div>
           {/if}
         </li>
       {/each}
     </ul>
+    {#if open.length > rows.length}<button class="rest" onclick={ongo}>{open.length - rows.length} more tracked</button>{/if}
+  {:else if tracked.length}
+    <p class="empty">Every tracked quest is ready to hand in.</p>
   {:else}
     <p class="empty">No quests tracked. Open the Quest Helper in game, or follow a quest from the Quests page.</p>
   {/if}
@@ -93,10 +85,6 @@
   :global(:where(html[data-theme^="website-"])) li {
     padding: 3px 0 9px;
     border-bottom: 1px solid var(--border);
-  }
-
-  :global(:where(html:not([data-theme^="website-"]))) li.ready {
-    background: color-mix(in srgb, var(--good) 13%, var(--surface-2));
   }
 
   :global(:where(html[data-theme^="website-"])) li:last-child {
@@ -130,10 +118,6 @@
     margin-left: auto;
     flex: none;
     font-weight: var(--weight-strong);
-  }
-
-  .top .badge.good {
-    margin-left: auto;
   }
 
   .of {
@@ -180,6 +164,27 @@
 
   :global(:where(html[data-theme^="website-"])) .bar span {
     background: var(--exp);
+  }
+
+  .asof {
+    margin: 0;
+    color: var(--warn);
+    font-size: var(--text-xs);
+  }
+
+  .stopped {
+    opacity: 0.7;
+  }
+
+  .rest {
+    align-self: flex-start;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--muted);
+    font-size: var(--text-xs);
+    text-decoration: underline;
+    cursor: pointer;
   }
 
   .empty {

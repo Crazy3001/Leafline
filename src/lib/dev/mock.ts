@@ -8,6 +8,7 @@ import type {
   WholeQuest,
   Analysis,
   BagCheck,
+  WornCheck,
   BaseStats,
   CharacterLook,
   MonsterDrops,
@@ -56,7 +57,7 @@ import type {
   SessionSummary,
   Sight,
 } from "../types";
-import type { BuffRow, PlayerDamage, SkillEffects, StatSheet, StatsView } from "../types";
+import type { BuffRow, PlayerDamage, SessionTurn, SkillEffects, StatSheet, StatsView } from "../types";
 import sample from "./sample-analysis.json";
 import {
   sampleCard,
@@ -111,6 +112,17 @@ const status: OverlayStatus = {
 const statusHandlers: ((status: OverlayStatus) => void)[] = [];
 const analysisHandlers: ((analysis: Analysis) => void)[] = [];
 const sessionHandlers: ((session: SessionSummary) => void)[] = [];
+const turnHandlers: ((turn: SessionTurn | null) => void)[] = [];
+/** The session New or a pretend break put aside, for Undo or Continue in the preview. */
+let mockAside: SessionSummary | null = null;
+function mockTurn(reason: SessionTurn["reason"]) {
+  const before = sampleSessionSummary;
+  mockAside = before;
+  const fresh: SessionSummary = { ...before, startedAt: Date.now() / 1000, activeSeconds: 0, elapsedSeconds: 0, realSeconds: 0, expGained: 0, mesosGained: 0, loot: before.loot && { ...before.loot, mesos: 0, items: [], rateItems: [], lines: 0, seconds: 0, mesosPerHour: null } };
+  sessionHandlers.forEach((h) => h(fresh));
+  const turn: SessionTurn = { reason, at: Date.now(), before: { startedAt: before.startedAt, activeSeconds: before.activeSeconds }, saved: before.activeSeconds >= 300, canResume: reason !== "other" };
+  turnHandlers.forEach((h) => h(turn));
+}
 
 // Starts without map data, so the download prompt can be designed too.
 let mapStatus: MapDataStatus = preview?.map
@@ -251,6 +263,28 @@ const slotsFor = (character: string | null) => {
 const sessionPotions = new Map<number, SessionPotion[]>();
 const bagHandlers: ((check: BagCheck) => void)[] = [];
 /** A made-up Etc tab: names and prices are invented for the preview. */
+const sampleWorn: WornCheck = {
+  at: Math.floor(Date.now() / 1000) - 40,
+  character: "Leafy",
+  changed: false,
+  problem: null,
+  slots: [
+    { slot: "Hat", state: { kind: "empty" } },
+    { slot: "Earring", state: { kind: "empty" } },
+    { slot: "Cape", state: { kind: "empty" } },
+    { slot: "Top", state: { kind: "named", ids: [1040002], name: "White Undershirt" } },
+    {
+      slot: "Weapon",
+      state: { kind: "named", ids: [1302000], name: "Sword" },
+      read: { id: 0, item: 1302000, name: "Sword (+2)", itemType: "One-handed Sword", level: null, stats: [{ label: "STR", value: 2 }, { label: "Weapon Attack", value: 21 }], upgrades: 2, slotsLeft: 5, slots: 7 },
+    },
+    { slot: "Shield", state: { kind: "empty" } },
+    { slot: "Glove", state: { kind: "unknown" } },
+    { slot: "Bottom", state: { kind: "named", ids: [1060002], name: "Blue Jean Shorts" } },
+    { slot: "Shoes", state: { kind: "named", ids: [1072001], name: "Red Rubber Boots" } },
+  ],
+};
+
 const sampleBag: BagCheck = {
   busy: false,
   at: Math.floor(Date.now() / 1000),
@@ -347,7 +381,7 @@ let displaySettings: DisplaySettings = {
   compactShape: "card",
   hotkeys: { enabled: true, keys: {} },
   travel: { enabled: false, cabs: true, vipCabs: false, scrolls: true },
-  live: { enabled: true, interval: 2, pauseAfter: 15, window: null, pickupLog: true, itemTooltips: true, characterWindows: true, bagCheck: true, questWindow: true, characterLook: true },
+  live: { enabled: true, interval: 2, pauseAfter: 15, window: null, pickupLog: true, itemTooltips: true, characterWindows: true, bagCheck: true, questWindow: true, characterLook: true, wornGear: true },
   framesFolder: null,
   setupDone: true,
   updateCheck: false,
@@ -720,7 +754,8 @@ function changeNav(next: NavState): NavState {
  * `walk("Mosbank?")` reads a header too rough to trust, `finish()` fills the first quest's counters,
  * `login("Fernwick")` reads the game as another character, as after logging in on them,
  * `picture({ still: true, statusBar: false })` makes the picture a bad one (`picture({})` mends it),
- * `live({ state: "failed", message: "…" })` sets where live reading stands.
+ * `live({ state: "failed", message: "…" })` sets where live reading stands,
+ * `turn("break")` starts a new session as a break would, `session({...})` changes the session.
  */
 let liveAnalysis: Analysis = sampleAnalysis;
 function emitAnalysis(change: Partial<Analysis>) {
@@ -747,6 +782,14 @@ if (typeof window !== "undefined") {
     live(next: LiveStatus) {
       clearInterval(liveTimer);
       setLive(next);
+    },
+    /** A new session as a break, a late return or another character would start it. */
+    turn(reason: SessionTurn["reason"]) {
+      mockTurn(reason);
+    },
+    /** The sample session with changes, e.g. `session({ startedAt: Date.now() / 1000 - 3600 })`. */
+    session(change: Partial<SessionSummary>) {
+      sessionHandlers.forEach((h) => h({ ...sampleSessionSummary, ...change }));
     },
     login(name: string) {
       sessionHandlers.forEach((h) => h({ ...sampleSessionSummary, name }));
@@ -795,7 +838,20 @@ export const mockBackend: Backend = {
   async setLiveHeld(held) {
     if (liveStatus.state === "reading") setLive({ ...liveStatus, held });
   },
-  async resetSession() {},
+  async resetSession() {
+    mockTurn("new");
+  },
+  async resumeSession() {
+    if (!mockAside) return;
+    const back = mockAside;
+    mockAside = null;
+    sessionHandlers.forEach((h) => h(back));
+    turnHandlers.forEach((h) => h(null));
+  },
+  async onSessionTurn(handler) {
+    turnHandlers.push(handler);
+    return () => turnHandlers.splice(turnHandlers.indexOf(handler) >>> 0, 1);
+  },
   async startLive() {
     if (!displaySettings.live.enabled) throw "Turn on live reading in Settings first.";
     setLive({ state: "waiting", reason: "Starting…" });
@@ -1548,6 +1604,8 @@ export const mockBackend: Backend = {
     bagHandlers.push(handler);
     return () => {};
   },
+  lastWorn: async (character) => (preview?.empty ? null : { ...sampleWorn, character }),
+  onWorn: async () => () => {},
   async findGear(who) {
     if (!mapStatus.ready) return null;
     const level = who.level ?? 1;

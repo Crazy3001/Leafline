@@ -4,8 +4,8 @@
   // its monsters and their drops as pictures with names, and the ways out. Everything opens its own
   // card. With the game not read, it shows the map the character was last on, marked as such.
   // The picture keeps the map's own shape: a wide map runs across the top, a tall one stands beside.
-  // The website, with no Map tab, shows everything Look up shows of a map instead: the marked
-  // picture, portals, monsters, drops, quests, NPCs and shops.
+  // The website shows everything about the map here: the marked picture, portals, monsters, drops,
+  // quests, NPCs and shops.
   import { MapPin } from "@lucide/svelte";
   import { untrack } from "svelte";
 
@@ -166,8 +166,9 @@
             current={card.map}
             variant="compact"
             headed
+            onNow
             ways={nav.destination ? undefined : search}
-            onnavigate={ongo}
+            onnavigate={(id) => (id === card.map.id ? ongo(id) : void backend.showPlace("maps", id))}
           />
         {/key}
       </div>

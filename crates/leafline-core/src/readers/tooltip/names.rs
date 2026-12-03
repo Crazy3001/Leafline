@@ -174,10 +174,13 @@ fn stat_line(frame: &Frame, zone: (u32, u32), right: u32, middle: f32, unit: f32
     Some(Rect::from_edges(first as f32, row_top as f32, (last + 1) as f32, row_bottom as f32))
 }
 
-/// The orange plus before each line, solid (255, 102, 0).
+/// The orange plus before each line, solid (255, 102, 0). The plus is so thin that a browser's
+/// video (and a JPEG) blends its colour with the tooltip's blue around it, to (177, 121, 110) at
+/// its ends, and keeps it solid only at its middle: so any red well above green, with blue no
+/// higher than green, counts (which keeps out the magenta of a loss and the blue around it).
 fn is_stat_bullet(px: &Rgba<u8>) -> bool {
     let [r, g, b, _] = px.0.map(i16::from);
-    r >= 215 && (60..=140).contains(&g) && b <= 60
+    r >= 150 && r >= g + 40 && (50..=150).contains(&g) && b <= g + 5
 }
 
 /// The lines' text: a cream label, a white value, a bonus in lavender, and a loss (`-1`) in
@@ -296,5 +299,72 @@ mod tests {
     #[test]
     fn an_upgraded_name_is_amber() {
         assert!(name_lines(&tooltip(&[60], true))[0].amber);
+    }
+
+    /// Three stat lines at 2x under a name bullet at (100, 100), each a small orange plus and white
+    /// text, the whole drawing moved `shift` pixels right and down.
+    fn stats(shift: u32) -> (Frame, NameLines) {
+        let frame = Frame::from_fn(400, 300, |x, y| {
+            let (x, y) = (x as i32 - shift as i32, y as i32 - shift as i32);
+            for line in 0..3 {
+                let (px, py) = (101, 180 + line * 32);
+                let (dx, dy) = (x - px, y - py);
+                let vertical = (2..4).contains(&dx) && (0..6).contains(&dy);
+                let across = (0..6).contains(&dx) && (2..4).contains(&dy);
+                if vertical || across {
+                    return Rgba([255, 102, 0, 255]);
+                }
+                if (px + 12..px + 60).contains(&x) && (py - 5..py + 11).contains(&y) && x % 5 != 0 {
+                    return Rgba([255, 255, 255, 255]);
+                }
+            }
+            Rgba([74, 76, 120, 255])
+        });
+        let name = NameLines { bullet: Rect::new(100.0 + shift as f32, 100.0 + shift as f32, 10.0, 10.0), unit: 2.0, lines: Vec::new(), amber: false };
+        (frame, name)
+    }
+
+    /// `frame` as a browser's video gives it back: brightness kept for each pixel, colour (BT.601)
+    /// averaged over each square of four and blended back up.
+    fn video(frame: &Frame) -> Frame {
+        let (w, h) = frame.dimensions();
+        let rgb = |x: u32, y: u32| frame.get_pixel(x.min(w - 1), y.min(h - 1)).0.map(f32::from);
+        let chroma = |[r, g, b, _]: [f32; 4]| [-0.168_736 * r - 0.331_264 * g + 0.5 * b, 0.5 * r - 0.418_688 * g - 0.081_312 * b];
+        let (cw, ch) = (w.div_ceil(2), h.div_ceil(2));
+        let block = |cx: u32, cy: u32| {
+            let cs = [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(dx, dy)| chroma(rgb(cx.min(cw - 1) * 2 + dx, cy.min(ch - 1) * 2 + dy)));
+            [cs.iter().map(|c| c[0]).sum::<f32>() / 4.0, cs.iter().map(|c| c[1]).sum::<f32>() / 4.0]
+        };
+        Frame::from_fn(w, h, |x, y| {
+            let [r, g, b, _] = rgb(x, y);
+            let luma = 0.299 * r + 0.587 * g + 0.114 * b;
+            let (fx, fy) = (((x as f32 - 0.5) / 2.0).max(0.0), ((y as f32 - 0.5) / 2.0).max(0.0));
+            let (x0, y0, tx, ty) = (fx as u32, fy as u32, fx.fract(), fy.fract());
+            let mix = |i: usize| {
+                let top = block(x0, y0)[i] * (1.0 - tx) + block(x0 + 1, y0)[i] * tx;
+                let bottom = block(x0, y0 + 1)[i] * (1.0 - tx) + block(x0 + 1, y0 + 1)[i] * tx;
+                top * (1.0 - ty) + bottom * ty
+            };
+            let (u, v) = (mix(0), mix(1));
+            let c = |v: f32| v.round().clamp(0.0, 255.0) as u8;
+            Rgba([c(luma + 1.402 * v), c(luma - 0.344_136 * u - 0.714_136 * v), c(luma + 1.772 * u), 255])
+        })
+    }
+
+    #[test]
+    fn the_stat_lines_are_found_by_their_pluses() {
+        let (frame, name) = stats(0);
+        let lines = stat_lines(&frame, &name);
+        assert_eq!(lines.len(), 3);
+        assert_eq!((lines[0].x, lines[0].y), (113.0, 175.0));
+    }
+
+    /// A browser's video blurs the thin plus's colour, more or less by where the tooltip lands.
+    #[test]
+    fn the_stat_lines_are_found_through_video_colour() {
+        for shift in 0..2 {
+            let (frame, name) = stats(shift);
+            assert_eq!(stat_lines(&video(&frame), &name).len(), 3, "moved {shift}");
+        }
     }
 }

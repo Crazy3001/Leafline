@@ -252,7 +252,8 @@ export type Reader =
   | "characterWindows"
   | "inventory"
   | "questWindow"
-  | "characterLook";
+  | "characterLook"
+  | "equipWindow";
 
 /** What Leafline sees: each reader's last reading kept, the last picture, the readings left out. */
 export interface Sight {
@@ -311,6 +312,9 @@ export interface LiveChoice {
   /** The character's look is taken from the Character Info window when it shows their own, and
    *  shown as their picture. Off, none is read or shown. */
   characterLook: boolean;
+  /** What the character wears is kept in their build from the Equipment window, and a worn item's
+   *  tooltip hovered there gives that piece its own stats. */
+  wornGear?: boolean;
 }
 
 export interface ShortcutInfo {
@@ -1456,6 +1460,31 @@ export interface BagCheck {
   problem: string | null;
 }
 
+/** A slot of the in-game Equipment window. */
+export type WornSlot = "Hat" | "Earring" | "Cape" | "Top" | "Weapon" | "Shield" | "Glove" | "Bottom" | "Shoes";
+
+export type WornState = { kind: "empty" } | { kind: "named"; ids: number[]; name: string } | { kind: "unknown" };
+
+export interface WornSlotCheck {
+  slot: WornSlot;
+  state: WornState;
+  /** The slot's picture as a PNG (base64), for a slot no item picture matched. */
+  icon?: string;
+  /** This copy as its tooltip showed it when hovered in game: its own stats and upgrades. */
+  read?: GearPiece;
+}
+
+/** What the Equipment window showed worn, slot by slot. */
+export interface WornCheck {
+  /** Unix seconds. */
+  at: number;
+  character: string | null;
+  slots: WornSlotCheck[];
+  /** The build was changed to match. */
+  changed: boolean;
+  problem: string | null;
+}
+
 export interface BagSlotRead {
   readId: number;
   slot: number;
@@ -1476,9 +1505,14 @@ export interface LootSummary {
   /** Active seconds since it was first seen: what the rates are over. */
   seconds: number;
   mesos: number;
+  /** Over the mesos picked up while the clock ran. */
   mesosPerHour: number | null;
   /** Most picked up first. */
   items: LootItem[];
+  /** Of `mesos`, those picked up while the clock was paused (town, a break): not in the rate. */
+  pausedMesos?: number;
+  /** The items picked up while the clock ran: what loot rates are over. Missing from older builds. */
+  rateItems?: LootItem[];
   /** Lines counted, read or not. */
   lines: number;
   unread: number;
@@ -1489,6 +1523,45 @@ export interface LootSummary {
   partyBonus: number;
   /** A partymate's share or party bonus showed in the last five minutes of play. */
   partyNow: boolean;
+  /** The latest items picked up, with when and where, newest first. Missing from older builds. */
+  recent?: PickupEntry[];
+  /** Items by the map they were picked up on. Missing from older builds. */
+  byMap?: MapLoot[];
+}
+
+/** How many of one item were picked up on one map. */
+export interface MapLoot {
+  /** The map as the minimap named it ("Street : Name"). */
+  map: string;
+  id: number;
+  name: string;
+  count: number;
+}
+
+/** Items picked up together: the same item on the same map within a minute is one entry. */
+export interface PickupEntry {
+  /** Unix seconds of the first pickup in the entry. */
+  at: number;
+  /** The map as the minimap named it ("Street : Name"), when it was known. */
+  map: string | null;
+  id: number;
+  name: string;
+  count: number;
+}
+
+/** Why a new session just began, said once on the website (live.ts). */
+export interface SessionTurn {
+  /** new: the player pressed New. break: 30 minutes without EXP while reading. away: reading
+   *  started again more than 30 minutes after the last. other: another character came on. */
+  reason: "new" | "break" | "away" | "other";
+  /** When, in ms. */
+  at: number;
+  /** The session put aside. */
+  before: { startedAt: number | null; activeSeconds: number };
+  /** It is in the Training log (5 active minutes or more). */
+  saved: boolean;
+  /** Undo (after New) or Continue (after a break) can bring it back. */
+  canResume: boolean;
 }
 
 /** A saved session's loot. */
@@ -1499,6 +1572,8 @@ export interface SessionLoot {
   unread: number;
   unnamed: number;
   items: LootItem[];
+  /** Items by map; empty or missing for sessions saved before maps were kept. */
+  byMap?: MapLoot[];
 }
 
 /** What one of an item is worth. */

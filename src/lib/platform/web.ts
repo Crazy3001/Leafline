@@ -7,11 +7,11 @@ import { goto } from "$app/navigation";
 import { base } from "$lib/base";
 
 import type { Backend } from "../api";
-import type { DeskStatus, MapPicture, PinStatus } from "../types";
+import type { DeskStatus, MapPicture, PinStatus, SessionTurn } from "../types";
 import { emit, listen } from "./bus";
 import { commandBackend } from "./commands";
 import { setMapView, setPictureTable } from "./pictures.svelte";
-import { fetchBagPictures, liveMisread, liveReadings, liveSight, liveStatus, resetLiveSession, setLiveHeld, startLive, stopLive } from "./live";
+import { fetchBagPictures, liveMisread, liveReadings, liveSight, liveStatus, resetLiveSession, resumeLiveSession, setLiveHeld, startLive, stopLive } from "./live";
 import { closePip, openPip, pipOpen } from "./pip";
 import { checkRecords, exportRecords, importRecords, invoke, recordsSummary } from "./storage.svelte";
 import { noteRecordsSaved } from "../recordsfile";
@@ -78,6 +78,8 @@ export const webBackend: Backend = {
   readerSight: async () => liveSight(),
   setLiveHeld: async (held) => setLiveHeld(held),
   resetSession: () => resetLiveSession(),
+  resumeSession: () => resumeLiveSession(),
+  onSessionTurn: (handler) => listen<SessionTurn | null>("session-turn", (e) => handler(e.payload)),
   startLive: () => startLive(),
   stopLive: () => stopLive(),
   liveWindows: async () => [],
@@ -143,6 +145,7 @@ export const webBackend: Backend = {
     await invoke("bag_look_further");
   },
   lastBag: () => invoke("last_bag"),
+  lastWorn: (character) => invoke("last_worn", { character }),
   currentReadings: async () => liveReadings(),
   pinStatus: async () => pins(),
   async pinPanel(panel) {
