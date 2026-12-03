@@ -165,6 +165,13 @@ impl EquipWindow {
         self.slots.iter().find(|s| s.slot == slot)
     }
 
+    /// Whether the screen point `(x, y)` is on `slot`'s ground or within `slack` game pixels of it.
+    pub fn near(&self, slot: WornSlot, x: f32, y: f32, slack: u32) -> bool {
+        let reach = (slack * self.unit) as f32;
+        let at = ground_at(self.line.x as u32, self.line.y as u32, self.unit, slot);
+        x >= at.x - reach && y >= at.y - reach && x < at.right() + reach && y < at.bottom() + reach
+    }
+
     /// The known slot whose ground holds the screen point `(x, y)`, seen or not.
     pub fn slot_at(&self, x: f32, y: f32) -> Option<WornSlot> {
         let u = self.unit as f32;
@@ -358,6 +365,8 @@ mod tests {
             let top = read.slot(WornSlot::Top).unwrap();
             assert_eq!(top.picture.get(15, 15), [200, 60, 40]);
             assert_eq!(read.slot_at(top.at.x + 2.0, top.at.y + 2.0), Some(WornSlot::Top));
+            assert!(read.near(WornSlot::Top, top.at.x - 10.0 * unit as f32, top.at.y + 2.0, 16));
+            assert!(!read.near(WornSlot::Top, top.at.x - 20.0 * unit as f32, top.at.y + 2.0, 16));
         }
     }
 

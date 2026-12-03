@@ -145,6 +145,25 @@ impl UserData {
         Ok(bags)
     }
 
+    /// Keeps a character's last check of the Equipment window (as JSON) and when it was read.
+    pub fn save_worn(&mut self, name: &str, check: &str, read_at: i64) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO character_worn (name, worn, read_at) VALUES (?1, ?2, ?3)
+             ON CONFLICT (name) DO UPDATE SET worn = excluded.worn, read_at = excluded.read_at",
+            params![name, check, read_at],
+        )?;
+        Ok(())
+    }
+
+    /// The Equipment window check kept for `name`; with no name, the newest of anybody's.
+    pub fn known_worn(&self, name: Option<&str>) -> Result<Option<String>> {
+        let found = match name {
+            Some(name) => self.conn.query_row("SELECT worn FROM character_worn WHERE name = ?1", [name], |row| row.get(0)),
+            None => self.conn.query_row("SELECT worn FROM character_worn ORDER BY read_at DESC LIMIT 1", [], |row| row.get(0)),
+        };
+        Ok(found.optional()?)
+    }
+
     /// Every character Leafline has a record for, the one seen last first.
     pub fn character_names(&self) -> Result<Vec<String>> {
         let mut stmt = self.conn.prepare(
@@ -295,6 +314,18 @@ mod tests {
         // Keeping the bag leaves what the HUD showed alone, and counts as seeing the character.
         assert_eq!(db.known_character(Some("Mossbank")).unwrap().unwrap().level, Some(12));
         assert_eq!(db.character_names().unwrap(), vec!["Mossbank", "Fernwick"]);
+    }
+
+    #[test]
+    fn keeps_what_each_character_was_last_seen_wearing() {
+        let mut db = UserData::open_in_memory().unwrap();
+        assert_eq!(db.known_worn(None).unwrap(), None);
+        db.save_worn("Mossbank", "one", 100).unwrap();
+        db.save_worn("Fernwick", "two", 200).unwrap();
+        db.save_worn("mossbank", "three", 150).unwrap();
+        assert_eq!(db.known_worn(Some("MOSSBANK")).unwrap().as_deref(), Some("three"));
+        assert_eq!(db.known_worn(None).unwrap().as_deref(), Some("two"));
+        assert_eq!(db.known_worn(Some("Nobody")).unwrap(), None);
     }
 
     #[test]

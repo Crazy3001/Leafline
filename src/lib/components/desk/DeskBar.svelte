@@ -8,13 +8,13 @@
 
   import Ref from "$lib/components/Ref.svelte";
   import SessionControls from "$lib/components/SessionControls.svelte";
-  import { formatClockIn, formatCompact, formatDuration, formatNumber, partyLabel } from "$lib/format";
+  import { formatClockIn, formatCompact, formatDuration, formatNumber, partyLabel, sessionCoverage } from "$lib/format";
   import { ago, shownCharacter, watchProfile } from "$lib/profile.svelte";
   import meadow from "$lib/website/player-header-meadow.webp";
   import PlayerSwitch from "./PlayerSwitch.svelte";
   import { can } from "$lib/platform";
   import { display } from "$lib/settings.svelte";
-  import { live } from "$lib/readings.svelte";
+  import { live, readingStopped } from "$lib/readings.svelte";
   import { place, regionHue, watchRegion } from "$lib/region.svelte";
   import { mesosCoverage } from "$lib/training";
   import LevelRing from "$lib/ui/LevelRing.svelte";
@@ -36,6 +36,8 @@
   const who = $derived(shownCharacter());
   const session = $derived(who.onScreen ? live.session : null);
   const tracking = $derived(session != null && session.activeSeconds > 0);
+  /** When the session started and how much of the time since was play. */
+  const cover = $derived(sessionCoverage(session));
   const percentOnly = $derived(session?.percentOnly ?? false);
   const level = $derived(who.level.value);
   const percent = $derived(who.percent.value);
@@ -53,6 +55,9 @@
   );
   const party = $derived(partyLabel(session?.party));
   const reading = $derived(live.liveStatus.state === "reading");
+
+  /** Reading has stopped: the session's figures stand, but nothing is counting down or changing. */
+  const stopped = $derived(readingStopped());
 
   const status = $derived.by(() => {
     const s = live.liveStatus;
@@ -77,10 +82,15 @@
   const recent = $derived(percentOnly ? session?.recentPercentPerHour : session?.recentExpPerHour);
   const whole = $derived(percentOnly ? session?.percentPerHour : session?.expPerHour);
   /** How the last five minutes compare with the session, in percent. */
-  const pace = $derived(recent != null && whole ? Math.round((recent / whole - 1) * 100) : null);
+  const pace = $derived(!stopped && recent != null && whole ? Math.round((recent / whole - 1) * 100) : null);
   const coverage = $derived(session ? mesosCoverage(session) : null);
-  const toLevel = $derived(tracking && session && !session.paused ? session.secondsToLevel : null);
+  const toLevel = $derived(!stopped && tracking && session && !session.paused ? session.secondsToLevel : null);
   const clockAt = $derived(formatClockIn(toLevel));
+
+  /** Nothing being read and no session to show: one line says how to start, not three empty figures. */
+  const idle = $derived(!tracking && !reading);
+  /** How old the level and map are, where they weren't read now. */
+  const seenTip = $derived(who.seenAt != null ? `Last seen ${ago(who.seenAt)}` : null);
 
   /** A session's length as a clock: `24:10`, `1:02:45`. */
   function clock(seconds: number): string {
@@ -115,7 +125,7 @@
           {#if !can.readWindow}<span class="status {status.tone}" use:tip={status.tip}><span class="dot" aria-hidden="true"></span>{status.text}</span>{/if}
         </div>
       {/if}
-      <div class="sub" class:stale={who.seenAt != null}>
+      <div class="sub" class:stale={who.seenAt != null} use:tip={seenTip}>
         {#if level != null}Lv {level}{job ? ` ${job}` : ""}{:else}Level not read yet{/if}
       </div>
       <!-- The map on a line of its own, whole: it wraps rather than being cut off. -->
@@ -124,7 +134,6 @@
           <Ref kind="map" name={mapName} />{#if who.onScreen && place.region}<span class="party">{` · ${place.region}`}</span>{/if}{#if party}<span class="party">{` · ${party}`}</span>{/if}
         </div>
       {/if}
-      {#if who.seenAt != null}<div class="seen">last seen {ago(who.seenAt)}</div>{/if}
     </div>
   </div>
 
@@ -154,10 +163,16 @@
     {/if}
   </div>
 
+  {#if idle}
+  <div class="cell start">
+    <b>{can.readWindow ? "No session yet" : "Turn on live reading to start tracking"}</b>
+    <span class="sub">EXP an hour, mesos an hour and the session clock show here.</span>
+  </div>
+  {:else}
   <div class="cell">
     <span class="label">{percentOnly ? "Level / hr" : "EXP / hr"}{session?.measuring ? " · first estimate" : ""}</span>
     <div class="rate-row">
-      <span class="num fig exp" class:early={session?.measuring}>{rate}</span>
+      <span class="num fig exp" class:early={session?.measuring} class:stale={stopped}>{rate}</span>
       {#if tracking && session?.trend.length}
         <span class="spark"><Sparkline values={session.trend} color="var(--exp-text)" height={28} label="EXP an hour over the last minutes" /></span>
       {/if}
@@ -175,17 +190,19 @@
 
   <div class="cell">
     <span class="label">Mesos / hr</span>
-    <span class="num fig mesos" class:thin={coverage?.thin}>{tracking ? big(session?.mesosPerHour) : "—"}</span>
+    <span class="num fig mesos" class:thin={coverage?.thin} class:stale={stopped}>{tracking ? big(session?.mesosPerHour) : "—"}</span>
     <span class="sub">
       {#if tracking && coverage?.partial}Counted {coverage.label}{:else if tracking && session?.mesosGained}{session.mesosGained > 0 ? "+" : ""}{formatNumber(session.mesosGained)} so far{:else}&nbsp;{/if}
     </span>
   </div>
 
   <div class="cell">
-    <span class="label">Session{session?.held ? " · paused" : session?.paused && tracking ? " · idle" : ""}</span>
-    <span class="num fig" class:held={session?.held}>{session && tracking ? clock(session.activeSeconds) : "0:00"}</span>
+    <span class="label">Session{stopped && tracking ? " · stopped" : session?.held ? " · paused" : session?.paused && tracking ? " · idle" : ""}</span>
+    <span class="num fig" class:held={session?.held} class:stale={stopped && tracking}>{session && tracking ? clock(session.activeSeconds) : "0:00"}</span>
+    {#if tracking && cover}<span class="sub" use:tip={cover.line}>Since {cover.started}</span>{/if}
     <SessionControls compact />
   </div>
+  {/if}
   {#if webDesk}
     <span class="meadow"><img src={meadow} alt="" /></span>
   {/if}
@@ -194,6 +211,14 @@
 <style>
   .stale {
     opacity: 0.6;
+  }
+
+  .start {
+    grid-column: span 3;
+  }
+
+  .start b {
+    font-weight: var(--weight-strong);
   }
 
   :global(:where(html:not([data-theme^="website-"]))) .ring {
@@ -212,11 +237,6 @@
 
   :global(:where(html[data-theme^="website-"])) .portrait:has(:global(.ring)) {
     place-items: center;
-  }
-
-  .seen {
-    color: var(--muted);
-    font-size: var(--text-xs);
   }
 
   .bar {
@@ -285,6 +305,17 @@
     width: 260px;
     max-width: none;
     height: 124px;
+  }
+
+  /* The art thins out before the name's lines run over it, so they stay readable. A mask, not a
+     panel of card colour: the region's wash shows through with no edge where the art ends. */
+  .meadow img {
+    mask-image: linear-gradient(to right, black 34%, rgb(0 0 0 / 0.18) 56%, transparent 94%);
+  }
+
+  .ident .sub,
+  .ident .party {
+    color: var(--text);
   }
 
   :global(html[data-theme="website-dark"]) .meadow img {
@@ -630,6 +661,20 @@
     }
 
     :global(:where(html[data-theme^="website-"])) .cell:nth-child(3) {
+      border-left: 0;
+    }
+  }
+
+  @container desk-main (max-width: 1100px) {
+    :global(:where(html:not([data-theme^="website-"]))) .bar .cell.start {
+      grid-column: 1 / -1;
+      border-left: 0;
+    }
+  }
+
+  @container desk-main (max-width: 980px) {
+    :global(:where(html[data-theme^="website-"])) .bar .cell.start {
+      grid-column: 1 / -1;
       border-left: 0;
     }
   }

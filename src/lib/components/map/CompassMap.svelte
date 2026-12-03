@@ -1,6 +1,7 @@
 <script lang="ts">
   // The compass's map: the map you're on, its picture in a box of fixed size, with every portal
-  // out marked where it stands. The portal the trip takes next is a green ring with its name;
+  // out marked where it stands. The portal the trip takes next is a green ring with its name (in
+  // the compact box the glowing ring alone, with no words over the small picture);
   // with no trip, the left-most and right-most ways out carry short names and the rest (doors,
   // buildings) are small dots named on hover. The whole map always shows, so every portal is in
   // view: a wide map fills the box, a tall one stands in its middle. A very tall map (Ellinia's
@@ -10,8 +11,9 @@
   // of the map the data names, and the box says so. The way back to the map you were on before
   // carries a white ring and its name, as where you came in: the minimap's own dot isn't read, so
   // it is the nearest Leafline can say to where you stand.
-  import { LogIn } from "@lucide/svelte";
+  import { LogIn, Maximize2 } from "@lucide/svelte";
 
+  import { openBigMap } from "$lib/bigmap.svelte";
   import { pictureUrl } from "$lib/pictures";
   import { display } from "$lib/settings.svelte";
   import { tip } from "$lib/tip.svelte";
@@ -24,7 +26,6 @@
     next = null,
     came = null,
     compact = false,
-    nextDirection,
     height = 96,
     tallest = 200,
     onportal,
@@ -39,7 +40,6 @@
     /** The map the player was on before this one: the portals back to it are where they came in. */
     came?: number | null;
     compact?: boolean;
-    nextDirection?: string | null;
     /** The box's height in pixels; its width is the space it's given. */
     height?: number;
     /** How tall the box may grow for a tall map, so it isn't a sliver. */
@@ -86,7 +86,7 @@
   const door = (m: Mark) => m.exit?.direction === "in" || m.exit?.direction === "out";
   /** With no trip, the furthest left and right ways across carry names. */
   const named = $derived.by(() => {
-    if (next) return new Set([...nextMarks, ...cameMarks]);
+    if (next) return new Set(compact ? cameMarks : [...nextMarks, ...cameMarks]);
     const across = marks.filter((m) => !door(m) && !m.exit?.hidden);
     if (!across.length) return new Set<Mark>(cameMarks);
     const byX = [...across].sort((a, b) => a.x - b.x);
@@ -150,10 +150,11 @@
     return [...place("left"), ...place("right")];
   });
 
-  function markerName(m: Mark) {
-    if (!compact || !nextMarks.has(m)) return m.name;
-    const direction = nextDirection ?? m.exit?.direction;
-    return direction === "west" ? "West exit" : direction === "east" ? "East exit" : "Next exit";
+  const enlargeable = $derived(Boolean(src) && loaded);
+  const enlarge = () => openBigMap(map.id, next);
+  /** A click on the box itself, not on a portal or a button, opens the map large. */
+  function click(e: MouseEvent) {
+    if (enlargeable && !(e.target as Element).closest("button")) enlarge();
   }
 
   function title(m: Mark) {
@@ -163,7 +164,9 @@
   }
 </script>
 
-<div class="box" class:rough={!placed} class:routing={compact && nextMarks.size > 0}
+<!-- The corner button does the same for the keyboard. -->
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+<div class="box" class:rough={!placed} class:routing={compact && nextMarks.size > 0} class:enlargeable onclick={click}
   style:width={compact ? `${placed ? Math.round((boxHeight - 2 * EDGE) / aspect + 2 * EDGE) : UNPLACED}px` : null} style:height="{boxHeight}px" bind:clientWidth={width}>
   {#if frame}
     <div class="layer" style:width="{frame.w}px" style:height="{frame.h}px" style:left="{frame.left}px" style:top="{frame.top}px">
@@ -190,7 +193,7 @@
           onclick={(e) => onportal(m.to, e.currentTarget)}
         >
           <span class="dot"></span>
-          {#if label && !callouts}<span class="name">{#if entered}<LogIn size={10} />{/if}{markerName(m)}</span>{/if}
+          {#if label && !callouts}<span class="name">{#if entered}<LogIn size={10} />{/if}{m.name}</span>{/if}
         </button>
       {/each}
     </div>
@@ -219,9 +222,12 @@
         style:max-width="{(width - frame.w) / 2 - 10}px"
         aria-label={title(c.m)}
         onclick={(e) => onportal(c.m.to, e.currentTarget)}
-        ><span class="name">{#if cameMarks.has(c.m)}<LogIn size={10} />{/if}{markerName(c.m)}</span></button
+        ><span class="name">{#if cameMarks.has(c.m)}<LogIn size={10} />{/if}{c.m.name}</span></button
       >
     {/each}
+  {/if}
+  {#if enlargeable}
+    <button class="enlarge" use:tip={"Enlarge the map"} aria-label="Enlarge the map" onclick={enlarge}><Maximize2 size={11} /></button>
   {/if}
   {#if !placed && marks.length}
     <span class="rough-note" use:tip={"The data has no picture of this map: each portal stands in the third of it the data names"}>rough</span>
@@ -237,6 +243,39 @@
 
   .layer {
     position: absolute;
+  }
+
+  .box.enlargeable {
+    cursor: zoom-in;
+  }
+
+  /* In the top corner, out of the way until the pointer is on the map. */
+  .enlarge {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    z-index: 2;
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    background: color-mix(in srgb, var(--bg) 85%, transparent);
+    color: var(--muted);
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity 0.14s ease;
+  }
+
+  .box:hover .enlarge,
+  .enlarge:focus-visible {
+    opacity: 1;
+  }
+
+  .enlarge:hover {
+    color: var(--text);
   }
 
   .frame {
@@ -349,6 +388,11 @@
     background: var(--accent-strong);
     color: var(--accent-ink);
     font-weight: var(--weight-strong);
+  }
+
+  .routing .lit .dot {
+    width: 16px;
+    height: 16px;
   }
 
   @keyframes breathe {

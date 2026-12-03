@@ -2,8 +2,9 @@
   // The website's desk, over the views, while it isn't reading the game: what sharing the game
   // window does and the button to start it. While the browser's list is open, which one to pick.
   // Shared but the game can't be read for a few seconds (not a loading screen's moment), amber,
-  // with what to fix; the browser stopping the share, red. Gone while reading. "Not now" puts the
-  // first one away until the page is opened again; the sidebar's red pill stays.
+  // with what to fix; the browser stopping the share, red. Gone while reading. The first one is for
+  // a browser that has never read the game, and "Not now" puts it away until the page is opened
+  // again; the Share pill stays.
   import { TriangleAlert, MonitorPlay, RotateCcw, Square, X } from "@lucide/svelte";
 
   import { can } from "$lib/platform";
@@ -13,6 +14,7 @@
   /** How long the game can't be read before the banner says so: a map change or loading screen passes. */
   const GRACE_MS = 5000;
   const NOT_NOW = "leafline.share.notNow";
+  const HAS_READ = "leafline.share.hasRead";
 
   if (can.readWindow) watchSight();
   const s = $derived(shareState());
@@ -34,6 +36,24 @@
     }
   }
 
+  let hasRead = $state(readHasRead());
+  function readHasRead() {
+    try {
+      return localStorage.getItem(HAS_READ) === "1";
+    } catch {
+      return false;
+    }
+  }
+  $effect(() => {
+    if (s.tone !== "reading" || hasRead) return;
+    hasRead = true;
+    try {
+      localStorage.setItem(HAS_READ, "1");
+    } catch {
+      // For this page only, then.
+    }
+  });
+
   let stuckLong = $state(false);
   $effect(() => {
     if (s.tone !== "stuck") {
@@ -45,7 +65,7 @@
   });
 
   const shown = $derived(
-    can.readWindow && ((s.tone === "off" && !notNow) || s.tone === "picking" || s.tone === "failed" || (s.tone === "stuck" && stuckLong)),
+    can.readWindow && ((s.tone === "off" && !notNow && !hasRead) || s.tone === "picking" || s.tone === "failed" || (s.tone === "stuck" && stuckLong)),
   );
 </script>
 

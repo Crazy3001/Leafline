@@ -14,7 +14,7 @@ use leafline_core::readers::inventory::{SLOT_SIZE, Tab, off_ground};
 use leafline_core::readers::questlog::QuestLogReading;
 use leafline_core::service::bag::{self, BAG_EVENT, BagCheck, BagRead, Pictures, SeenBag};
 use leafline_core::service::builds;
-use leafline_core::service::worn::{self, SeenWorn, WORN_EVENT, WornCheck};
+use leafline_core::service::worn::{self, SeenWorn, WORN_EVENT};
 use leafline_core::readers::equipment::WornSlot;
 use leafline_core::build::plan::Piece;
 use leafline_core::service::damage::DamageState;
@@ -91,8 +91,6 @@ thread_local! {
     static ITEM_PICTURES: RefCell<HashMap<String, image::RgbaImage>> = RefCell::new(HashMap::new());
     /// The last inventory tab read and its check, for "Look further" and a page that opens later.
     static LAST_BAG: RefCell<(Option<BagRead>, Option<BagCheck>)> = const { RefCell::new((None, None)) };
-    /// The last Equipment window check, for a page that opens later.
-    static LAST_WORN: RefCell<Option<WornCheck>> = const { RefCell::new(None) };
     /// What the HUD showed of the character, written down as live reading goes.
     static CHARACTER: RefCell<records::CharacterMemory> = RefCell::new(records::CharacterMemory::default());
     /// The Quest window's views put together, kept strictly (see `service::questwindow`).
@@ -323,12 +321,11 @@ fn own(host: &WebHost, name: &str, args: serde_json::Value) -> Option<Reply> {
             }
             match parse::<Worn>(args) {
                 Ok(Worn { worn }) => reply_result(worn::check(host, &Downloads, &worn).map(|mut check| {
-                    LAST_WORN.with(|w| {
-                        if let Some(previous) = w.borrow().as_ref() {
-                            worn::keep_reads(previous, &mut check);
-                        }
-                        *w.borrow_mut() = Some(check.clone());
-                    });
+                    if let Ok(Some(previous)) = worn::last(host, check.character.as_deref()) {
+                        worn::keep_reads(&previous, &mut check);
+                    }
+                    // Kept as the character's last read; a failure to keep it shouldn't spoil the check.
+                    let _ = worn::keep(host, &check);
                     emit(host, WORN_EVENT, &check);
                     check
                 })),
@@ -348,7 +345,16 @@ fn own(host: &WebHost, name: &str, args: serde_json::Value) -> Option<Reply> {
                 Err(err) => Err(err),
             }
         }
-        "last_worn" => reply(LAST_WORN.with(|w| w.borrow().clone())),
+        "last_worn" => {
+            #[derive(Deserialize)]
+            struct Whose {
+                character: Option<String>,
+            }
+            match parse::<Whose>(args) {
+                Ok(Whose { character }) => reply_result(worn::last(host, character.as_deref())),
+                Err(err) => Err(err),
+            }
+        }
         // A worn item hovered in the Equipment window: this copy, its own stats, in the build.
         "wear_read" => {
             #[derive(Deserialize)]
@@ -360,12 +366,11 @@ fn own(host: &WebHost, name: &str, args: serde_json::Value) -> Option<Reply> {
             match parse::<Read>(args) {
                 Ok(Read { slot, piece, character }) => {
                     // The card shows this copy whether or not a build is planned.
-                    let shown = LAST_WORN.with(|w| {
-                        let mut last = w.borrow_mut();
-                        let check = last.as_mut().filter(|c| c.character == character)?;
-                        worn::add_read(check, slot, &piece).then(|| check.clone())
-                    });
-                    if let Some(check) = shown {
+                    if let Ok(Some(mut check)) = worn::last(host, character.as_deref())
+                        && character.is_some()
+                        && worn::add_read(&mut check, slot, &piece)
+                    {
+                        let _ = worn::keep(host, &check);
                         emit(host, WORN_EVENT, &check);
                     }
                     reply_result(worn::wear_read(host, slot, piece, character.as_deref()))

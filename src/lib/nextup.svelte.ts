@@ -11,9 +11,9 @@ import type { BetterMap } from "$lib/components/SpotList.svelte";
 import { backend } from "./api";
 import { damage, followDamage } from "./damage.svelte";
 import { mapPlace, npcPlace } from "./destination.svelte";
-import { formatCompact, groundDistance, questTitle } from "./format";
+import { formatCompact, groundDistance, objectiveProgress, questTitle } from "./format";
 import { mapData, watchMapData } from "./mapdata.svelte";
-import { questLog, readyToHandIn, watchQuestLog } from "./questlog.svelte";
+import { markSeenAt, questLog, readyToHandIn, watchQuestLog } from "./questlog.svelte";
 import { huntOrder, orderGrounds } from "./quests.svelte";
 import { live } from "./readings.svelte";
 import type { Destination, Guide, MapRef, QuestSheet } from "./types";
@@ -25,6 +25,10 @@ export type NextStep = {
   npc?: string | null;
   map?: MapRef | null;
   detail?: string;
+  /** The quest a hunt is for. */
+  quest?: string;
+  /** For a hand-in known only from the quest log: when the Quest window showed it, unix seconds. */
+  seen?: number | null;
   /** Where to go for it; none when it is here, or for AP. */
   place?: Destination | null;
 };
@@ -40,7 +44,7 @@ const known = $state<{ guide: Guide | null; sheets: Record<number, QuestSheet> }
 
 const ready = () => mapData.status?.ready ?? false;
 const tracked = () => (live.analysis?.quest?.quests ?? []).filter((q) => q.title);
-const logReady = () => (questLog.log?.quests ?? []).filter(readyToHandIn).slice(0, 2);
+const logReady = () => (questLog.log?.quests ?? []).filter(readyToHandIn);
 const shownName = () => live.analysis?.hud?.name ?? live.session?.name ?? null;
 
 let watching = false;
@@ -103,8 +107,20 @@ export function watchNextUp() {
 let lastGuideKey = "";
 let lastReadyKey = "";
 
+const MOST = 4;
+const HAND_INS = 2;
+
 /** What's worth doing now, the best first, at most four. Reactive: read it inside `$derived`. */
 export function nextSteps(): NextStep[] {
+  return nextBoard().steps;
+}
+
+/**
+ * The steps, and how many more quests are ready to hand in than are listed: hand-ins lead, but
+ * only two of them while there's anything else to do, so they don't crowd it off the list.
+ */
+export function nextBoard(): { steps: NextStep[]; moreHandIns: number } {
+  const handIns: NextStep[] = [];
   const out: NextStep[] = [];
   const seen = new Set<string>();
   const quests = tracked();
@@ -112,13 +128,13 @@ export function nextSteps(): NextStep[] {
 
   // Quests the Quest Helper shows with every step done.
   quests.forEach((q, i) => {
-    const done = q.objectives.length > 0 && q.objectives.every((o) => !o.unread && o.current >= o.required);
-    if (!done) return;
+    // Tracked now, so the log's older word on it doesn't count.
+    seen.add(q.title.toLowerCase());
+    if (!questDone(q.objectives)) return;
     const info = guide?.quests[i]?.quest ?? null;
     const npc = info?.turnIn ?? info?.giver ?? null;
     const maps = info?.turnIn ? info.turnInMaps : (info?.giverMaps ?? []);
-    seen.add(q.title.toLowerCase());
-    out.push({ key: `h:${q.title}`, kind: "handin", title: `Hand in ${questTitle(info?.quest.name ?? q.title).name}`, npc, map: maps[0] ?? null, place: npc ? npcPlace(npc, maps) : null });
+    handIns.push({ key: `h:${q.title}`, kind: "handin", title: `Hand in ${questTitle(info?.quest.name ?? q.title).name}`, npc, map: maps[0] ?? null, place: npc ? npcPlace(npc, maps) : null });
   });
   // And the quest log's, as of the last look at the Quest window.
   for (const q of logReady()) {
@@ -126,7 +142,7 @@ export function nextSteps(): NextStep[] {
     const info = q.questId != null ? known.sheets[q.questId]?.info : null;
     const npc = info?.turnIn ?? info?.giver ?? null;
     const maps = info?.turnIn ? info.turnInMaps : (info?.giverMaps ?? []);
-    out.push({ key: `l:${q.key}`, kind: "handin", title: `Hand in ${questTitle(q.title).name}`, npc, map: maps[0] ?? null, place: npc ? npcPlace(npc, maps) : null });
+    handIns.push({ key: `l:${q.key}`, kind: "handin", title: `Hand in ${questTitle(q.title).name}`, seen: markSeenAt(q), npc, map: maps[0] ?? null, place: npc ? npcPlace(npc, maps) : null });
   }
 
   // AP the Character Stat window last showed unspent.
@@ -138,17 +154,18 @@ export function nextSteps(): NextStep[] {
   // The next objective still to do, with the map that has the most of it.
   outer: for (const [i, q] of quests.entries()) {
     for (const o of q.objectives) {
-      if (o.unread || o.current >= o.required) continue;
+      if (o.unread || objectiveProgress(o) >= 1) continue;
       const g = guide?.quests[i]?.objectives.find((x) => x.target === o.target);
       const hunt = g?.hunts.find((h) => h.monster.known && h.maps.length);
       if (!g || !hunt) continue;
       const best = orderGrounds(hunt.maps, huntOrder.value)[0];
-      const left = o.required - o.current;
+      const left = Math.abs(o.required - o.current);
       const verb = g.kind === "item" ? "Collect" : "Defeat";
       out.push({
         key: `o:${q.title}:${o.target}`,
         kind: "hunt",
         title: `${verb} ${left} more ${o.target}`,
+        quest: questTitle(q.title).name,
         map: best.map,
         detail: best.hops === 0 ? "On this map" : groundDistance(best, guide?.from != null),
         place: best.hops === 0 ? null : mapPlace(best.map),
@@ -169,5 +186,11 @@ export function nextSteps(): NextStep[] {
       place: mapPlace(better.spot.map),
     });
   }
-  return out.slice(0, 4);
+  const shown = handIns.slice(0, out.length ? Math.max(1, Math.min(HAND_INS, MOST - out.length)) : MOST);
+  return { steps: [...shown, ...out], moreHandIns: handIns.length - shown.length };
+}
+
+/** Every step of a quest read, and full. */
+export function questDone(objectives: { current: number; required: number; unread?: boolean }[]): boolean {
+  return objectives.length > 0 && objectives.every((o) => !o.unread && objectiveProgress(o) >= 1);
 }

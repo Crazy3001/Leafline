@@ -10,7 +10,7 @@
   // lit up where it stands. Wide maps show whole; tall ones are cut to a band around the portal.
   // Teleports and NPCs are left off: the one question it answers is "which portal".
   import { backend } from "$lib/api";
-  import { openPeek } from "$lib/peek.svelte";
+  import { openBigMap } from "$lib/bigmap.svelte";
   import { pictureUrl } from "$lib/pictures";
   import { tip } from "$lib/tip.svelte";
   import type { MapPicture, MapRef, ViewPoint } from "$lib/types";
@@ -92,9 +92,9 @@
     class:ready={loaded && frame}
     bind:clientWidth={width}
     style:height="{frame?.viewH ?? MIN_HEIGHT}px"
-    use:tip={targets.length ? `Where the portal stands on ${from.name}` : `${from.name}: the portal isn't on the picture`}
+    use:tip={targets.length ? `Where the portal stands on ${from.name} · click to enlarge` : `${from.name}: the portal isn't on the picture · click to enlarge`}
     aria-label="{from.name}, with the portal to take marked"
-    onclick={(e) => openPeek({ kind: "map", id: from.id, name: from.name }, e.currentTarget)}
+    onclick={() => openBigMap(from.id, { portal, to })}
   >
     {#if frame}
       <span class="layer" style:width="{frame.w}px" style:height="{frame.h}px" style:left="{frame.left}px" style:top="{frame.top}px">
@@ -119,7 +119,7 @@
     border: 1px solid var(--border);
     border-radius: var(--radius-sm);
     background: var(--bg);
-    cursor: pointer;
+    cursor: zoom-in;
   }
 
   .strip:hover {

@@ -6,8 +6,9 @@
   import { ChevronRight } from "@lucide/svelte";
 
   import { backend } from "$lib/api";
+  import PickupWhere from "$lib/components/PickupWhere.svelte";
   import Ref from "$lib/components/Ref.svelte";
-  import { formatCompact, formatDuration, formatNumber } from "$lib/format";
+  import { formatCompact, formatDuration, formatNumber, formatTimeOfDay } from "$lib/format";
   import { lootPerHour, lootValue, valued, wantPrices } from "$lib/loot.svelte";
   import { tip } from "$lib/tip.svelte";
   import type { LootSummary, SessionLoot } from "$lib/types";
@@ -52,9 +53,15 @@
   $effect(() => wantPrices(items));
   const rows = $derived(valued(items));
   const worth = $derived(lootValue(items));
-  const perHour = $derived(loot ? lootPerHour(items, loot.seconds) : null);
+  // Live loot rates leave out what was picked up while the clock stood still (town, a break).
+  const perHour = $derived(loot ? lootPerHour("rateItems" in loot ? (loot.rateItems ?? items) : items, loot.seconds) : null);
   const priced = $derived(rows.filter((r) => r.total != null).length);
   const missed = $derived((loot?.unread ?? 0) + (loot?.unnamed ?? 0));
+  /** Each item picked up, newest first: when, where and likely from what. Live sessions only. */
+  const recent = $derived(loot && "recent" in loot ? (loot.recent ?? []) : []);
+  const FEW = 8;
+  let allRecent = $state(false);
+  const shownRecent = $derived(allRecent ? recent : recent.slice(0, FEW));
 
   async function exportCsv() {
     exported = null;
@@ -128,6 +135,27 @@
           </table>
         {:else}
           <p class="muted">No items picked up yet.</p>
+        {/if}
+        {#if recent.length}
+          <div class="recent">
+            <h4>Picked up</h4>
+            <ul>
+              {#each shownRecent as entry (`${entry.at}:${entry.id}:${entry.map}`)}
+                <li>
+                  <span class="when tabular">{formatTimeOfDay(entry.at)}</span>
+                  <span class="what">
+                    <span class="item"><Ref kind="item" id={entry.id} name={entry.name} />{#if entry.count > 1}<span class="count tabular">×{formatNumber(entry.count)}</span>{/if}</span>
+                    {#if entry.map}<PickupWhere {entry} time={false} />{/if}
+                  </span>
+                </li>
+              {/each}
+            </ul>
+            {#if recent.length > FEW}
+              <button type="button" class="link" onclick={() => (allRecent = !allRecent)}
+                >{allRecent ? "Show fewer" : `Show all ${recent.length}`}</button
+              >
+            {/if}
+          </div>
         {/if}
         <p class="small muted">
           Over {formatDuration(loot?.seconds ?? 0)} of play.{#if missed > 0}
@@ -247,6 +275,73 @@
 
   td.own {
     color: var(--accent-text-strong);
+  }
+
+  .recent {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+  }
+
+  .recent h4 {
+    margin: 0;
+    font-size: var(--text-xs);
+    font-weight: var(--weight-body);
+    color: var(--faint);
+  }
+
+  .recent ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .recent li {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-2);
+    padding: var(--space-0-5) 0;
+    border-top: 1px solid var(--border);
+    font-size: var(--text-md);
+  }
+
+  .when {
+    flex: none;
+    min-width: 5.5em;
+    color: var(--muted);
+    font-size: var(--text-xs);
+  }
+
+  .what {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+  }
+
+  .item {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+  }
+
+  .count {
+    color: var(--muted);
+  }
+
+  .link {
+    align-self: flex-start;
+    padding: 2px 0;
+    border: 0;
+    background: none;
+    color: var(--accent-text);
+    font: inherit;
+    font-size: var(--text-xs);
+    cursor: pointer;
+  }
+
+  .link:hover {
+    text-decoration: underline;
   }
 
   .actions {

@@ -4,14 +4,21 @@
   // its monsters and their drops as pictures with names, and the ways out. Everything opens its own
   // card. With the game not read, it shows the map the character was last on, marked as such.
   // The picture keeps the map's own shape: a wide map runs across the top, a tall one stands beside.
+  // The website shows everything about the map here: the marked picture, portals, monsters, drops,
+  // quests, NPCs and shops.
   import { MapPin } from "@lucide/svelte";
   import { untrack } from "svelte";
 
   import { backend } from "$lib/api";
+  import { openBigMap } from "$lib/bigmap.svelte";
   import { nav } from "$lib/destination.svelte";
   import { trip } from "$lib/wayfinder.svelte";
   import type { MapPicture } from "$lib/types";
+  import MapNote from "$lib/components/MapNote.svelte";
+  import GoTo from "$lib/components/map/GoTo.svelte";
+  import MapDetailsView from "$lib/components/map/MapDetailsView.svelte";
   import Ref from "$lib/components/Ref.svelte";
+  import SaveSpot from "$lib/components/SaveSpot.svelte";
   import { mapData, watchMapData } from "$lib/mapdata.svelte";
   import { ago, shownCharacter, watchProfile } from "$lib/profile.svelte";
   import { live } from "$lib/readings.svelte";
@@ -22,7 +29,7 @@
 
   const webDesk = $derived(websiteDesk());
 
-  let { ongo }: { ongo: (mapId?: number) => void } = $props();
+  let { ongo, onmaps }: { ongo: (mapId?: number) => void; onmaps: (place: string) => void } = $props();
 
   watchRegion();
   watchProfile();
@@ -75,7 +82,7 @@
       ?? exits.find(e => e.to.id === step.to.id)
     : null);
   const shownExits = $derived(exit && exits.indexOf(exit) >= 6 ? [...exits.slice(0, 5), exit] : exits.slice(0, 6));
-  const markedMap = $derived(exit && card ? card.map.id : null);
+  const markedMap = $derived(!webDesk && exit && card ? card.map.id : null);
   let picture = $state<MapPicture | null>(null);
   $effect(() => {
     const id = markedMap;
@@ -87,7 +94,6 @@
   });
   const portals = $derived(picture?.points.filter(p => p.kind === "portal" && !p.teleport && p.id === exit?.to.id) ?? []);
   const portal = $derived(portals.find(p => step?.portal && p.portal === step.portal) ?? portals[0]);
-  const exitLabel = $derived(exit?.direction === "west" ? "West exit" : exit?.direction === "east" ? "East exit" : "Next exit");
 
   /** The map's picture showed, and its width over its height. */
   let pictured = $state(false);
@@ -101,7 +107,7 @@
 
   /** The most likely drops of the monsters here, a few at most, from the drop list on this PC. */
   let drops = $state<string[]>([]);
-  const mobKey = $derived(mobs.map((m) => m.name).join("|"));
+  const mobKey = $derived(webDesk ? "" : mobs.map((m) => m.name).join("|"));
   $effect(() => {
     const key = mobKey;
     if (!key) {
@@ -127,28 +133,63 @@
 
 <TitledCard title={webDesk ? "Current map" : "This map"} icon={MapPin} tone="violet" more={webDesk ? "Inspect" : "Map"} onmore={() => ongo(card?.map.id)}>
   {#if card}
+    {#snippet placed(name: string)}
+      <!-- On the website the region and street open the list of their maps. -->
+      <span>{#if webDesk}<button class="place" title="Maps in {name}" onclick={() => onmaps(name)}>{name}</button>{:else}{name}{/if}</span>
+    {/snippet}
     {#snippet heading()}
-    <div>
-      <div class="name" class:stale>{card.map.name}</div>
+    <div class="who">
+      <div class="name" class:stale>{#if webDesk}<Ref kind="map" id={card.map.id} name={card.map.name} icon={false} />{:else}{card.map.name}{/if}</div>
       <div class="chips">
         {#if stale}<span class="seen">{seenAt != null ? `Last seen ${ago(seenAt)}` : "Last seen"}</span>{/if}
-        {#if card.region}<span>{card.region}</span>{/if}
-        {#if card.map.street && card.map.street !== card.region}<span>{card.map.street}</span>{/if}
+        {#if card.region}{@render placed(card.region)}{/if}
+        {#if card.map.street && card.map.street !== card.region}{@render placed(card.map.street)}{/if}
         {#if card.levelRange}<span>Monsters Lv {card.levelRange[0]}–{card.levelRange[1]}</span>{/if}
         {#if card.isTown}<span class="town">Town</span>{/if}
       </div>
     </div>
     {/snippet}
-    {#if webDesk}{@render heading()}{/if}
+    {#if webDesk}
+      <!-- The map's name, with what you can do about it to the right. A note, once written, runs
+           the full width underneath. -->
+      <div class="at">
+        {@render heading()}
+        <SaveSpot mapId={card.map.id} name={card.map.name} text />
+        <MapNote mapId={card.map.id} name={card.map.name} />
+      </div>
+      {#snippet search()}<GoTo />{/snippet}
+      <div class="details">
+        {#key card.map.id}
+          <!-- On a trip the GPS above the page takes over from the search. -->
+          <MapDetailsView
+            details={card}
+            current={card.map}
+            variant="compact"
+            headed
+            onNow
+            ways={nav.destination ? undefined : search}
+            onnavigate={(id) => (id === card.map.id ? ongo(id) : void backend.showPlace("maps", id))}
+          />
+        {/key}
+      </div>
+    {:else}
     <div class="body" class:beside style:--aspect={aspect}>
       <div class="pic" class:shown={pictured}>
         {#key card.map.id}<Pic kind="mapview" id={card.map.id} size={null} onstate={showPicture} />{/key}
         {#if portal && pictured}
-          <span class="portal" class:westward={portal.x > .55} style:left="{portal.x * 100}%" style:top="{portal.y * 100}%"><span>{exitLabel}</span></span>
+          <span class="portal" style:left="{portal.x * 100}%" style:top="{portal.y * 100}%"></span>
+        {/if}
+        {#if pictured}
+          <button
+            class="enlarge"
+            aria-label="Enlarge the map"
+            title="Enlarge the map"
+            onclick={() => openBigMap(card.map.id, step && portal ? { portal: step.travel ? null : step.portal, to: portal.id } : null)}
+          ></button>
         {/if}
       </div>
       <div class="info">
-        {#if !webDesk}{@render heading()}{/if}
+        {@render heading()}
         {#if exits.length}
           <div class="group">
             <span class="lab">Ways out</span>
@@ -180,6 +221,7 @@
         {/if}
       </div>
     </div>
+    {/if}
   {:else if reading}
     <div class="name">{reading.name}</div>
     <p class="quiet">Its monsters and drops show once the map data has it.</p>
@@ -192,6 +234,48 @@
 </TitledCard>
 
 <style>
+  .at {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: var(--space-2);
+  }
+
+  .at .who {
+    flex: 1 1 240px;
+    min-width: 0;
+  }
+
+  /* "Add a note" sits beside Save and looks like it; a written note takes the full width. */
+  .at :global(.notes) {
+    order: 2;
+    flex-basis: 100%;
+    margin: 0;
+  }
+
+  .at :global(.notes.bare) {
+    order: 0;
+    flex-basis: auto;
+  }
+
+  .at :global(.notes.bare .btn) {
+    height: 26px;
+    border: 1px solid var(--border-strong);
+    background: var(--surface-2);
+    font-size: var(--text-xs);
+  }
+
+  /* Section headings here are a rule and a word: a filled bar reads like a box to type in. */
+  .details :global(.section > .head) {
+    padding-left: 0;
+    border: 0;
+    border-top: 1px solid var(--border);
+    border-radius: 0;
+    background: none;
+    padding-top: var(--space-2);
+    min-height: 32px;
+  }
+
   .body {
     display: flex;
     flex-direction: column;
@@ -224,22 +308,14 @@
   }
   .portal {
     position: absolute;
-    width: 13px; height: 13px;
+    width: 16px; height: 16px;
     transform: translate(-50%, -50%);
     border: 3px solid var(--accent);
     border-radius: 50%;
-    box-shadow: 0 0 0 2px #201709;
+    box-shadow: 0 0 0 2px #201709, 0 0 12px 5px color-mix(in srgb, var(--accent) 65%, transparent);
     background: #513713;
     pointer-events: none;
   }
-  .portal span {
-    position: absolute; left: calc(100% + 4px); top: 50%;
-    transform: translateY(-50%);
-    padding: 2px 6px; border-radius: 4px;
-    background: #674313; color: #fff3d9; white-space: nowrap;
-    font-size: var(--text-xs); font-weight: var(--weight-strong);
-  }
-  .portal.westward span { left: auto; right: calc(100% + 4px); }
   .pic {
     position: relative;
     display: none;
@@ -267,6 +343,17 @@
 
   .pic :global(img) {
     display: block;
+  }
+
+  /* The whole picture opens the large view. */
+  .enlarge {
+    position: absolute;
+    inset: 0;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius);
+    background: transparent;
+    cursor: zoom-in;
   }
 
   :global(:where(html[data-theme^="website-"])) .pic :global(img) {
@@ -318,6 +405,19 @@
     color: var(--faint);
   }
 
+  .place {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--ref-map);
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .place:hover {
+    text-decoration: underline;
+  }
+
   .chips .town {
     background: var(--accent-soft);
     color: var(--accent-text);
@@ -326,6 +426,17 @@
   .chips .seen {
     background: var(--warn-soft);
     color: var(--warn);
+  }
+
+  /* In the website's dotted line, colour alone marks these: a fill with no padding crowds the word. */
+  :global(:where(html[data-theme^="website-"])) .chips .town,
+  :global(:where(html[data-theme^="website-"])) .chips .seen {
+    background: none;
+  }
+
+  /* Colour on that line means a link, which Town isn't. */
+  :global(:where(html[data-theme^="website-"])) .chips .town {
+    color: var(--muted);
   }
 
   .group {

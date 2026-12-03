@@ -21,7 +21,7 @@
   import MapDataPanel from "../map/MapDataPanel.svelte";
   import MapDetailsView from "../map/MapDetailsView.svelte";
   import { backend } from "$lib/api";
-  import { formatCompact, formatDuration, mapLabel } from "$lib/format";
+  import { formatDuration, mapLabel } from "$lib/format";
   import { isWeb } from "$lib/platform";
   import { live } from "$lib/readings.svelte";
   import { longEnough } from "$lib/training";
@@ -224,10 +224,9 @@
         {#if details.map.street}<p class="street">{details.map.street}</p>{/if}
         <h3 class="name">{details.map.name} <GoButton place={mapPlace(details.map)} /></h3>
         <p class="save-row"><SaveSpot mapId={details.map.id} name={details.map.name} text /></p>
-        {#if played}
-          <p class="played tabular">
-            Your session here: {formatDuration(played.activeSeconds)}{#if longEnough(played)}{` · ${formatCompact(played.expPerHour)} EXP/hr · ${formatCompact(played.mesosPerHour)} mesos/hr`}{/if}
-          </p>
+        <!-- From ten minutes on, "Your play here" below has the session. -->
+        {#if played && !longEnough(played)}
+          <p class="played tabular">Your session here: {formatDuration(played.activeSeconds)}</p>
         {/if}
         {#if doubtful && here && live.analysis?.map}
           <p class="doubt">

@@ -1,6 +1,7 @@
 // What the Character tab and the item check share with the editor window.
 
 import { backend } from "./api";
+import { characters } from "./characters.svelte";
 import { mapData, watchMapData } from "./mapdata.svelte";
 import type { BaseStat } from "./types";
 
@@ -40,7 +41,7 @@ export const wornKey = (name: string) => name.replace(/\s*\(\+\d+\)\s*$/, "").tr
 
 async function loadWorn() {
   try {
-    const plan = await backend.activeBuild(null);
+    const plan = await backend.activeBuild(characters.active);
     const pieces = plan?.build.start.pieces ?? [];
     worn.ids = pieces.map((p) => p.item).filter((id): id is number => id != null);
     worn.names = pieces.map((p) => wornKey(p.name));
@@ -59,6 +60,7 @@ export function watchWorn() {
     $effect(() => {
       void mapData.status?.ready;
       void mapData.status?.dataUpdatedAt;
+      void characters.active;
       void loadWorn();
     });
   });

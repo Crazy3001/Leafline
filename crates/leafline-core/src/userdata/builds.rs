@@ -60,7 +60,8 @@ impl UserData {
         self.conn.query_row(&sql, [id], from_row).optional()?.map(with_body).transpose()
     }
 
-    /// The build for `character`, or else the one used last.
+    /// The build for `character`, or else the one used last that is tied to nobody: another
+    /// character's build, and the gear in it, is never theirs. With no character, the one used last.
     pub fn active_build(&self, character: Option<&str>) -> Result<Option<Build>> {
         if let Some(character) = character {
             let sql = format!(
@@ -70,7 +71,8 @@ impl UserData {
                 return with_body(found).map(Some);
             }
         }
-        let sql = format!("SELECT {COLUMNS} FROM builds ORDER BY used_at DESC, id DESC LIMIT 1");
+        let free = if character.is_some() { "WHERE character IS NULL" } else { "" };
+        let sql = format!("SELECT {COLUMNS} FROM builds {free} ORDER BY used_at DESC, id DESC LIMIT 1");
         self.conn.query_row(&sql, [], from_row).optional()?.map(with_body).transpose()
     }
 
@@ -158,6 +160,9 @@ mod tests {
         assert_eq!(db.active_build(None).unwrap().unwrap().id, free);
         db.use_build(moss, 300).unwrap();
         assert_eq!(db.active_build(None).unwrap().unwrap().id, moss);
+        assert_eq!(db.active_build(Some("Stranger")).unwrap().unwrap().id, free, "never another's");
+        db.delete_build(free).unwrap();
+        assert_eq!(db.active_build(Some("Stranger")).unwrap(), None);
     }
 
     #[test]

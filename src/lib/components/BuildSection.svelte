@@ -11,6 +11,9 @@
 
   import AdvancementChecklist from "./AdvancementChecklist.svelte";
   import CharacterStats from "./CharacterStats.svelte";
+  import EquipmentPanel from "./item/EquipmentPanel.svelte";
+  import ProgressCard from "./ProgressCard.svelte";
+  import type { SheetExtra } from "$lib/sheet";
   import MapDataPanel from "./map/MapDataPanel.svelte";
   import { backend } from "$lib/api";
   import { STATS, buildState, statLabel, watchBuilds } from "$lib/builds.svelte";
@@ -26,14 +29,17 @@
     character = null,
     glance = false,
     whole = false,
+    extra,
   }: {
     /** Read from the HUD or the session. */
     level: number | null;
     character?: string | null;
     /** A pinned window's short form: this level's to-do and the next advancement, nothing to browse. */
     glance?: boolean;
-    /** Room for every part at once, as in the desk view: no chips, the parts side by side. */
+    /** The desk view's Me page: what to do now and gear in a wide column, stats and skills beside. */
     whole?: boolean;
+    /** The desk view's mesos and look hint, for the Stats card. */
+    extra?: SheetExtra;
   } = $props();
 
   /** How many later levels with something to do are shown. */
@@ -79,8 +85,6 @@
   const step = $derived(steps.findLast((s) => s.level <= at) ?? steps[0] ?? null);
   const hasWork = (s: LevelStep) => s.ap.length > 0 || s.sp.length > 0 || s.advance != null;
   const coming = $derived(steps.filter((s) => s.level > at && hasWork(s)).slice(0, COMING));
-  /** Coming up as shown: where the Gear card sits beside it, only levels that spend SP or AP or advance. */
-  const comingShown = $derived(whole ? steps.filter((s) => s.level > at && (s.advance || s.sp.length || s.ap.length)).slice(0, COMING) : coming);
   const advance = $derived(steps.find((s) => s.level > at && s.advance));
   /** The timeline: the last couple of milestones behind, this level's step, and the next few with something to do. */
   const railSteps = $derived.by(() => {
@@ -94,6 +98,13 @@
   /** The advancement the checklist is for: the next one, or this level's until the next level. */
   const nextAdvance = $derived(steps.find((s) => s.level >= at && s.advance));
   const warnings = $derived(plan?.expansion.problems.filter((p) => p.severity === "warning") ?? []);
+  // The desk view's timeline: the level picked on it, else the next one with something to do.
+  let pickedLevel = $state<number | null>(null);
+  const shownStep = $derived(railSteps.find((s) => s.level === pickedLevel) ?? railSteps.find((s) => step && s.level > step.level) ?? null);
+  /** The job advancement is this level's or the next one's: its checklist shows unasked. */
+  const advanceSoon = $derived(nextAdvance != null && nextAdvance.level - at <= 1);
+  const spTotal = (s: LevelStep) => s.sp.reduce((n, g) => n + g.to - g.from, 0);
+  const apTotal = (s: LevelStep) => s.ap.reduce((n, g) => n + g.amount, 0);
   const past = $derived(level != null && steps.length > 0 && level > steps[steps.length - 1].level);
 
   // What to spend, the next job advancement and gear each get a view of their own, so the tab
@@ -169,6 +180,9 @@
     }
     return [...totals].filter(([, value]) => value !== 0).map(([label, value]) => ({ label, value }));
   });
+
+  /** How far up a slot's way the Me page lists before pointing to the editor. */
+  const WAY_SHOWN = 5;
 
   /** Slot names as the game's equip window shows them. */
   const SLOT_NAMES: Record<string, string> = { Glove: "Gloves", Earring: "Earrings" };
@@ -366,7 +380,7 @@
                   >
                 </span>
               {:else}
-                <span class="none">Nothing worn</span>
+                <span class="none">Not added</span>
               {/if}
             </div>
             {/if}
@@ -502,207 +516,27 @@
   </div>
 {/snippet}
 
-{#if glance}
-  <!-- Nothing to set up or browse in a pinned window: without a plan, it stays out of the way. -->
-  {#if ready && plan && step}
-    <section class="build" aria-label="Build plan">
-      <header class="head">
-        <span class="title">Build</span>
-        <span class="plan" use:clipped>{plan.build.name}</span>
-      </header>
-      {@render todo(step)}
-      {#if advance}
-        <p class="next">
-          Next job advancement: <strong>{advance.advance}</strong> at Lv {advance.level}
-        </p>
-      {/if}
-      {#if warnings.length}
-        <button class="link warn-line" onclick={() => openPlanner()}>
-          {warnings.length === 1 ? "1 thing to fix" : `${warnings.length} things to fix`} in this plan
-        </button>
-      {/if}
-    </section>
+<!-- What one level of the plan adds, then the total it makes: "Double Stab +3 (4)". -->
+{#snippet gains(s: LevelStep)}
+  {#if s.advance}<span class="advance">{s.advance}</span>{/if}
+  {#each s.sp as gain (gain.skillId)}<span><Ref kind="skill" id={gain.skillId} name={gain.name} /> <span class="tabular">+{gain.to - gain.from}</span> <span class="total tabular">({gain.to})</span></span>{/each}
+  {#each s.ap as gain (gain.stat)}<span>{statLabel(gain.stat)} <span class="tabular">+{gain.amount}</span> <span class="total tabular">({gain.total})</span></span>{/each}
+{/snippet}
+
+{#snippet warningList()}
+  {#if warnings.length}
+    <h4 class="warn-title">{warnings.length === 1 ? "1 thing to fix" : `${warnings.length} things to fix`}</h4>
+    <ul class="warnings">
+      {#each warnings.slice(0, 3) as problem (problem.message)}<li>{problem.message}</li>{/each}
+    </ul>
+    {#if warnings.length > 3}<button class="link" onclick={() => openPlanner()}>See all in the editor</button>{/if}
   {/if}
-{:else}
-<section class="build full" aria-label="Build plan">
-  {#if whole && (!ready || (!error && loaded && !plan))}
-    <!-- No plan yet, in the desk view: the build and the stats as a card each, like the filled view. -->
-    <div class="parts">
-      <div class="part">
-        <h4 class="part-title">Build</h4>
-        {#if !ready}
-          <p class="lead">Plan your AP and SP level by level. Builds use the skills and equipment in the map data.</p>
-          <MapDataPanel compact />
-        {:else}
-          <p class="lead">No build yet. Pick a job and your goals, and Leafline lays them out level by level.</p>
-          <button class="btn primary start" onclick={() => openPlanner()}><Pencil size={13} />Plan a build</button>
-        {/if}
-      </div>
-      <div class="part"><h4 class="part-title">Stats</h4><CharacterStats {character} /></div>
-    </div>
-  {:else}
-  <header class="head strip">
-    <span class="title strip-title">Build</span>
-    {#if plan && step}<span class="plan" use:clipped>{plan.build.name}</span>{/if}
-    {#if plan && step}
-      <span class="tools">
-{#if can.liveReading}<button
-          class="link"
-          use:tip={`Read your Character Stat and Skill windows${keyHint('ReadCharacter')}`}
-          onclick={() => backend.readCharacter()}><RefreshCw size={12} />Read stats</button
-        >{/if}
-        <button class="link" onclick={() => openPlanner()}><Pencil size={12} />Edit</button>
-      </span>
-    {/if}
-  </header>
+{/snippet}
 
-  {#if !ready}
-    <p class="lead">Plan your AP and SP level by level. Builds use the skills and equipment in the map data.</p>
-    <MapDataPanel compact />
-    <h4 class="sub">Stats</h4>
-    <CharacterStats {character} figures={!whole} />
-  {:else if error}
-    <p class="lead">{error}</p>
-  {:else if loaded && !plan}
-    <p class="lead">
-      No build yet. Pick a job and your goals, and Leafline lays them out level by level.
-    </p>
-    <button class="btn primary" onclick={() => openPlanner()}><Pencil size={13} />Plan a build</button>
-    <h4 class="sub">Stats</h4>
-    <CharacterStats {character} figures={!whole} />
-  {:else if plan && step}
-    {#snippet planPart()}
-    {@render todo(step)}
-
-    {#if !whole}
-    <h4 class="sub">Your stats by the plan</h4>
-    {#if !statsKnown}
-      <p class="quiet-line">
-        Not read yet, so the plan counts from zero. Open your Character Stat and Skill windows in game, or press Read stats.
-      </p>
-    {/if}
-    <dl class="stats">
-      {#each STATS as stat (stat.id)}
-        <div>
-          <dt>{stat.label}</dt>
-          <dd class="tabular">
-            {#if statsKnown && gearBonus?.[stat.id]}
-              <!-- The total the game shows, then what you put in and what your gear adds. -->
-              {step.stats[stat.id] + gearBonus[stat.id]}
-              <span class="gear" use:tip={`${step.stats[stat.id]} you put in, +${gearBonus[stat.id]} from gear as the Character Stat window last showed it`}
-                >+{gearBonus[stat.id]} gear</span
-              >
-            {:else}
-              {statsKnown ? step.stats[stat.id] : "—"}
-            {/if}
-          </dd>
-        </div>
-      {/each}
-    </dl>
-    {/if}
-
-    {#if comingShown.length}
-      <h4 class="sub">Coming up</h4>
-        <ul class="coming">
-          {#each comingShown as s (s.level)}
-            <li>
-              <span class="when tabular">Lv {s.level}</span>
-              <span class="what">
-                {#if s.advance}<span class="advance">{s.advance}</span>{/if}
-                <!-- What the level adds, then the total it makes: "Double Stab +3 (4)". -->
-                {#each s.sp as gain (gain.skillId)}<span><Ref kind="skill" id={gain.skillId} name={gain.name} /> <span class="tabular">+{gain.to - gain.from}</span> <span class="total tabular">({gain.to})</span></span>{/each}
-                {#each s.ap as gain (gain.stat)}<span>{statLabel(gain.stat)} <span class="tabular">+{gain.amount}</span> <span class="total tabular">({gain.total})</span></span>{/each}
-                {#if !whole}{#each s.gear as name (name)}<Ref kind="item" name={name} />{/each}{/if}
-              </span>
-            </li>
-          {/each}
-        </ul>
-    {/if}
-
-    {#if (nextGear && !whole) || advance}
-      <h4 class="sub">Next</h4>
-      <ul class="coming">
-        {#if nextGear && !whole}
-          <li>
-            <span class="when tabular">Lv {nextGear.level}</span>
-            <span class="what"
-              ><span>New gear:</span>{#each nextGear.gear as name (name)}<Ref kind="item" {name} />{/each}</span
-            >
-          </li>
-        {/if}
-        {#if advance}
-          <li>
-            <span class="when tabular">Lv {advance.level}</span>
-            <span class="what"><span class="advance">{advance.advance}</span></span>
-          </li>
-        {/if}
-      </ul>
-    {/if}
-
-    {#if warnings.length}
-      <h4 class="warn-title">{warnings.length === 1 ? "1 thing to fix" : `${warnings.length} things to fix`}</h4>
-      <ul class="warnings">
-        {#each warnings.slice(0, 3) as problem (problem.message)}<li>{problem.message}</li>{/each}
-      </ul>
-      {#if warnings.length > 3}<button class="link" onclick={() => openPlanner()}>See all in the editor</button>{/if}
-    {/if}
-    {/snippet}
-    {#snippet advancePart()}
-      {#if plan && nextAdvance?.advance && plan.build.plan.job}
-      <p class="next">
-        <strong>{nextAdvance.advance}</strong> at Lv {nextAdvance.level}
-      </p>
-      <AdvancementChecklist
-        job={plan.build.plan.job}
-        tier={nextAdvance.advance.startsWith("1st") ? 1 : 2}
-        at={nextAdvance.level}
-        {level}
-        {character}
-      />
-      {/if}
-    {/snippet}
-    {#snippet statsPart()}
-    <CharacterStats character={character ?? plan?.build.character ?? null} showRead={false} figures={!whole} />
-    {/snippet}
-    {#snippet tiles(o: Outfit)}
-      <!-- One tile per equip slot: what is worn there and the plan's next piece for it. -->
-      <ul class="tiles">
-        {#each o.slots as row (row.slot)}
-          {@const piece = row.wearing}
-          <li class="tile" class:empty={!piece}>
-            <span class="tile-slot">{slotName(row.slot)}</span>
-            {#if piece}
-              <span class="tile-name">{#if piece.item != null}<Ref kind="item" id={piece.item} name={piece.name} />{:else}{piece.name}{/if}</span>
-              <span class="tile-meta tabular">
-                {#if piece.level != null}Lv {piece.level}{/if}{#if piece.upgrades}<span class="sep">{" · "}</span>+{piece.upgrades}{/if}{#if piece.slotsLeft != null}<span class="sep">{" · "}</span>{piece.slotsLeft} slots left{/if}
-              </span>
-            {:else}
-              <span class="tile-none">Nothing worn</span>
-            {/if}
-            {#if row.next}
-              <span class="tile-next"><span class="faint">Plan's next</span> <Ref kind="item" id={row.next.item.id} name={row.next.item.name} />{#if row.next.level != null}<span class="tabular faint">{" · Lv "}{row.next.level}</span>{/if}</span>
-            {/if}
-          </li>
-        {/each}
-      </ul>
-    {/snippet}
-    {#snippet gearList()}
-    <!--
-      Gear slot by slot, as the equip window has it: what you wear (its own stats, scrolls and all,
-      which can be put right here), the plan's next goal for the slot, and the best you can wear
-      now when it beats what you wear.
-    -->
-    {#if outfit}
-      {#if !plan?.build.start.pieces?.length}
-        <p class="quiet-line">
-          Check what you wear in game{keyHint("ReadItem")} and press <strong>I'm wearing this</strong>, or put it on by name below.
-        </p>
-      {/if}
-      <ul class="outfit">
-        {#each outfit.slots as row (row.slot)}
-          <li>
-            <h5 class="slot-name">{slotName(row.slot)}</h5>
-            {@render wearing(row)}
+<!-- One slot's gear: what you wear (which can be put right here), the plan's next goal, and the
+     best you can wear now when it beats what you wear. -->
+{#snippet slotRows(row: Outfit["slots"][number], countLater = true)}
+  {@render wearing(row)}
 
             {#if row.suggested}
               {@const pick = row.suggested}
@@ -762,62 +596,338 @@
             {/if}
             {#if row.next}
               <p class="piece-line">
-                {gives(row.next.item as ItemRecord, 3)}{#if row.later}<span class="sep">{" · "}</span><button class="link later" onclick={() => openPlanner()}
+                {gives(row.next.item as ItemRecord, 3)}{#if countLater && row.later}<span class="sep">{" · "}</span><button class="link later" onclick={() => openPlanner()}
                     >{row.later} more {row.later === 1 ? "step" : "steps"} after it</button
                   >{/if}
               </p>
             {/if}
-          </li>
-        {/each}
-      </ul>
-      {#if gearTotals.length}
-        <p class="quiet-line totals tabular">
-          <strong>Your gear adds</strong>
-          {#each gearTotals as total, k}{#if k}<span class="sep">{" · "}</span>{/if}<span class="nowrap">{total.label} {total.value > 0 ? "+" : ""}{total.value}</span>{/each}
-        </p>
+{/snippet}
+
+{#snippet totals()}
+  {#if gearTotals.length}
+    <p class="quiet-line totals tabular">
+      <strong>Your gear adds</strong>
+      {#each gearTotals as total, k}{#if k}<span class="sep">{" · "}</span>{/if}<span class="nowrap">{total.label} {total.value > 0 ? "+" : ""}{total.value}</span>{/each}
+    </p>
+  {/if}
+{/snippet}
+
+<!-- Beside the equipment window: this slot now, and its way up to the end of the plan. -->
+{#snippet slotDetail(row: Outfit["slots"][number])}
+  <!-- The path opens with the piece already shown as Next, so that one is left out. -->
+  {@const steps = (outfit?.paths.find((p) => p.slot === row.slot)?.steps ?? []).filter((s) => s.item.id !== row.next?.item.id)}
+  <div class="slot-detail">
+    <div class="slot-cols">
+      <div class="slot-now">{@render slotRows(row, !steps.length)}</div>
+      {#if steps.length}
+        <div class="way">
+          <h4 class="way-title">Later upgrades</h4>
+          <ol>
+            {#each steps.slice(0, WAY_SHOWN) as s (s.item.id)}
+              <li>
+                <span class="way-lv tabular">Lv {s.level}</span>
+                <span class="way-what">
+                  <Ref kind="item" id={s.item.id} name={s.item.name} />
+                  <span class="piece-line">{gives(s.item, 3)}</span>
+                </span>
+                {#if s.planned}
+                  <button class="icon-btn xs remove" use:tip={"Remove goal"} aria-label="Stop aiming for {s.item.name}" onclick={() => setGoal(s.item.id, false)}
+                    ><X size={12} /></button
+                  >
+                {:else}
+                  <button class="icon-btn xs remove" use:tip={"Aim for this"} aria-label="Aim for {s.item.name}" onclick={() => setGoal(s.item.id, true)}
+                    ><Plus size={12} /></button
+                  >
+                {/if}
+              </li>
+            {/each}
+          </ol>
+          {#if steps.length > WAY_SHOWN}<button class="link later" onclick={() => openPlanner()}>{steps.length - WAY_SHOWN} more in the editor</button>{/if}
+        </div>
       {/if}
+    </div>
+  </div>
+{/snippet}
+
+<!-- The desk view's Now card: this level's points, the job advancement and the levels after. -->
+{#snippet nowCard()}
+  {#if !ready}
+    <h4 class="part-title">Build</h4>
+    <p class="lead">Plan your AP and SP level by level. Builds use the skills and equipment in the map data.</p>
+    <MapDataPanel compact />
+  {:else if error}
+    <h4 class="part-title">Build</h4>
+    <p class="lead">{error}</p>
+  {:else if loaded && !plan}
+    <h4 class="part-title">Build</h4>
+    <p class="lead">No build yet. Pick a job and your goals, and Leafline lays them out level by level.</p>
+    <button class="btn primary start" onclick={() => openPlanner()}><Pencil size={13} />Plan a build</button>
+    <!-- What the button leads to, in outline: no numbers, since the plan makes those. -->
+    <h5 class="preview-title">What a plan shows</h5>
+    <ul class="preview">
+      <li><b>This level</b><span>Which stats and skills get your points</span></li>
+      <li><b>Coming up</b><span>The next levels on a timeline</span></li>
+      <li><b>Job advance</b><span>What you need, and at which level</span></li>
+      <li><b>Gear</b><span>What to aim for next, slot by slot</span></li>
+    </ul>
+  {:else if plan && step}
+    <header class="now-head">
+      <h4 class="part-title">Level up</h4>
+      <span class="plan" use:clipped>{plan.build.name}</span>
+      <span class="tools">
+        {#if can.liveReading}<button class="link" use:tip={`Read your Character Stat and Skill windows${keyHint("ReadCharacter")}`}
+          onclick={() => backend.readCharacter()}><RefreshCw size={12} />Read stats</button>{/if}
+        <button class="link" onclick={() => openPlanner()}><Pencil size={12} />Edit</button>
+      </span>
+    </header>
+    {#if !statsKnown}
+      <p class="quiet-line">Your stats aren't read yet, so the plan counts from zero. Open your Character Stat and Skill windows in game.</p>
     {/if}
-    {/snippet}
-    {#snippet gearPart()}
-      {#if whole && outfit}
-        {@render tiles(outfit)}
-        <details class="gear-more">
-          <summary>Each slot in detail, goals and fixes</summary>
-          {@render gearList()}
-        </details>
-      {:else}
-        {@render gearList()}
+    <div class="now-grid">
+      <div class="now-col">
+        {@render todo(step)}
+        {@render warningList()}
+      </div>
+      {#if canAdvance && nextAdvance?.advance && plan.build.plan.job}
+        {#snippet checklist()}
+          <AdvancementChecklist job={plan!.build.plan.job!} tier={nextAdvance!.advance!.startsWith("1st") ? 1 : 2} at={nextAdvance!.level} {level} {character} />
+        {/snippet}
+        {#if advanceSoon}
+          <div class="now-col">
+            <h5 class="advance-title">{nextAdvance.advance} at Lv {nextAdvance.level}</h5>
+            {@render checklist()}
+          </div>
+        {:else}
+          <details class="now-col later-advance">
+            <summary>Next job advancement: {nextAdvance.advance} at Lv {nextAdvance.level}</summary>
+            {@render checklist()}
+          </details>
+        {/if}
       {/if}
-      {@render putOn()}
-    {/snippet}
-    {#snippet timeline()}
-      <!-- The plan's milestones: where the character has been, where they are, what the plan has next. -->
+    </div>
+    {#if railSteps.length > 1}
+      <!-- The plan's milestones: pick one to see what it spends. -->
       <ol class="rail" aria-label="Build timeline">
         {#each railSteps as s (s.level)}
-          <li class="node" class:done={s.level < (step?.level ?? 0)} class:here={s === step}>
-            <span class="dot" aria-hidden="true"></span>
-            <span class="node-lv tabular">Lv {s.level}</span>
-            <span class="node-what">
-              {#if s.advance}<b>{s.advance}</b>{/if}
-              {#each s.ap as gain (gain.stat)}<span>{statLabel(gain.stat)} <span class="tabular">+{gain.amount}</span></span>{/each}
-              {#each s.sp.slice(0, 2) as gain (gain.skillId)}<span>{gain.name} <span class="tabular">+{gain.to - gain.from}</span></span>{/each}
-              {#if s.sp.length > 2}<span class="faint">+{s.sp.length - 2} more skills</span>{/if}
-            </span>
+          <li class="node" class:done={s.level < step.level} class:here={s === step} class:picked={s === shownStep}>
+            <button aria-pressed={s === shownStep} onclick={() => (pickedLevel = s.level)}>
+              <span class="dot" aria-hidden="true"></span>
+              <span class="node-lv tabular">Lv {s.level}</span>
+              <span class="node-what">
+                {#if s.advance}<b>{s.advance}</b>{/if}
+                {#if s.sp.length}<span class="tabular">+{spTotal(s)} SP</span>{/if}
+                {#if s.ap.length}<span class="tabular">+{apTotal(s)} AP</span>{/if}
+                {#if !hasWork(s)}<span class="faint">Nothing</span>{/if}
+              </span>
+            </button>
           </li>
         {/each}
       </ol>
-    {/snippet}
-    {#if whole}
-      <!-- Room for every part at once, as in the desk view: side by side where it fits. -->
-      <div class="parts">
-        {#if railSteps.length}<div class="part span"><h4 class="part-title">Build timeline</h4>{@render timeline()}</div>{/if}
-        <div class="part span"><h4 class="part-title">Gear</h4>{@render gearPart()}</div>
-        <div class="part"><h4 class="part-title">Stats</h4>{@render statsPart()}</div>
-        <div class="part"><h4 class="part-title">Level up</h4>{@render planPart()}</div>
-        <div class="part"><h4 class="part-title">Skills</h4>{@render skillsView()}</div>
-        {#if canAdvance && nextAdvance?.advance && plan.build.plan.job}<div class="part"><h4 class="part-title">Job advance</h4>{@render advancePart()}</div>{/if}
+      {#if shownStep}
+        <div class="picked-step" aria-live="polite">
+          <span class="when tabular">Lv {shownStep.level}</span>
+          <span class="what">
+            {@render gains(shownStep)}
+            {#if shownStep.gear.length}<span class="faint">New gear:</span>{#each shownStep.gear as name (name)}<Ref kind="item" {name} />{/each}{/if}
+            {#if !hasWork(shownStep) && !shownStep.gear.length}<span class="faint">Nothing to spend</span>{/if}
+          </span>
+        </div>
+      {/if}
+    {/if}
+    {#if plan.build.guide}
+      <button class="credit" onclick={() => backend.openGuide(plan!.build.guide)}><ExternalLink size={11} />Open guide</button>
+    {/if}
+  {/if}
+{/snippet}
+
+{#if glance}
+  <!-- Nothing to set up or browse in a pinned window: without a plan, it stays out of the way. -->
+  {#if ready && plan && step}
+    <section class="build" aria-label="Build plan">
+      <header class="head">
+        <span class="title">Build</span>
+        <span class="plan" use:clipped>{plan.build.name}</span>
+      </header>
+      {@render todo(step)}
+      {#if advance}
+        <p class="next">
+          Next job advancement: <strong>{advance.advance}</strong> at Lv {advance.level}
+        </p>
+      {/if}
+      {#if warnings.length}
+        <button class="link warn-line" onclick={() => openPlanner()}>
+          {warnings.length === 1 ? "1 thing to fix" : `${warnings.length} things to fix`} in this plan
+        </button>
+      {/if}
+    </section>
+  {/if}
+{:else if whole}
+<section class="build full me-frame" aria-label="Build plan">
+  <div class="me">
+    <div class="me-main">
+      <div class="part me-now">{@render nowCard()}</div>
+      <div class="part me-gear">
+        <h4 class="part-title">Gear</h4>
+        <EquipmentPanel bare outfit={plan ? (outfit?.slots ?? null) : null} plan={slotDetail} />
+        {#if plan && outfit}
+          {@render totals()}
+          {@render putOn()}
+        {/if}
       </div>
-    {:else}
+      <div class="part me-progress"><ProgressCard /></div>
+    </div>
+    <div class="me-side">
+      <div class="part me-stats">
+        <h4 class="part-title">Stats</h4>
+        <CharacterStats character={character ?? plan?.build.character ?? null} showRead={false} part="stats" sheetView {extra} />
+      </div>
+      <div class="part me-buffs"><CharacterStats character={character ?? plan?.build.character ?? null} showRead={false} part="buffs" sheetView /></div>
+      {#if plan && step}<div class="part me-skills"><h4 class="part-title">Skills</h4>{@render skillsView()}</div>{/if}
+    </div>
+  </div>
+</section>
+{:else}
+<section class="build full" aria-label="Build plan">
+  <header class="head strip">
+    <span class="title strip-title">Build</span>
+    {#if plan && step}<span class="plan" use:clipped>{plan.build.name}</span>{/if}
+    {#if plan && step}
+      <span class="tools">
+{#if can.liveReading}<button
+          class="link"
+          use:tip={`Read your Character Stat and Skill windows${keyHint('ReadCharacter')}`}
+          onclick={() => backend.readCharacter()}><RefreshCw size={12} />Read stats</button
+        >{/if}
+        <button class="link" onclick={() => openPlanner()}><Pencil size={12} />Edit</button>
+      </span>
+    {/if}
+  </header>
+
+  {#if !ready}
+    <p class="lead">Plan your AP and SP level by level. Builds use the skills and equipment in the map data.</p>
+    <MapDataPanel compact />
+    <h4 class="sub">Stats</h4>
+    <CharacterStats {character} />
+  {:else if error}
+    <p class="lead">{error}</p>
+  {:else if loaded && !plan}
+    <p class="lead">
+      No build yet. Pick a job and your goals, and Leafline lays them out level by level.
+    </p>
+    <button class="btn primary" onclick={() => openPlanner()}><Pencil size={13} />Plan a build</button>
+    <h4 class="sub">Stats</h4>
+    <CharacterStats {character} />
+  {:else if plan && step}
+    {#snippet planPart()}
+    {@render todo(step)}
+
+    <h4 class="sub">Your stats by the plan</h4>
+    {#if !statsKnown}
+      <p class="quiet-line">
+        Not read yet, so the plan counts from zero. Open your Character Stat and Skill windows in game, or press Read stats.
+      </p>
+    {/if}
+    <dl class="stats">
+      {#each STATS as stat (stat.id)}
+        <div>
+          <dt>{stat.label}</dt>
+          <dd class="tabular">
+            {#if statsKnown && gearBonus?.[stat.id]}
+              <!-- The total the game shows, then what you put in and what your gear adds. -->
+              {step.stats[stat.id] + gearBonus[stat.id]}
+              <span class="gear" use:tip={`${step.stats[stat.id]} you put in, +${gearBonus[stat.id]} from gear as the Character Stat window last showed it`}
+                >+{gearBonus[stat.id]} gear</span
+              >
+            {:else}
+              {statsKnown ? step.stats[stat.id] : "—"}
+            {/if}
+          </dd>
+        </div>
+      {/each}
+    </dl>
+
+    {#if coming.length}
+      <h4 class="sub">Coming up</h4>
+        <ul class="coming">
+          {#each coming as s (s.level)}
+            <li>
+              <span class="when tabular">Lv {s.level}</span>
+              <span class="what">
+                {@render gains(s)}
+                {#each s.gear as name (name)}<Ref kind="item" name={name} />{/each}
+              </span>
+            </li>
+          {/each}
+        </ul>
+    {/if}
+
+    {#if nextGear || advance}
+      <h4 class="sub">Next</h4>
+      <ul class="coming">
+        {#if nextGear}
+          <li>
+            <span class="when tabular">Lv {nextGear.level}</span>
+            <span class="what"
+              ><span>New gear:</span>{#each nextGear.gear as name (name)}<Ref kind="item" {name} />{/each}</span
+            >
+          </li>
+        {/if}
+        {#if advance}
+          <li>
+            <span class="when tabular">Lv {advance.level}</span>
+            <span class="what"><span class="advance">{advance.advance}</span></span>
+          </li>
+        {/if}
+      </ul>
+    {/if}
+
+    {@render warningList()}
+    {/snippet}
+    {#snippet advancePart()}
+      {#if plan && nextAdvance?.advance && plan.build.plan.job}
+      <p class="next">
+        <strong>{nextAdvance.advance}</strong> at Lv {nextAdvance.level}
+      </p>
+      <AdvancementChecklist
+        job={plan.build.plan.job}
+        tier={nextAdvance.advance.startsWith("1st") ? 1 : 2}
+        at={nextAdvance.level}
+        {level}
+        {character}
+      />
+      {/if}
+    {/snippet}
+    {#snippet statsPart()}
+    <CharacterStats character={character ?? plan?.build.character ?? null} showRead={false} />
+    {/snippet}
+    {#snippet recordGear()}
+      <p class="quiet-line">
+        Check what you wear in game{keyHint("ReadItem")} and press <strong>I'm wearing this</strong>, or put it on by name below.
+      </p>
+    {/snippet}
+    {#snippet gearList()}
+    <!--
+      Gear slot by slot, as the equip window has it: what you wear (its own stats, scrolls and all,
+      which can be put right here), the plan's next goal for the slot, and the best you can wear
+      now when it beats what you wear.
+    -->
+    {#if outfit}
+      {#if !plan?.build.start.pieces?.length}{@render recordGear()}{/if}
+      <ul class="outfit">
+        {#each outfit.slots as row (row.slot)}
+          <li>
+            <h5 class="slot-name">{slotName(row.slot)}</h5>
+            {@render slotRows(row)}
+          </li>
+        {/each}
+      </ul>
+      {@render totals()}
+    {/if}
+    {/snippet}
+    {#snippet gearPart()}
+      {@render gearList()}
+      {@render putOn()}
+    {/snippet}
     <div class="views"><Segmented label="Build view" options={views} value={shown} stretch size="sm" onchange={pickView} /></div>
     {#if shown === "plan"}
       {@render planPart()}
@@ -830,7 +940,6 @@
     {:else}
       {@render gearPart()}
     {/if}
-    {/if}
 
     <footer>
       {#if plan.build.guide}
@@ -838,27 +947,55 @@
       {/if}
     </footer>
   {/if}
-  {/if}
 </section>
 {/if}
 
 <style>
-  .parts {
+  /* The desk view's Me page: two columns that stack on their own, so a tall card leaves no hole. */
+  .me-frame {
+    container-type: inline-size;
+  }
+
+  .me {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
-    gap: var(--space-3);
+    grid-template-columns: minmax(0, 1fr);
     align-items: start;
+    gap: var(--space-3);
+  }
+
+  /* Narrow: one column, in the order they matter. */
+  .me-main,
+  .me-side {
+    display: contents;
+  }
+
+  .me-now { order: 1; }
+  .me-stats { order: 2; }
+  .me-buffs { order: 3; }
+  .me-gear { order: 4; }
+  .me-skills { order: 5; }
+  .me-progress { order: 6; }
+
+  @container (min-width: 720px) {
+    .me {
+      grid-template-columns: minmax(0, 1.75fr) minmax(270px, 1fr);
+    }
+
+    .me-main,
+    .me-side {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-3);
+      min-width: 0;
+    }
   }
 
   .part {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-1-5);
     min-width: 0;
     align-content: start;
-  }
-
-  /* Side by side, each part is a card of its own, so each reads as one thing. */
-  .parts .part {
     padding: var(--space-4);
     border: var(--line-w) solid var(--line);
     border-radius: var(--radius-lg);
@@ -866,60 +1003,134 @@
     box-shadow: var(--card-shadow);
   }
 
+  /* No buffs known for this character: no empty card. */
+  .me-buffs:not(:has(:global(h4))),
+  .me-now:empty {
+    display: none;
+  }
+
   .part .start {
     justify-self: start;
   }
 
-  .parts .span {
-    grid-column: 1 / -1;
+  .part-title {
+    margin: 0 0 var(--space-1);
+    color: var(--text);
+    font-family: var(--font-display);
+    font-size: var(--text-lg);
+    font-weight: var(--weight-strong);
+  }
+
+  .now-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-1) var(--space-3);
+  }
+
+  .now-head .plan {
+    flex: 1 1 120px;
+    min-width: 0;
+  }
+
+  .now-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr));
+    align-items: start;
+    gap: var(--space-3) var(--space-5);
+  }
+
+  .now-col {
+    min-width: 0;
+  }
+
+  .advance-title {
+    margin: 0;
+    font-size: var(--text-md);
+    font-weight: var(--weight-strong);
+  }
+
+  .later-advance summary {
+    color: var(--muted);
+    font-size: var(--text-md);
+    cursor: pointer;
+  }
+
+  .preview-title {
+    margin: var(--space-3) 0 0;
+    color: var(--faint);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-strong);
+  }
+
+  .preview {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .preview li {
+    display: grid;
+    grid-template-columns: 92px minmax(0, 1fr);
+    gap: var(--space-2);
+    padding: var(--space-1-5) 0;
+    border-top: 1px solid var(--border);
+    color: var(--muted);
+    font-size: var(--text-md);
+  }
+
+  .preview b {
+    color: var(--text);
+    font-weight: var(--weight-strong);
   }
 
   .rail {
     display: flex;
-    gap: var(--space-2);
-    margin: 0;
+    gap: var(--space-1-5);
+    margin: var(--space-2) 0 0;
     padding: 0 0 var(--space-1);
     overflow-x: auto;
     list-style: none;
   }
 
   .node {
-    position: relative;
+    display: flex;
+    flex: 1 0 76px;
+  }
+
+  .node button {
     display: grid;
-    flex: 1 0 132px;
     align-content: start;
+    justify-items: start;
     gap: 2px;
-    padding: var(--space-5) var(--space-3) var(--space-3);
-    border-radius: var(--radius-lg);
+    width: 100%;
+    padding: var(--space-2);
+    border: var(--line-w) solid transparent;
+    border-radius: var(--radius-sm);
     background: var(--surface-2);
-    font-size: var(--text-md);
+    color: var(--text);
+    text-align: left;
+    cursor: pointer;
   }
 
-  /* A rail through the dots, so the nodes read as one path. */
-  .node::before {
-    content: "";
-    position: absolute;
-    top: 14px;
-    left: 0;
-    right: calc(-1 * var(--space-2));
-    height: 2px;
-    background: var(--line);
+  .node button:hover {
+    background: var(--surface-3);
   }
 
-  .node:last-child::before {
-    right: 0;
+  .node button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+
+  .node.picked button {
+    border-color: var(--accent);
   }
 
   .dot {
-    position: absolute;
-    top: 9px;
-    left: var(--space-3);
-    z-index: 1;
-    width: 12px;
-    height: 12px;
-    border-radius: 50%;
+    width: 9px;
+    height: 9px;
     border: 2px solid var(--muted);
-    background: var(--surface);
+    border-radius: 50%;
   }
 
   .node.done {
@@ -931,9 +1142,8 @@
     background: var(--good);
   }
 
-  .node.here {
+  .node.here button {
     background: var(--accent-soft);
-    outline: 1px solid color-mix(in srgb, var(--accent) 50%, transparent);
   }
 
   .node.here .dot {
@@ -942,149 +1152,99 @@
   }
 
   .node-lv {
-    font-family: var(--font-display);
+    font-size: var(--text-md);
     font-weight: var(--weight-strong);
   }
 
   .node-what {
     display: grid;
-    gap: 1px;
     color: var(--muted);
     font-size: var(--text-xs);
   }
 
   .node-what b {
     color: var(--text);
+  }
+
+  .picked-step {
+    display: flex;
+    gap: var(--space-3);
+    padding: var(--space-1-5) 0 0;
+    font-size: var(--text-md);
+  }
+
+  /* One slot's gear beside the equipment window. */
+  .slot-detail {
+    container-type: inline-size;
+    margin-top: var(--space-2);
+  }
+
+  .slot-cols {
+    display: grid;
+    align-items: start;
+    gap: var(--space-4);
+  }
+
+  .slot-now {
+    display: grid;
+    gap: 2px;
+    max-width: 480px;
+  }
+
+  @container (min-width: 520px) {
+    .slot-cols:has(.way) {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    }
+  }
+
+  .way {
+    max-width: 480px;
+  }
+
+  .way-title {
+    margin: 0 0 var(--space-1);
+    color: var(--faint);
+    font-size: var(--text-xs);
     font-weight: var(--weight-strong);
   }
 
-  .tiles {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
-    gap: var(--space-2);
+  .way ol {
     margin: 0;
     padding: 0;
     list-style: none;
   }
 
-  .tile {
+  .way li {
     display: grid;
-    align-content: start;
-    gap: 2px;
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: var(--space-1-5);
+    padding: var(--space-1) 0;
+    border-top: 1px solid var(--border);
+  }
+
+  .way-lv {
+    color: var(--muted);
+    font-size: var(--text-sm);
+  }
+
+  .way-what {
+    display: grid;
+    justify-items: start;
     min-width: 0;
-    padding: var(--space-3);
-    border-radius: var(--radius-lg);
-    background: var(--surface-2);
-    font-size: var(--text-md);
   }
 
-  .tile.empty {
+  .way-what :global(.ref) {
+    padding: 0;
+    border: 0;
     background: transparent;
-    outline: 1px dashed var(--line);
-  }
-
-  .tile-slot {
-    color: var(--muted);
-    font-size: var(--text-xs);
-    font-weight: var(--weight-strong);
-  }
-
-  .tile-name {
-    font-weight: var(--weight-strong);
-    overflow-wrap: anywhere;
-  }
-
-  .tile-meta,
-  .tile-none {
-    color: var(--faint);
-    font-size: var(--text-xs);
-  }
-
-  .tile-next {
-    margin-top: var(--space-1);
-    padding-top: var(--space-1);
-    border-top: 1px solid var(--line);
-    font-size: var(--text-xs);
-  }
-
-  .gear-more {
-    margin-top: var(--space-2);
-  }
-
-  .gear-more summary {
-    color: var(--muted);
-    font-size: var(--text-xs);
+    font-size: var(--text-md);
+    text-align: left;
     cursor: pointer;
   }
 
-  .parts .part-title {
-    margin: 0 0 var(--space-1);
-    font-family: var(--font-display);
-    font-size: var(--text-lg);
-    font-weight: var(--weight-strong);
-    color: var(--text);
-  }
-
-  /*
-   * Gear with room to spare: each slot's name beside its rows, the stat details quieter and on one
-   * line, and the edit and remove buttons only on the row you point at.
-   */
-  .parts .outfit li {
-    display: grid;
-    grid-template-columns: 72px minmax(0, 1fr);
-    column-gap: var(--space-2);
-    row-gap: 1px;
-    padding: var(--space-2) 0;
-  }
-
-  .parts .outfit li > :global(*) {
-    grid-column: 2;
-  }
-
-  .parts .outfit .slot-name {
-    grid-column: 1;
-    grid-row: 1 / span 12;
-    margin: 1px 0 0;
-    color: var(--faint);
-    font-size: var(--text-xs);
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-  }
-
-  .parts .outfit .line {
-    grid-template-columns: 62px minmax(0, 1fr) auto;
-  }
-
-  .parts .outfit .line .label {
-    color: var(--faint);
-    font-size: var(--text-xs);
-  }
-
-  .parts .outfit .piece-line {
-    margin: 0 0 var(--space-0-5) 68px;
-    overflow: hidden;
-    color: var(--faint);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .parts .outfit .remove {
-    opacity: 0;
-    transition: opacity 0.12s ease;
-  }
-
-  .parts .outfit li:hover .remove,
-  .parts .outfit li:focus-within .remove {
+  .slot-detail .remove {
     opacity: 1;
-  }
-
-  .part-title {
-    margin: 0 0 var(--space-0-5);
-    padding-bottom: var(--space-1-5);
-    border-bottom: 1px solid var(--border);
-    font-family: var(--font-display);
-    font-size: var(--text-md);
-    font-weight: var(--weight-strong);
   }
 
   .link.warn-line {

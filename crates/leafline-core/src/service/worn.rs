@@ -17,7 +17,7 @@ use super::builds::changed;
 use super::host::Host;
 use super::records::now;
 use crate::build::catalog::Catalog;
-use crate::build::plan::{Piece, PieceStat};
+use crate::build::plan::{Build, Piece, PieceStat};
 use crate::error::{Error, Result};
 use crate::mapdata::worn;
 use crate::readers::equipment::{EquipWindow, SIZE, WornPicture, WornSlot};
@@ -108,25 +108,37 @@ impl WornSlotCheck {
     }
 }
 
-/// Carries each hovered copy over from the check before, where the slot still holds that item.
+/// Carries over from the check before what this one can't tell. A slot no picture matched stays
+/// as it was, empty or named, since that is most often the game's cursor lying over it (a real
+/// change shows when the item is hovered, or the window is read clear). Each hovered copy stays
+/// while its slot holds that item.
 pub fn keep_reads(previous: &WornCheck, next: &mut WornCheck) {
     if previous.character != next.character {
         return;
     }
     for slot in &mut next.slots {
-        let read = previous.slots.iter().find(|p| p.slot == slot.slot).and_then(|p| p.read.as_ref());
-        if let Some(read) = read.filter(|read| slot.holds(read)) {
+        let Some(before) = previous.slots.iter().find(|p| p.slot == slot.slot) else { continue };
+        if slot.state == WornState::Unknown {
+            slot.state = before.state.clone();
+            slot.icon = None;
+        }
+        if let Some(read) = before.read.as_ref().filter(|read| slot.holds(read)) {
             slot.read = Some(read.clone());
         }
     }
 }
 
-/// Puts a copy hovered in `slot` on the check; whether it changed. A copy of anything else than
-/// the slot was named as is left out: the hover was read against a stale window.
+/// Puts a copy hovered in `slot` on the check; whether it changed. The tooltip says what is
+/// there, so it fills a slot the pictures didn't name, or named as something else.
 pub fn add_read(check: &mut WornCheck, slot: WornSlot, piece: &Piece) -> bool {
     let Some(seen) = check.slots.iter_mut().find(|s| s.slot == slot) else { return false };
-    if !seen.holds(piece) || seen.read.as_ref() == Some(piece) {
+    if seen.read.as_ref() == Some(piece) {
         return false;
+    }
+    if !seen.holds(piece) {
+        let Some(item) = piece.item else { return false };
+        seen.state = WornState::Named { ids: vec![item], name: piece.name.clone() };
+        seen.icon = None;
     }
     seen.read = Some(piece.clone());
     true
@@ -231,10 +243,31 @@ fn png(picture: &WornPicture) -> Option<String> {
     Some(STANDARD.encode(bytes))
 }
 
+/// The build that what `character` wears goes in: theirs, or one tied to nobody. With the
+/// character unread, only one tied to nobody, so a read never lands in somebody's build.
+fn gear_build(h: &dyn Host, character: Option<&str>) -> Result<Option<Build>> {
+    let build = h.records().with(|db| db.active_build(character))?;
+    Ok(build.filter(|b| character.is_some() || b.character.is_none()))
+}
+
+/// Keeps a check as its character's last one, so it is still there on a later visit.
+pub fn keep(h: &dyn Host, check: &WornCheck) -> Result<()> {
+    let Some(name) = check.character.as_deref() else { return Ok(()) };
+    let text = serde_json::to_string(check).map_err(|err| Error::Invalid(err.to_string()))?;
+    h.records().with(|db| db.save_worn(name, &text, check.at))
+}
+
+/// The last check kept for `character`, or with none named, the newest of anybody's.
+pub fn last(h: &dyn Host, character: Option<&str>) -> Result<Option<WornCheck>> {
+    let text = h.records().with(|db| db.known_worn(character))?;
+    Ok(text.and_then(|t| serde_json::from_str(&t).ok()))
+}
+
 /// Puts the build for `character` in step with the slots checked; whether it changed.
 fn keep_in_step(h: &dyn Host, catalog: &Catalog, character: Option<&str>, slots: &[WornSlotCheck]) -> Result<bool> {
-    let Some(mut build) = h.records().with(|db| db.active_build(character))? else {
-        return Err(Error::Invalid("Plan a build first, in the Character tab, and Leafline keeps what you wear in it.".into()));
+    let Some(mut build) = gear_build(h, character)? else {
+        let whose = character.map(|name| format!(" for {name}")).unwrap_or_default();
+        return Err(Error::Invalid(format!("Plan a build{whose} and Leafline keeps what you wear in it.")));
     };
     let pieces = &mut build.start.pieces;
     let before = pieces.clone();
@@ -268,6 +301,7 @@ fn keep_in_step(h: &dyn Host, catalog: &Catalog, character: Option<&str>, slots:
     if *pieces == before {
         return Ok(false);
     }
+    build.character = build.character.or_else(|| character.map(str::to_string));
     h.records().with(|db| db.save_build(&build, now()))?;
     changed(h)?;
     Ok(true)
@@ -309,7 +343,7 @@ pub fn wear_read(h: &dyn Host, slot: WornSlot, piece: Piece, character: Option<&
     if !slot.data_slots().contains(&piece.slot(&catalog).as_str()) {
         return Ok(false);
     }
-    let Some(mut build) = h.records().with(|db| db.active_build(character))? else { return Ok(false) };
+    let Some(mut build) = gear_build(h, character)? else { return Ok(false) };
     let pieces = &mut build.start.pieces;
     if pieces.iter().any(|p| Piece { id: 0, ..p.clone() } == piece) {
         return Ok(false);
@@ -318,6 +352,7 @@ pub fn wear_read(h: &dyn Host, slot: WornSlot, piece: Piece, character: Option<&
     pieces.retain(|p| !Piece::clashes(&p.slot(&catalog), &kind));
     let next = pieces.iter().map(|p| p.id).max().unwrap_or(0) + 1;
     pieces.push(Piece { id: next, ..piece });
+    build.character = build.character.or_else(|| character.map(str::to_string));
     h.records().with(|db| db.save_build(&build, now()))?;
     changed(h)?;
     Ok(true)
@@ -375,5 +410,31 @@ mod tests {
         let mut swapped = WornCheck { slots: vec![named(WornSlot::Weapon, 1_302_000)], ..WornCheck::default() };
         keep_reads(&check, &mut swapped);
         assert_eq!(swapped.slots[0].read, None);
+    }
+
+    #[test]
+    fn a_covered_slot_keeps_its_item_and_a_hover_names_one() {
+        let unknown = || WornCheck {
+            slots: vec![WornSlotCheck { slot: WornSlot::Weapon, state: WornState::Unknown, icon: Some("cursor".into()), read: None }],
+            ..WornCheck::default()
+        };
+        let before = WornCheck { slots: vec![named(WornSlot::Weapon, 1_322_005)], ..WornCheck::default() };
+        let mut covered = unknown();
+        keep_reads(&before, &mut covered);
+        assert_eq!(covered.slots, before.slots);
+        // Nothing before to go by: the tooltip names it.
+        let mut first = unknown();
+        assert!(add_read(&mut first, WornSlot::Weapon, &club(21)));
+        assert!(first.slots[0].holds(&club(21)));
+        assert_eq!(first.slots[0].icon, None);
+        let mut empty = WornCheck {
+            slots: vec![WornSlotCheck { slot: WornSlot::Weapon, state: WornState::Empty, icon: None, read: None }],
+            ..WornCheck::default()
+        };
+        // A pointer over an empty slot leaves it empty.
+        let mut over = unknown();
+        keep_reads(&empty, &mut over);
+        assert_eq!((&over.slots[0].state, &over.slots[0].icon), (&WornState::Empty, &None));
+        assert!(add_read(&mut empty, WornSlot::Weapon, &club(21)));
     }
 }

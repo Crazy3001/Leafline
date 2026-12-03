@@ -135,11 +135,38 @@ export function formatMesos(value: number | null | undefined): string {
  * beside a tooltip in Classic are named; others stay numbers rather than guess.
  */
 export function attackSpeedName(speed: number): string | null {
-  return ({ 3: "Very Fast", 4: "Fast", 7: "Slow" } as Record<number, string>)[speed] ?? null;
+  // 5: the Wooden Club's tooltip says Fast (2026-12-03).
+  return ({ 3: "Very Fast", 4: "Fast", 5: "Fast", 7: "Slow" } as Record<number, string>)[speed] ?? null;
 }
 
-/** The data's attack speed as one line: the name and number where the name is known, else the number. */
+/** The data's attack speed as one line: `Fast (5)`, or the number alone where the name isn't known. */
 export function attackSpeedText(speed: number): string {
   const name = attackSpeedName(speed);
   return name ? `${name} (${speed})` : String(speed);
+}
+
+/** A length of time in words: "40 s", "23 min", "1 h 5 min". */
+export function formatSpan(seconds: number | null | undefined): string {
+  if (seconds == null || !Number.isFinite(seconds)) return "—";
+  const total = Math.max(0, Math.round(seconds));
+  if (total < 60) return `${total} s`;
+  const minutes = Math.floor(total / 60);
+  if (minutes < 60) return `${minutes} min`;
+  const rest = minutes % 60;
+  return `${Math.floor(minutes / 60)} h${rest ? ` ${rest} min` : ""}`;
+}
+
+/** A time of day from Unix seconds: "2:15 PM", with the weekday when not today. */
+export function formatTimeOfDay(unix: number, now = Date.now()): string {
+  const at = new Date(unix * 1000);
+  const time = at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return new Date(now).toDateString() === at.toDateString() ? time : `${at.toLocaleDateString([], { weekday: "short" })} ${time}`;
+}
+
+/** What a session covers: "Started 2:15 PM · 23 min active of 41 min". Null before it starts. */
+export function sessionCoverage(s: { startedAt: number | null; activeSeconds: number; elapsedSeconds: number } | null | undefined) {
+  if (!s?.startedAt) return null;
+  const started = formatTimeOfDay(s.startedAt);
+  const of = s.elapsedSeconds >= s.activeSeconds + 60 ? ` of ${formatSpan(s.elapsedSeconds)}` : "";
+  return { started, line: `Started ${started} · ${formatSpan(s.activeSeconds)} active${of}` };
 }

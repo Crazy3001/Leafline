@@ -94,6 +94,7 @@ import type {
   QuestSearch,
   QuestWhere,
   SessionSummary,
+  SessionTurn,
   SessionTimeline,
   MapNote,
   ShortcutInfo,
@@ -122,6 +123,11 @@ export interface Backend {
   setLiveHeld(held: boolean): Promise<void>;
   /** Starts a new session. The one before stays in the history. */
   resetSession(): Promise<void>;
+  /** Website only: why a new session just began (New, a break, a late return, another
+   *  character), or null once it can no longer be brought back. */
+  onSessionTurn?(handler: (turn: SessionTurn | null) => void): Promise<UnlistenFn>;
+  /** Website only: Undo after New, or Continue after a break, while the new session has no EXP. */
+  resumeSession?(): Promise<void>;
   /** Keeps this run in or out of the history. */
   /** Starts reading the game window; a new session starts with it. */
   startLive(): Promise<void>;
@@ -403,7 +409,7 @@ export interface Backend {
   lastBag(): Promise<BagCheck | null>;
   onBag(handler: (check: BagCheck) => void): Promise<UnlistenFn>;
   /** The last read of the Equipment window, if any. */
-  lastWorn(): Promise<WornCheck | null>;
+  lastWorn(character: string | null): Promise<WornCheck | null>;
   onWorn(handler: (check: WornCheck) => void): Promise<UnlistenFn>;
   onCharacterRead(handler: (read: CharacterRead) => void): Promise<UnlistenFn>;
   /** Gear for a character. `seenJob` is the job the HUD shows. Null until map data is downloaded. */

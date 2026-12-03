@@ -5,9 +5,11 @@
   import { backend } from "$lib/api";
   import { buildState, watchBuilds } from "$lib/builds.svelte";
   import { characters } from "$lib/characters.svelte";
+  import { attackSpeedText } from "$lib/format";
   import { ago } from "$lib/profile.svelte";
   import { display } from "$lib/settings.svelte";
-  import type { GearPiece, WornCheck, WornSlot, WornSlotCheck } from "$lib/types";
+  import type { Snippet } from "svelte";
+  import type { GearPiece, ItemRecord, SlotGear, WornCheck, WornSlot, WornSlotCheck } from "$lib/types";
   import Pic from "$lib/ui/Pic.svelte";
 
   /** Each slot's column and row, as the game's Equipment window lays them out. */
@@ -23,14 +25,40 @@
     { slot: "Shoes", label: "Shoes", col: 2, row: 5 },
   ];
 
-  let check = $state<WornCheck | null>(null);
+  let {
+    bare = false,
+    outfit = null,
+    plan,
+  }: {
+    /** Inside a card that is already titled. */
+    bare?: boolean;
+    /** The build's gear slot by slot: worn as saved, and what the plan has next. */
+    outfit?: SlotGear[] | null;
+    /** The build's rows for the slot shown. */
+    plan?: Snippet<[SlotGear]>;
+  } = $props();
+
+  let read = $state<WornCheck | null>(null);
   let pieces = $state<GearPiece[]>([]);
   let picked = $state<WornSlot | null>(null);
   let hovered = $state<WornSlot | null>(null);
 
   watchBuilds();
-  backend.lastWorn().then((last) => (check ??= last)).catch(() => {});
-  void backend.onWorn((next) => (check = next));
+  const same = (a: string | null, b: string | null) => a?.trim().toLowerCase() === b?.trim().toLowerCase();
+  /** Only ever the character looked at: another's gear is not shown as theirs. */
+  const check = $derived(read && (!characters.active || !read.character || same(read.character, characters.active)) ? read : null);
+  void backend.onWorn((next) => (read = next));
+
+  // Each character's last read is kept, so it is here before the window is opened again.
+  $effect(() => {
+    const who = characters.active;
+    backend
+      .lastWorn(who)
+      .then((last) => {
+        if (who === characters.active) read = last;
+      })
+      .catch(() => {});
+  });
 
   $effect(() => {
     void buildState.version;
@@ -40,41 +68,69 @@
       .catch(() => (pieces = []));
   });
 
+  /** The build's row for a place; an overall stands where the top does. */
+  function rowFor(slot: WornSlot): SlotGear | null {
+    const own = outfit?.find((r) => r.slot === slot) ?? null;
+    if (slot !== "Top") return own;
+    const overall = outfit?.find((r) => r.slot === "Overall") ?? null;
+    return overall && (overall.wearing || !own?.wearing) ? overall : own;
+  }
+
   const slots = $derived(PLACES.map((place) => {
     const read: WornSlotCheck | undefined = check?.slots.find((s) => s.slot === place.slot);
-    const ids = read?.state.kind === "named" ? read.state.ids : [];
+    const gear = rowFor(place.slot);
+    // Where the window showed nothing, or wasn't read, what the build says is worn fills the slot.
+    const saved = !read || read.state.kind === "empty" ? (gear?.wearing ?? null) : null;
+    const ids = read?.state.kind === "named" ? read.state.ids : saved?.item != null ? [saved.item] : [];
     const planned = ids.length ? pieces.find((p) => p.item != null && ids.includes(p.item)) ?? null : null;
     // The copy hovered in game first: its own stats. Then the build's piece for it.
     const piece = read?.read ?? planned;
-    return { ...place, read, ids, piece, seen: read?.read != null, planned: planned != null };
+    const name = read?.state.kind === "named" ? read.state.name : (saved?.name ?? null);
+    const filled = (read != null && read.state.kind !== "empty") || saved != null;
+    return { ...place, read, gear, ids, piece, name, filled, seen: read?.read != null, planned: planned != null };
   }));
-  const active = $derived(slots.find((s) => s.slot === (hovered ?? picked)) ?? null);
-  const worn = $derived(slots.filter((s) => s.ids.length).length);
+  /** With a plan, one slot is always shown: the first it has something new for, else the weapon. */
+  const fallback = $derived(outfit ? (slots.find((s) => s.gear?.next) ?? slots.find((s) => s.slot === "Weapon") ?? null) : null);
+  const active = $derived(slots.find((s) => s.slot === (hovered ?? picked)) ?? fallback);
+  const worn = $derived(slots.filter((s) => s.filled).length);
+
+  /** The item data for the slot shown: its type, and a weapon's speed. */
+  let record = $state<ItemRecord | null>(null);
+  const activeId = $derived(active?.ids[0] ?? null);
+  $effect(() => {
+    const id = activeId;
+    record = null;
+    if (id == null) return;
+    backend
+      .itemRecord(id)
+      .then((found) => {
+        if (id === activeId) record = found;
+      })
+      .catch(() => {});
+  });
+  const itemType = $derived(active?.piece?.itemType ?? record?.weaponType ?? record?.slot ?? null);
 </script>
 
-<Card title="Equipment">
-  {#snippet aside()}
-    {#if check}<span class="muted">Read {ago(check.at)}</span>{/if}
-  {/snippet}
+{#snippet body()}
   {#if check?.problem}<p class="hint warning" role="status">{check.problem}</p>{/if}
-  {#if check}
+  {#if check || outfit}
     <div class="equipment">
       <ol class="window" aria-label="Equipment window" onpointerleave={() => (hovered = null)}>
         {#each slots as s (s.slot)}
-          {@const kind = s.read?.state.kind ?? "empty"}
           <li class="cell" style:grid-column={s.col} style:grid-row={s.row}>
-            {#if kind === "empty"}
+            {#if !s.filled && !s.gear}
               <span class="empty-cell" aria-label={`${s.label}, nothing worn`}><span class="slot-name">{s.label}</span></span>
             {:else}
-              {@const name = s.read?.state.kind === "named" ? s.read.state.name : "Unrecognized item"}
-              <button class:active={active?.slot === s.slot} class:read={s.seen}
-                aria-label={`${s.label}: ${name}`}
+              <button class:active={active?.slot === s.slot} class:read={s.seen} class:vacant={!s.filled}
+                aria-label={`${s.label}: ${s.filled ? (s.name ?? "Unrecognized item") : "nothing worn"}${s.gear?.next ? ", the plan has a next piece" : ""}`}
                 aria-pressed={picked === s.slot}
                 onpointerenter={() => (hovered = s.slot)}
                 onfocus={() => (hovered = s.slot)}
                 onblur={() => (hovered = null)}
                 onclick={() => (picked = s.slot)}>
-                {#if s.ids.length}
+                {#if !s.filled}
+                  <span class="slot-name">{s.label}</span>
+                {:else if s.ids.length}
                   <Pic kind="item" id={s.ids[0]} size={32}>
                     {#snippet fallback()}<Shirt size={21} />{/snippet}
                   </Pic>
@@ -84,6 +140,7 @@
                   <CircleHelp size={21} />
                 {/if}
                 {#if s.seen}<span class="read-dot" title="Stats read in game"><ScanLine size={11} /></span>{/if}
+                {#if s.gear?.next}<span class="next-dot" title="The plan has a next piece"></span>{/if}
               </button>
             {/if}
           </li>
@@ -91,13 +148,33 @@
       </ol>
 
       <div class="detail" aria-live="polite">
-        {#if active?.read?.state.kind === "named"}
+        {#if active?.gear && plan}
+          <p class="name">{active.label}</p>
+          {#if active.read?.state.kind === "unknown"}
+            <p class="hint">Something is worn here that Leafline hasn’t matched to an item yet.</p>
+          {:else if active.read?.state.kind === "named" && !(active.gear.wearing?.item != null && active.ids.includes(active.gear.wearing.item))}
+            <!-- Read in game, but not the build's piece: its own numbers show here. -->
+            <p class="hint">Wearing <Ref kind="item" id={active.ids[0]} name={active.read.state.name} /></p>
+            {#if active.piece?.stats.length}
+              <ul class="stats">
+                {#each active.piece.stats as stat (stat.label)}
+                  <li><span>{stat.label}</span><strong>{stat.value > 0 ? "+" : ""}{stat.value}</strong></li>
+                {/each}
+              </ul>
+            {/if}
+          {/if}
+          {#if active.seen}<p class="source seen"><ScanLine size={12} /> Its own numbers, read from its tooltip in game.</p>{/if}
+          {@render plan(active.gear)}
+        {:else if active?.read?.state.kind === "named"}
           <div class="name"><Ref kind="item" id={active.ids[0]} name={active.read.state.name} /></div>
           {#if active.ids.length > 1}<p class="hint">Drawn the same as {active.ids.length - 1} other item{active.ids.length > 2 ? "s" : ""}.</p>{/if}
+          {#if itemType || record?.attackSpeed != null}
+            <ul class="stats">
+              {#if itemType}<li><span>Type</span><strong>{itemType}</strong></li>{/if}
+              {#if record?.attackSpeed != null}<li><span>Attack speed</span><strong>{attackSpeedText(record.attackSpeed)}</strong></li>{/if}
+            </ul>
+          {/if}
           {#if active.piece}
-            <p class="source" class:seen={active.seen}>
-              {#if active.seen}<ScanLine size={12} /> This copy, read in game{:else}From your build{/if}
-            </p>
             {#if active.piece.stats.length}
               <ul class="stats">
                 {#each active.piece.stats as stat (stat.label)}
@@ -105,6 +182,9 @@
                 {/each}
               </ul>
             {/if}
+            <p class="source" class:seen={active.seen}>
+              {#if active.seen}<ScanLine size={12} /> Its own numbers, read from its tooltip in game.{:else}The usual numbers for this item, as saved in your build.{/if}
+            </p>
             <p class="hint">
               {#if active.piece.upgrades}{active.piece.upgrades} scroll{active.piece.upgrades === 1 ? "" : "s"} passed · {/if}
               {#if active.piece.slotsLeft != null}{active.piece.slotsLeft} slot{active.piece.slotsLeft === 1 ? "" : "s"} left · {/if}
@@ -121,11 +201,23 @@
         {/if}
       </div>
     </div>
-    <p class="hint">Rings, pendant, face and eye slots aren’t read yet.</p>
+    <p class="hint">{check ? "" : "Open your Equipment window (Equip tab) in game and hold it still to fill this in. "}Rings, pendant, face and eye slots aren’t read yet.</p>
   {:else}
     <p class="hint">Open your Equipment window (Equip tab) in game and hold it still. Leafline fills in what you wear and keeps your build in step.</p>
   {/if}
-</Card>
+{/snippet}
+
+{#if bare}
+  {#if check}<p class="muted age">Read {ago(check.at)}</p>{/if}
+  {@render body()}
+{:else}
+  <Card title="Equipment">
+    {#snippet aside()}
+      {#if check}<span class="muted">Read {ago(check.at)}</span>{/if}
+    {/snippet}
+    {@render body()}
+  </Card>
+{/if}
 
 <style>
   .equipment {
@@ -137,7 +229,10 @@
 
   .window {
     display: grid;
-    grid-template-columns: repeat(5, 44px);
+    grid-template-columns: repeat(5, minmax(0, 44px));
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
     grid-template-rows: repeat(5, 44px);
     gap: var(--space-1-5);
     margin: 0;
@@ -169,13 +264,27 @@
   .cell img { image-rendering: pixelated; }
   .empty-cell { background: color-mix(in srgb, var(--surface) 48%, var(--bg)); }
 
+  .age { margin: 0; }
+  .cell button.vacant { background: color-mix(in srgb, var(--surface) 48%, var(--bg)); }
+  .cell button.vacant.active { background: var(--accent-soft); }
+
+  .next-dot {
+    position: absolute;
+    right: 3px;
+    bottom: 3px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+
   .slot-name {
     font-size: 0.625rem;
     color: var(--faint);
   }
 
   .detail {
-    flex: 1 1 180px;
+    flex: 1 1 240px;
     min-width: 0;
   }
 
@@ -185,7 +294,7 @@
     display: flex;
     align-items: center;
     gap: var(--space-1);
-    margin: var(--space-1) 0 0;
+    margin: var(--space-2) 0 0;
     color: var(--muted);
     font-size: var(--text-xs);
   }
@@ -204,6 +313,7 @@
 
   .stats {
     display: grid;
+    max-width: 280px;
     gap: 2px;
     margin: var(--space-2) 0 0;
     padding: 0;
@@ -221,5 +331,6 @@
   }
 
   .hint { margin: var(--space-2) 0 0; }
+  .source + .hint { margin-top: var(--space-1); }
   .warning { color: var(--warn); }
 </style>

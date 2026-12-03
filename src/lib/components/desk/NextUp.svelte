@@ -8,16 +8,20 @@
   import GoButton from "$lib/components/GoButton.svelte";
   import Ref from "$lib/components/Ref.svelte";
   import SpotList, { type BetterMap } from "$lib/components/SpotList.svelte";
-  import { faster, nextSteps, watchNextUp } from "$lib/nextup.svelte";
-  import { live } from "$lib/readings.svelte";
+  import { faster, nextBoard, watchNextUp } from "$lib/nextup.svelte";
+  import { ago, watchProfile } from "$lib/profile.svelte";
+  import { live, readingStopped } from "$lib/readings.svelte";
   import TitledCard from "$lib/ui/TitledCard.svelte";
 
   const webDesk = $derived(websiteDesk());
 
-  let { onme }: { onme: () => void } = $props();
+  let { onme, onquests }: { onme: () => void; onquests: () => void } = $props();
 
   watchNextUp();
-  const steps = $derived(nextSteps());
+  watchProfile();
+  const board = $derived(nextBoard());
+  const steps = $derived(board.steps);
+  const asOf = $derived(readingStopped() && live.analysis && live.readAt != null ? ago(live.readAt) : null);
 
   const ICONS = { handin: Gift, ap: Plus, hunt: Footprints, faster: TrendingUp };
 
@@ -39,6 +43,7 @@
 <TitledCard title="Next up" icon={Sparkles}>
   {#snippet aside()}{#if !webDesk}best first{/if}{/snippet}
   {#if steps.length}
+    {#if readingStopped() && live.analysis}<p class="asof">Not reading now: as last read{asOf ? ` ${asOf}` : ""}.</p>{/if}
     <ol class="steps">
       {#each steps as s, i (s.key)}
         {@const Icon = ICONS[s.kind]}
@@ -55,10 +60,11 @@
           <span class="d">
             {#if s.kind === "handin"}
               {#if s.npc}To <Ref kind="npc" name={s.npc} />{#if s.map}{" "}· <Ref kind="map" id={s.map.id} name={s.map.name} />{/if}{:else}Ready to hand in{/if}
+              {#if s.seen}<span class="seen">· Quest window, {ago(s.seen)}</span>{/if}
             {:else if s.kind === "faster" && s.map}
               <Ref kind="map" id={s.map.id} name={s.map.name} /> · {s.detail}
             {:else if s.kind === "hunt" && s.map}
-              Most on <Ref kind="map" id={s.map.id} name={s.map.name} />{#if s.detail}{" "}· {s.detail}{/if}
+              {#if s.quest}For {s.quest} ·{" "}{/if}Most on <Ref kind="map" id={s.map.id} name={s.map.name} />{#if s.detail}{" "}· {s.detail}{/if}
             {:else}
               {s.detail}
             {/if}
@@ -74,6 +80,7 @@
         </li>
       {/each}
     </ol>
+    {#if board.moreHandIns}<button class="link more" onclick={onquests}>{board.moreHandIns} more ready to hand in</button>{/if}
   {:else}
     <p class="empty">Nothing waiting. Quests ready to hand in, AP to spend and where to hunt show here as they come up.</p>
   {/if}
@@ -218,6 +225,21 @@
   .faster .ic {
     background: color-mix(in srgb, var(--exp) 22%, transparent);
     color: var(--exp-text);
+  }
+
+  .asof {
+    margin: 0;
+    color: var(--warn);
+    font-size: var(--text-xs);
+  }
+
+  .more {
+    align-self: flex-start;
+    margin: 0;
+  }
+
+  .seen {
+    color: var(--faint);
   }
 
   .empty {

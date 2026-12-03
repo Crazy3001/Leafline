@@ -4,11 +4,15 @@
   // page underneath doesn't move, so nothing about the game sits behind a permanent panel.
   import { Eye } from "@lucide/svelte";
 
+  import { live } from "$lib/readings.svelte";
   import { tip } from "$lib/tip.svelte";
   import { READERS, sight, verdict, watchSight } from "$lib/sight.svelte";
   import ReaderStatus from "../ReaderStatus.svelte";
 
   watchSight();
+
+  /** With reading off, the Share button beside this already says so. */
+  const on = $derived(["reading", "waiting", "failed"].includes(live.liveStatus.state));
 
   let open = $state(false);
   let root = $state<HTMLElement>();
@@ -32,6 +36,7 @@
 
 <svelte:window onpointerdown={outside} onkeydown={key} />
 
+{#if on}
 <div class="sight" bind:this={root}>
   <button
     class="chip {tone}"
@@ -40,7 +45,7 @@
     use:tip={"What Leafline sees: each part of the game, when it was last read or why not"}
     onclick={() => (open = !open)}
   >
-    <Eye size={13} /><span class="count">Reads {good}/{required.length}</span>
+    <Eye size={13} /><span class="count">Seeing {good} of {required.length}</span>
   </button>
   {#if open}
     <div class="panel" role="dialog" aria-label="What Leafline sees">
@@ -49,6 +54,7 @@
     </div>
   {/if}
 </div>
+{/if}
 
 <style>
   .sight {

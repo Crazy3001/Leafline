@@ -4,7 +4,7 @@
   // beside a windowed game. A sidebar picks one view at a time: the overlay's five tabs, each
   // laid out for the width, Look up, the build planner, a tool, or the player's own columns.
   // It reads what the overlay reads and follows the overlay's "Go here" trip. A link opens its
-  // view here, with a way back to where you were.
+  // view here, with a Back button that retraces the links followed.
   import { tip } from "$lib/tip.svelte";
   import { ArrowLeft, PictureInPicture2, Pin, PinOff } from "@lucide/svelte";
   import { onMount, tick, untrack } from "svelte";
@@ -15,6 +15,8 @@
   import DeskReading from "$lib/components/desk/DeskReading.svelte";
   import SightChip from "$lib/components/desk/SightChip.svelte";
   import DeskPickups from "$lib/components/desk/DeskPickups.svelte";
+  import DeskToday from "$lib/components/desk/DeskToday.svelte";
+  import SessionTurnNotice from "$lib/components/desk/SessionTurnNotice.svelte";
   import DeskBar from "$lib/components/desk/DeskBar.svelte";
   import DeskSidebar from "$lib/components/desk/DeskSidebar.svelte";
   import DeskTools from "$lib/components/desk/DeskTools.svelte";
@@ -57,9 +59,10 @@
   import { characters } from "$lib/characters.svelte";
   import { blankQuery, gearView, itemView, lookup, showItemRead, watchItems } from "$lib/items.svelte";
   import { monsterView, watchMonsters } from "$lib/monsters.svelte";
-  import { mapView, npcView, showHereMap } from "$lib/places.svelte";
+  import { mapView, npcView, showHereMap, showMapsIn } from "$lib/places.svelte";
   import { deskWindow, logRequest, plannerRequest, tabRequest } from "$lib/nav.svelte";
   import { placeLinks, watchPlaces } from "$lib/places.svelte";
+  import { questLog, watchQuestLog } from "$lib/questlog.svelte";
   import { questView, watchQuests } from "$lib/quests.svelte";
   import { bag, watchBag } from "$lib/bag.svelte";
   import { live, watchLive } from "$lib/readings.svelte";
@@ -109,8 +112,9 @@
       saveFolded(folded);
     }
   }
-  /** Where a link took you from, for the Back button. */
-  let from = $state<DeskView | null>(null);
+  /** The views links took you from, oldest first, for the Back button. */
+  let history = $state<DeskView[]>([]);
+  const from = $derived(history.at(-1) ?? null);
   let onTop = $state(false);
   let pins = $state<PinStatus>({ pinned: [], hidden: false });
   /** Counts up when something outside opens a page in Look up, so it shows the page. */
@@ -119,8 +123,9 @@
   let searchFocus = $state(0);
   let deskTooltips = $state<ItemTooltip[]>([]);
   watchProfile();
+  watchQuestLog();
   /** The website with nothing read and nothing remembered: Now says so once, not in six empty cards. */
-  const idle = $derived(isWeb && !live.analysis && !live.session && !deskTooltips.length && !shownCharacter().lastMap);
+  const idle = $derived(isWeb && !live.analysis && !live.session && !deskTooltips.length && !shownCharacter().lastMap && !questLog.log?.quests.length);
 
   $effect(() => {
     if (isWeb && live.analysis?.tooltips.length) deskTooltips = live.analysis.tooltips;
@@ -178,7 +183,7 @@
   function pick(next: DeskView) {
     if (isWeb && next === "lookup" && view !== "lookup" && deskTooltips.length) prepareLastItem();
     smallExpanded = false;
-    from = null;
+    history = [];
     view = next;
     saveView(next);
   }
@@ -189,7 +194,7 @@
     if (isWeb && next === "map") return openHereMap();
     untrack(() => {
       if (next === view) return;
-      from = view;
+      history = [...history.slice(-9), view];
       view = next;
       saveView(next);
     });
@@ -198,7 +203,7 @@
   function back() {
     if (!from) return;
     const to = from;
-    from = null;
+    history = history.slice(0, -1);
     view = to;
     saveView(to);
   }
@@ -276,7 +281,7 @@
       itemView.query = { ...blankQuery(), kind: "equip" };
       gearView.forMe = true;
       lookup.mode = "items";
-      landed += 1;
+      land();
     }
   }
 
@@ -299,6 +304,13 @@
       seedWords = "";
       land();
     });
+  }
+
+  /** Look up's list of the maps on a street or in a region. */
+  function openMapsIn(name: string) {
+    showMapsIn(name);
+    seedWords = "";
+    land();
   }
 
   function prepareLastItem() {
@@ -384,7 +396,7 @@
 
 {#snippet backButton()}
   {#if from}
-    <button class="pill" onclick={back}><ArrowLeft size={14} />Back to {viewName(from)}</button>
+    <button class="pill back" onclick={back}><ArrowLeft size={14} />Back to {viewName(from)}</button>
   {/if}
 {/snippet}
 
@@ -410,7 +422,6 @@
           <h1>{viewName(view)}</h1>
           <DeskReading />
           <SightChip />
-          {@render backButton()}
         </div>
       {:else}
         {@render backButton()}
@@ -441,11 +452,14 @@
     </div>
     {#if webDesk}
       <DeskBar />
+      <!-- The way back sits under the strip, where the page it leads away from begins. -->
+      {#if from}<div class="back-row">{@render backButton()}</div>{/if}
       <ShareBanner />
-      <!-- With no map read and nowhere set to go, the compass has nothing to say. -->
-      {#if trip.here || nav.destination}<div class="compass-slot"><Compass bar onpick={() => go("map")} /></div>{/if}
+      <SessionTurnNotice />
+      <!-- The strip and the map card already name the map, so the GPS shows only on a trip. -->
+      {#if nav.destination || trip.arrived}<div class="compass-slot"><Compass bar onpick={() => go("map")} /></div>{/if}
     {/if}
-    <div class="view" class:narrow={narrowViews.includes(view)} class:full={view === "planner" || view === "layout"} aria-label={viewName(view)}>
+    <div class="view" class:inset={view === "lookup" || view === "crafting"} class:narrow={narrowViews.includes(view)} class:full={view === "planner" || view === "layout"} aria-label={viewName(view)}>
       {#key view}
         {#if view === "now"}
           {#if idle}
@@ -453,22 +467,25 @@
               <TitledCard title="Your desk fills in as you play" icon={Sparkles}>
                 <p class="idle">
                   Once Leafline is reading, the map you're on, quests ready to hand in, what to do next, this session's rates,
-                  pickups and the last item you pointed at show here. Until then, search above, or open Look up, Map or Quests.
+                  pickups and the last item you pointed at show here. Until then, search above, or open {isWeb ? "Look up or Quests" : "Look up, Map or Quests"}.
                 </p>
               </TitledCard>
             </div>
           {:else}
+          <!-- What to do on the left; where you are, and what you last picked up or pointed at, on
+               the right. -->
           <div class="now">
             <div class="now-left">
-              <div class="now-map"><DeskMap ongo={(id) => (isWeb ? openHereMap(id) : go("map"))} /></div>
+              <div class="now-next"><NextUp onme={() => go("me")} onquests={() => go("quests")} /></div>
+              <div class="now-quests"><DeskQuests ongo={() => go("quests")} /></div>
+              {#if !webDesk || (live.session?.activeSeconds ?? 0) > 0}<div class="now-session"><TrainPanel {level} map={live.analysis?.map ?? null} session={live.session} only="chart" /></div>{/if}
+            </div>
+            <div class="now-right">
+              <div class="now-map"><DeskMap ongo={(id) => (isWeb ? openHereMap(id) : go("map"))} onmaps={openMapsIn} /></div>
               <!-- On the website, a card with nothing to show yet stays off the page. -->
               {#if isWeb && (!webDesk || deskTooltips[0])}<div class="now-item"><LastReadItem item={deskTooltips[0] ?? null} onlookup={openLastItem} /></div>{/if}
               {#if !webDesk || (profile.live && live.session?.loot?.watched)}<div class="now-pickups"><DeskPickups ongo={() => { pickTrain("session"); go("train"); }} /></div>{/if}
-            </div>
-            <div class="now-right">
-              <div class="now-next"><NextUp onme={() => go("me")} /></div>
-              <div class="now-quests"><DeskQuests ongo={() => go("quests")} /></div>
-              {#if !webDesk || (live.session?.activeSeconds ?? 0) > 0}<div class="now-session"><TrainPanel {level} map={live.analysis?.map ?? null} session={live.session} only="chart" /></div>{/if}
+              {#if webDesk}<div class="now-today"><DeskToday ongo={() => { pickTrain("log"); go("train"); }} /></div>{/if}
             </div>
           </div>
           {/if}
@@ -601,7 +618,11 @@
   :global(:where(html[data-theme^="website-"])) .compass-slot {
     display: flex;
     justify-content: center;
-    margin: 4px var(--space-4) 14px;
+    margin: var(--space-4) var(--space-4) 0;
+  }
+
+  :global(:where(html[data-theme^="website-"])) .main > :global(.banner) {
+    margin-top: var(--space-4);
   }
 
   @container desk-main (max-width: 760px) {
@@ -685,6 +706,24 @@
     color: var(--accent-ink);
   }
 
+  .pill.back {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent-text);
+    font-weight: var(--weight-strong);
+  }
+
+  /* In line with the strip's edge, with the same room above it as the cards have between them. */
+  .back-row {
+    display: flex;
+    margin: var(--space-4) var(--space-4) 0;
+  }
+
+  /* These pages start with room of their own: right under the way back, less is added. */
+  :global(:where(html[data-theme^="website-"])) .back-row + .view.inset {
+    padding-top: var(--space-1);
+  }
+
   .pill:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 1px;
@@ -707,6 +746,11 @@
 
   .view.full {
     overflow: hidden;
+  }
+
+  /* The same gap under the strip, or under the GPS, as between the cards. */
+  :global(:where(html[data-theme^="website-"])) .view {
+    padding-top: var(--space-4);
   }
 
   .pane {
@@ -747,7 +791,7 @@
 
   .now {
     display: grid;
-    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
     gap: var(--space-4);
     align-items: start;
   }
@@ -801,12 +845,13 @@
       grid-template-columns: minmax(0, 1fr);
     }
     .now-left, .now-right { display: contents; }
-    .now-map { order: 1; }
-    .now-item { order: 2; }
-    .now-next { order: 3; }
-    .now-quests { order: 4; }
-    .now-session { order: 5; }
+    .now-next { order: 1; }
+    .now-quests { order: 2; }
+    .now-map { order: 3; }
+    .now-session { order: 4; }
+    .now-item { order: 5; }
     .now-pickups { order: 6; }
+    .now-today { order: 7; }
   }
 
   @media (max-height: 640px) {

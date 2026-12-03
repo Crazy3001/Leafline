@@ -94,7 +94,7 @@
 
   /** A band's name cut to its width, so neighbouring names never run into each other. */
   function fitLabel(text: string, room: number) {
-    const fits = Math.floor(room / 6);
+    const fits = Math.floor(room / 7);
     return text.length <= fits ? text : `${text.slice(0, Math.max(fits - 1, 1)).trimEnd()}…`;
   }
 </script>

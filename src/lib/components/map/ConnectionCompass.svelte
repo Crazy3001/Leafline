@@ -4,7 +4,8 @@
   // above or below it. Their slot is the coarse side and height from the map data (the same words
   // the route bar uses); a portal without one is placed by its name. When the map's picture has
   // the portal's real spot, a small locator shows it and the portals in a slot follow their real
-  // order. The pin only ever marks the map the player is on; the trip's next portal is flagged.
+  // order. The pin only ever marks the map the player is on; the trip's next portal is flagged (the
+  // strip lights it up instead, with no words on it).
   // Pointing at a portal lights it on the map picture, and the other way round. The strip is the
   // same view one band high, for the desk's compass: the left and right portals beside the map,
   // doors next to it, a few at most with the rest behind "+N".
@@ -216,7 +217,7 @@
       {#if slot !== "left"}{@render locator(exit)}{/if}
     </span>
     <span class="label">{exit.to.name}</span>
-    {#if isNext(exit)}<span class="flag">Next</span>{:else if isCame(exit)}<span class="flag came-flag">Came in</span>{:else if exit.hidden}<span class="hidden" aria-label="Hidden portal"
+    {#if isNext(exit) && layout !== "strip"}<span class="flag">Next</span>{:else if isCame(exit)}<span class="flag came-flag">Came in</span>{:else if exit.hidden}<span class="hidden" aria-label="Hidden portal"
         ><EyeOff size={11} /></span
       >{/if}
   </button>
@@ -385,7 +386,7 @@
     top: -6px;
   }
 
-  /* The next portal on the trip: Leafline green, ringed, breathing slowly. */
+  /* The next portal on the trip: Leafline green, ringed and glowing, breathing slowly. */
   .strip .node.next {
     animation: breathe 2.4s ease-in-out infinite;
     border-color: var(--accent);
@@ -398,17 +399,23 @@
   @keyframes breathe {
     0%,
     100% {
-      box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent);
+      box-shadow:
+        0 0 0 2px color-mix(in srgb, var(--accent) 60%, transparent),
+        0 0 8px 2px color-mix(in srgb, var(--accent) 55%, transparent);
     }
     50% {
-      box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 15%, transparent);
+      box-shadow:
+        0 0 0 4px color-mix(in srgb, var(--accent) 25%, transparent),
+        0 0 12px 4px color-mix(in srgb, var(--accent) 35%, transparent);
     }
   }
 
   @media (prefers-reduced-motion: reduce) {
     .strip .node.next {
       animation: none;
-      box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent);
+      box-shadow:
+        0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent),
+        0 0 10px 3px color-mix(in srgb, var(--accent) 45%, transparent);
     }
   }
 

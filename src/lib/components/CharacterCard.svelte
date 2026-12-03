@@ -10,10 +10,10 @@
   import { LOOK_TIP, lookOf, watchLooks } from "$lib/looks.svelte";
   import { display } from "$lib/settings.svelte";
   import Gauge from "./Gauge.svelte";
-  import SheetHead from "./SheetHead.svelte";
   import { openPanel } from "$lib/nav.svelte";
   import { ago, lastKnown, profile, watchProfile } from "$lib/profile.svelte";
   import { formatCompact, formatDuration, formatNumber, formatPercent, splitMapLabel } from "$lib/format";
+  import type { SheetExtra } from "$lib/sheet";
   import type { Gauge as GaugeReading, HudReading, MesoReading, SessionSummary } from "$lib/types";
 
   let {
@@ -41,8 +41,9 @@
     trim?: boolean;
     /** No card around the content, which brings its own (the desk view's wide build). */
     bare?: boolean;
-    /** More about the character under the rates, in the same card: the overlay puts the build plan here. */
-    children?: Snippet;
+    /** More about the character under the rates, in the same card: the overlay puts the build plan here.
+     *  The desk view's gets what its header says elsewhere: the mesos carried and how to get a look. */
+    children?: Snippet<[SheetExtra?]>;
   } = $props();
 
   watchProfile();
@@ -122,21 +123,8 @@
     the build and stats.
   -->
   {#if children || can.liveReading || coins.at != null || look}<section class="more" class:card={!bare} class:bare>
-    {#if bare}
-      <SheetHead
-        name={displayName}
-        level={level.value}
-        levelSeen={level.at}
-        job={job.value}
-        jobSeen={job.at}
-        {look}
-        lookAgo={look ? ago(look.readAt) : null}
-        {ago}
-        mesos={sheetMesos?.value ?? null}
-        mesosNote={sheetMesos?.note ?? null}
-        hint={lookHint ? LOOK_TIP : null}
-      />
-    {:else}
+    {#if !bare}
+    <!-- The desk view's strip already shows the character, so nothing of them is drawn again there. -->
     {#if look}
       <div class="look-line">
         <span class="portrait"><LookPicture {look} size={72} /></span>
@@ -146,7 +134,7 @@
     {#if can.liveReading || coins.at != null}<div class="purse-line">{@render purse()}</div>{/if}
     {#if lookHint}<p class="look-hint">{LOOK_TIP}</p>{/if}
     {/if}
-    {#if children}{@render children()}{/if}
+    {#if children}{@render children(bare ? { mesos: sheetMesos, hint: lookHint ? LOOK_TIP : null } : undefined)}{/if}
   </section>{/if}
 {:else}
 <Card title="Character" {plain}>

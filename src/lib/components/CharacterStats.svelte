@@ -12,19 +12,26 @@
   import { formatAgo, formatNumber } from "$lib/format";
   import { keyHint } from "$lib/settings.svelte";
   import { tip } from "$lib/tip.svelte";
+  import type { SheetExtra } from "$lib/sheet";
   import type { BuffRow, SkillEffects, StatSheet } from "$lib/types";
   import Switch from "$lib/ui/Switch.svelte";
 
   let {
     character,
     showRead = true,
-    figures = true,
+    sheetView = false,
+    part = "all",
+    extra,
   }: {
     character: string | null;
     /** The build's header has its own Read button. */
     showRead?: boolean;
-    /** The four big stats and AP left. Off where the character sheet header shows them. */
-    figures?: boolean;
+    /** The desk view's card: attack up front, nothing empty, AP left only with some to spend. */
+    sheetView?: boolean;
+    /** The desk view gives the buffs a card of their own. */
+    part?: "all" | "stats" | "buffs";
+    /** The desk view's mesos and look hint. */
+    extra?: SheetExtra;
   } = $props();
 
   $effect(() => {
@@ -45,6 +52,10 @@
     return () => clearInterval(timer);
   });
   const readAgo = $derived(stats?.readAt != null ? formatAgo(clock - stats.readAt) : null);
+
+  /** Old enough that AP, gear or a level may well have changed it. */
+  const STALE_SECONDS = 30 * 60;
+  const old = $derived(sheetView && stats?.readAt != null && clock - stats.readAt > STALE_SECONDS);
 
   let reading = $state(false);
   let problem = $state<string | null>(null);
@@ -147,10 +158,23 @@
   </div>
 {/snippet}
 
-<section class="sheet" aria-label="Character stats">
+{#snippet attack()}
+  {#if sheet?.attackMin == null || sheet.attackMax == null}
+    —
+  {:else if attackChanged && buffed}
+    <span class="up">{formatNumber(buffed.attackMin)} – {formatNumber(buffed.attackMax)}</span>
+    <span class="small">{formatNumber(sheet.attackMin)} – {formatNumber(sheet.attackMax)}</span>
+  {:else}
+    {formatNumber(sheet.attackMin)} – {formatNumber(sheet.attackMax)}
+  {/if}
+{/snippet}
+
+<section class="sheet" aria-label={part === "buffs" ? "Buffs" : "Character stats"}>
+  {#if part !== "buffs"}
   <div class="top">
     <span class="when">
       {#if readAgo}Read {readAgo}{:else}Not read yet{/if}
+      {#if old}<span class="old">· open your Character Stat window to update</span>{/if}
     </span>
     {#if showRead && can.liveReading}<button
       class="link"
@@ -174,9 +198,18 @@
       <p class="quiet-line">With your buffs on. Each number they change has the one without them beside it.</p>
     {/if}
 
-    {#if figures}
+    {@const spend = (sheet.abilityPoints ?? 0) > 0}
     <!-- The four stats you put AP into, with what your gear adds, and the AP still to spend. -->
-    <dl class="main">
+    {#if sheetView}
+      <!-- What decides a fight first. -->
+      <dl class="hero">
+        <div>
+          <dt>Attack</dt>
+          <dd class="tabular">{@render attack()}</dd>
+        </div>
+      </dl>
+    {/if}
+    <dl class="main" class:four={sheetView && !spend}>
       {#each BASE as stat (stat.key)}
         {@const own = sheet[stat.key]}
         {@const gear = sheet[stat.gear]}
@@ -186,27 +219,21 @@
           {#if own != null && gear}<span class="small gear" use:tip={`${own} you put in, +${gear} from gear`}>+{gear} gear</span>{/if}
         </div>
       {/each}
-      <div class="ap" class:spend={(sheet.abilityPoints ?? 0) > 0}>
-        <dt>AP left</dt>
-        <dd class="num">{sheet.abilityPoints ?? "—"}</dd>
-      </div>
+      {#if !sheetView || spend}
+        <div class="ap" class:spend>
+          <dt>AP left</dt>
+          <dd class="num">{sheet.abilityPoints ?? "—"}</dd>
+        </div>
+      {/if}
     </dl>
-    {/if}
 
     <dl class="pairs">
-      <div>
-        <dt>Attack</dt>
-        <dd class="tabular">
-          {#if sheet.attackMin == null || sheet.attackMax == null}
-            —
-          {:else if attackChanged && buffed}
-            <span class="up">{formatNumber(buffed.attackMin)} – {formatNumber(buffed.attackMax)}</span>
-            <span class="small">{formatNumber(sheet.attackMin)} – {formatNumber(sheet.attackMax)}</span>
-          {:else}
-            {formatNumber(sheet.attackMin)} – {formatNumber(sheet.attackMax)}
-          {/if}
-        </dd>
-      </div>
+      {#if !sheetView}
+        <div>
+          <dt>Attack</dt>
+          <dd class="tabular">{@render attack()}</dd>
+        </div>
+      {/if}
       {#each FIGHT as cell (cell.key)}{@render pair(cell)}{/each}
     </dl>
 
@@ -218,7 +245,20 @@
     </details>
   {/if}
 
-  <h4 class="sub">Buffs{#if buffs.length}<span class="help" use:tip={BUFF_HELP}><Info size={12} aria-label="How buffs count" /></span>{/if}</h4>
+  {#if extra?.mesos}
+    <dl class="pairs mesos">
+      <div>
+        <dt>Mesos carried</dt>
+        <dd class="tabular">{formatNumber(extra.mesos.value)}{#if extra.mesos.note} <span class="small">{extra.mesos.note}</span>{/if}</dd>
+      </div>
+    </dl>
+  {/if}
+  {#if extra?.hint}<p class="quiet-line hint">{extra.hint}</p>{/if}
+
+  {/if}
+
+  {#if part !== "stats" && (buffs.length || !sheetView)}
+  <h4 class="sub" class:title={part === "buffs"}>Buffs{#if buffs.length}<span class="help" use:tip={BUFF_HELP}><Info size={12} aria-label="How buffs count" /></span>{/if}</h4>
   {#if !buffs.length}
     <p class="quiet-line">
       {#if sheet}
@@ -259,6 +299,7 @@
       </p>
     {/if}
   {/if}
+  {/if}
 </section>
 
 <style>
@@ -277,6 +318,51 @@
   .when {
     color: var(--muted);
     font-size: var(--text-md);
+  }
+
+  .old {
+    color: var(--warn);
+  }
+
+  /* A whole row, so the note on when it was read isn't cut off. */
+  .pairs.mesos {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pairs.mesos .small {
+    margin-left: var(--space-2);
+  }
+
+  .hint {
+    margin-top: var(--space-2);
+  }
+
+  .hero {
+    margin: 0 0 var(--space-1);
+  }
+
+  .hero dt {
+    color: var(--muted);
+    font-size: var(--text-xs);
+  }
+
+  .hero dd {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 1.75rem;
+    font-weight: var(--weight-strong);
+    line-height: 1.15;
+  }
+
+  .sub.title {
+    margin: 0 0 var(--space-1);
+    color: var(--text);
+    font-family: var(--font-display);
+    font-size: var(--text-lg);
+  }
+
+  .main.four {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 
   .link {

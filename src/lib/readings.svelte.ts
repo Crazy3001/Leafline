@@ -25,6 +25,8 @@ export const live = $state<{
   itemRead: ItemRead | null;
   /** How the last read of the stat and skill windows went, for a moment. */
   characterRead: CharacterRead | null;
+  /** When the game was last read, unix seconds: how old `analysis` is once reading stops. */
+  readAt: number | null;
 }>({
   analysis: null,
   session: null,
@@ -34,7 +36,11 @@ export const live = $state<{
   savedFrame: null,
   itemRead: null,
   characterRead: null,
+  readAt: null,
 });
+
+/** The game isn't being read, so what was last read is old. A loading screen's wait doesn't count. */
+export const readingStopped = () => live.liveStatus.state === "off" || live.liveStatus.state === "failed";
 
 let savedTimer: ReturnType<typeof setTimeout> | undefined;
 let itemTimer: ReturnType<typeof setTimeout> | undefined;
@@ -57,6 +63,7 @@ export function watchLive() {
   });
   backend.onAnalysis((a) => {
     live.analysis = a && { ...a, hud: steadyHud(a.hud, live.analysis?.hud ?? null) };
+    if (a && !readingStopped()) live.readAt = Date.now() / 1000;
   });
   backend.onSession((s) => {
     live.session = s;

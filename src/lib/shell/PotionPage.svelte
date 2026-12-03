@@ -18,7 +18,7 @@
       mesosPerHour={session.mesosPerHour ?? picked}
       character={session.name ?? characters.active}
       quickSlots={session.quickSlots ?? null}
-      lootPerHour={session.loot?.watched ? lootPerHour(session.loot.items, session.loot.seconds) : null}
+      lootPerHour={session.loot?.watched ? lootPerHour(session.loot.rateItems ?? session.loot.items, session.loot.seconds) : null}
       collapsible={false}
     />
   {:else}

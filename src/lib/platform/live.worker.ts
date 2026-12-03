@@ -26,6 +26,7 @@ interface Live {
   set_windows(character: boolean, bag: boolean, questLog: boolean, look: boolean, worn: boolean): void;
   take_windows(): string;
   reset(): void;
+  resume(saved: string): boolean;
 }
 const wasm = built as { Live: new (idleAfter: number, saved?: string | null) => Live };
 
@@ -35,6 +36,8 @@ export type ToLive =
   | ({ op: "settings" } & ReadingChoice)
   | { op: "held"; held: boolean }
   | { op: "reset" }
+  /** Back to a session put aside (Undo after New, Continue after a break), from its snapshot. */
+  | { op: "resume"; tracker: string }
   | { op: "stop" }
   /** The last picture fully read, as a PNG, for "This misread". */
   | { op: "picture" };
@@ -95,8 +98,12 @@ export type FromLive =
   /** A window held open was read. */
   | { type: "windows"; reads: WindowReads }
   | { type: "snapshot"; tracker: string }
+  /** The session's tracker just before a reset put it aside, for Undo or Continue. */
+  | { type: "aside"; tracker: string }
   | { type: "ended" }
   | { type: "error"; message: string }
+  /** Text reading is missing a download: the model (names and maps) or the map data (maps). */
+  | { type: "unread"; readers: ("name" | "map")[]; message: string }
   /** The last picture fully read, for "This misread"; null before any. */
   | { type: "picture"; png: Blob | null };
 
@@ -224,8 +231,15 @@ self.onmessage = async ({ data }: MessageEvent<ToLive>) => {
       if (live) post({ type: "summary", session: JSON.parse(live.summary()) as SessionSummary });
       break;
     case "reset":
+      if (live) post({ type: "aside", tracker: live.snapshot() });
       live?.reset();
       if (live) post({ type: "summary", session: JSON.parse(live.summary()) as SessionSummary });
+      break;
+    case "resume":
+      if (live?.resume(data.tracker)) {
+        post({ type: "summary", session: JSON.parse(live.summary()) as SessionSummary });
+        post({ type: "snapshot", tracker: live.snapshot() });
+      }
       break;
     case "picture": {
       let png: Blob | null = null;
@@ -276,7 +290,7 @@ async function loadTextReading(target: Live, modelUrl: string, sources: string[]
   try {
     target.set_text_model(await download([modelUrl]));
   } catch (err) {
-    post({ type: "error", message: `Text in the game can't be read: ${err instanceof Error ? err.message : String(err)}` });
+    post({ type: "unread", readers: ["name", "map"], message: `Text in the game can't be read: ${err instanceof Error ? err.message : String(err)}` });
   }
   for (const [i, file] of DATA_FILES.entries()) {
     try {
@@ -284,8 +298,9 @@ async function loadTextReading(target: Live, modelUrl: string, sources: string[]
       if (live !== target) return;
       target.set_data(file, bytes);
     } catch (err) {
-      const what = file === "maps.json" ? "The map name" : "Quest and item names";
-      post({ type: "error", message: `${what} can't be settled: ${err instanceof Error ? err.message : String(err)}` });
+      const why = err instanceof Error ? err.message : String(err);
+      if (file === "maps.json") post({ type: "unread", readers: ["map"], message: `The map name can't be settled: ${why}` });
+      else post({ type: "error", message: `Quest and item names can't be settled: ${why}` });
     }
   }
 }

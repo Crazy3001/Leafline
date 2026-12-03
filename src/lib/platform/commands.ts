@@ -280,7 +280,7 @@ export function commandBackend(invoke: Invoke, listen: Listen, emit: Emit): Back
     bagLookFurther: () => invoke("bag_look_further"),
     lastBag: () => invoke("last_bag"),
     onBag: (handler) => listen<BagCheck>("bag", (e) => handler(e.payload)),
-    lastWorn: () => invoke("last_worn"),
+    lastWorn: (character) => invoke("last_worn", { character }),
     onWorn: (handler) => listen<WornCheck>("worn", (e) => handler(e.payload)),
     onCharacterRead: (handler) => listen<CharacterRead>("character-read", (e) => handler(e.payload)),
     starterPlans: () => invoke("starter_plans"),

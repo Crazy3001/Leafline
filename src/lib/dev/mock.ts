@@ -57,7 +57,7 @@ import type {
   SessionSummary,
   Sight,
 } from "../types";
-import type { BuffRow, PlayerDamage, SkillEffects, StatSheet, StatsView } from "../types";
+import type { BuffRow, PlayerDamage, SessionTurn, SkillEffects, StatSheet, StatsView } from "../types";
 import sample from "./sample-analysis.json";
 import {
   sampleCard,
@@ -112,6 +112,17 @@ const status: OverlayStatus = {
 const statusHandlers: ((status: OverlayStatus) => void)[] = [];
 const analysisHandlers: ((analysis: Analysis) => void)[] = [];
 const sessionHandlers: ((session: SessionSummary) => void)[] = [];
+const turnHandlers: ((turn: SessionTurn | null) => void)[] = [];
+/** The session New or a pretend break put aside, for Undo or Continue in the preview. */
+let mockAside: SessionSummary | null = null;
+function mockTurn(reason: SessionTurn["reason"]) {
+  const before = sampleSessionSummary;
+  mockAside = before;
+  const fresh: SessionSummary = { ...before, startedAt: Date.now() / 1000, activeSeconds: 0, elapsedSeconds: 0, realSeconds: 0, expGained: 0, mesosGained: 0, loot: before.loot && { ...before.loot, mesos: 0, items: [], rateItems: [], lines: 0, seconds: 0, mesosPerHour: null } };
+  sessionHandlers.forEach((h) => h(fresh));
+  const turn: SessionTurn = { reason, at: Date.now(), before: { startedAt: before.startedAt, activeSeconds: before.activeSeconds }, saved: before.activeSeconds >= 300, canResume: reason !== "other" };
+  turnHandlers.forEach((h) => h(turn));
+}
 
 // Starts without map data, so the download prompt can be designed too.
 let mapStatus: MapDataStatus = preview?.map
@@ -743,7 +754,8 @@ function changeNav(next: NavState): NavState {
  * `walk("Mosbank?")` reads a header too rough to trust, `finish()` fills the first quest's counters,
  * `login("Fernwick")` reads the game as another character, as after logging in on them,
  * `picture({ still: true, statusBar: false })` makes the picture a bad one (`picture({})` mends it),
- * `live({ state: "failed", message: "…" })` sets where live reading stands.
+ * `live({ state: "failed", message: "…" })` sets where live reading stands,
+ * `turn("break")` starts a new session as a break would, `session({...})` changes the session.
  */
 let liveAnalysis: Analysis = sampleAnalysis;
 function emitAnalysis(change: Partial<Analysis>) {
@@ -770,6 +782,14 @@ if (typeof window !== "undefined") {
     live(next: LiveStatus) {
       clearInterval(liveTimer);
       setLive(next);
+    },
+    /** A new session as a break, a late return or another character would start it. */
+    turn(reason: SessionTurn["reason"]) {
+      mockTurn(reason);
+    },
+    /** The sample session with changes, e.g. `session({ startedAt: Date.now() / 1000 - 3600 })`. */
+    session(change: Partial<SessionSummary>) {
+      sessionHandlers.forEach((h) => h({ ...sampleSessionSummary, ...change }));
     },
     login(name: string) {
       sessionHandlers.forEach((h) => h({ ...sampleSessionSummary, name }));
@@ -818,7 +838,20 @@ export const mockBackend: Backend = {
   async setLiveHeld(held) {
     if (liveStatus.state === "reading") setLive({ ...liveStatus, held });
   },
-  async resetSession() {},
+  async resetSession() {
+    mockTurn("new");
+  },
+  async resumeSession() {
+    if (!mockAside) return;
+    const back = mockAside;
+    mockAside = null;
+    sessionHandlers.forEach((h) => h(back));
+    turnHandlers.forEach((h) => h(null));
+  },
+  async onSessionTurn(handler) {
+    turnHandlers.push(handler);
+    return () => turnHandlers.splice(turnHandlers.indexOf(handler) >>> 0, 1);
+  },
   async startLive() {
     if (!displaySettings.live.enabled) throw "Turn on live reading in Settings first.";
     setLive({ state: "waiting", reason: "Starting…" });
@@ -1571,7 +1604,7 @@ export const mockBackend: Backend = {
     bagHandlers.push(handler);
     return () => {};
   },
-  lastWorn: async () => (preview?.empty ? null : sampleWorn),
+  lastWorn: async (character) => (preview?.empty ? null : { ...sampleWorn, character }),
   onWorn: async () => () => {},
   async findGear(who) {
     if (!mapStatus.ready) return null;

@@ -40,7 +40,9 @@ const TEXT_WIDTH: f32 = 290.0;
 /// Lines of one wrapped name are closer than this; a tag sits further down.
 const NAME_WRAP: f32 = 16.0;
 
-/// The bullet is a diamond this many game pixels across, 13 square game pixels in all.
+/// The bullet is a diamond this many game pixels across, 13 square game pixels in all. Blurred
+/// (a JPEG, a browser's video) its corners fill in, up to the whole square's 25: it may be twice
+/// the diamond.
 const BULLET_SIDE: f32 = 5.0;
 const BULLET_AREA: f32 = 13.0;
 
@@ -140,7 +142,7 @@ pub(super) fn bullets(frame: &Frame) -> Vec<(Rect, Line)> {
             let unit = rect.w.max(rect.h) / BULLET_SIDE;
             let expected = BULLET_AREA * unit * unit;
             let square = (rect.w - rect.h).abs() <= 2.0 + rect.w / 4.0;
-            let sized = (0.8..=3.5).contains(&unit) && area >= 0.6 * expected && area <= 1.6 * expected;
+            let sized = (0.8..=3.5).contains(&unit) && area >= 0.6 * expected && area <= 2.0 * expected;
             (square && sized).then(|| {
                 let top = rect.center_y() - NAME_HEIGHT * unit / 2.0;
                 let line =
@@ -366,6 +368,18 @@ mod tests {
         assert!((rect.center_y() - 105.0).abs() <= 1.0, "level with the bullet");
         // A bullet-blue patch with no box under it is something else, such as a minimap mark.
         assert!(bullet_names(&diamond_scene(false)).is_empty());
+    }
+
+    /// A JPEG or a browser's video fills the diamond's corners with a paler blue, so the bullet
+    /// shows as its whole square (the Wooden Club's, over the Equipment window, on 2026-12-03).
+    #[test]
+    fn a_bullet_blurred_to_its_square_still_counts() {
+        let clean = diamond_scene(true);
+        let blurred = Frame::from_fn(400, 400, |x, y| {
+            let corner = (100..110).contains(&x) && (100..110).contains(&y) && *clean.get_pixel(x, y) != Rgba([85, 204, 255, 255]);
+            if corner { Rgba([104, 152, 205, 255]) } else { *clean.get_pixel(x, y) }
+        });
+        assert_eq!(bullet_names(&blurred).len(), 1);
     }
 
     #[test]

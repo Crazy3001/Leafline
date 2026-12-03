@@ -3,6 +3,9 @@ import { sveltekit } from "@sveltejs/kit/vite";
 import adapter from "@sveltejs/adapter-static";
 import { vitePreprocess } from "@sveltejs/vite-plugin-svelte";
 // @ts-expect-error type error without @types/node package
+import { createReadStream } from "node:fs";
+import { fetchOcrModel } from "./tools/ocr-model.mjs";
+// @ts-expect-error type error without @types/node package
 import process from "node:process";
 const host = process.env.TAURI_DEV_HOST;
 
@@ -16,9 +19,26 @@ const host = process.env.TAURI_DEV_HOST;
 // Pages serves for any address it doesn't have.
 const web = process.env.LEAFLINE_TARGET === "web";
 
+// The text reading model sits beside the built pages (tools/ocr-model.mjs). The website's dev
+// server has no built pages, so it serves the same file; without it no map or name is read.
+/** @type {import("vite").Plugin} */
+const ocrModel = {
+  name: "leafline-ocr-model",
+  apply: "serve",
+  configureServer(server) {
+    server.middlewares.use("/Leafline/ocr/text-recognition.onnx", (_request, response, next) => {
+      fetchOcrModel().then((path) => {
+        response.setHeader("Content-Type", "application/octet-stream");
+        createReadStream(path).pipe(response);
+      }, next);
+    });
+  },
+};
+
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => ({
   plugins: [
+    mode === "web" && ocrModel,
     sveltekit({
       preprocess: vitePreprocess(),
       // Every import in the app says $lib. SvelteKit 3 dropped it as a built-in; this keeps it.

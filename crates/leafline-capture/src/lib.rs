@@ -177,5 +177,10 @@ mod web {
         pub fn reset(&mut self) {
             self.0.reset();
         }
+
+        /// Goes back to the session in `saved` (a snapshot's JSON); false if it can't be read.
+        pub fn resume(&mut self, saved: &str) -> bool {
+            serde_json::from_str(saved).is_ok_and(|value| self.0.resume(value))
+        }
     }
 }

@@ -131,6 +131,10 @@ impl WornWatch {
     /// The window to hand over, once it has shown the same twice and differs from the last handed.
     fn settled(&mut self, now: Option<EquipWindow>) -> Option<EquipWindow> {
         let now = now.filter(|w| w.tab == EquipTab::Equip);
+        // Opened again, it is handed over again: the character or the build may have changed.
+        if now.is_none() {
+            self.handed = None;
+        }
         match (&self.last, &now) {
             (Some(last), Some(now)) if same_worn(last, now) => self.same += 1,
             _ => self.same = 0,
@@ -350,6 +354,17 @@ impl LiveReader {
         self.tracker.set_held(self.held);
     }
 
+    /// Goes back to a session saved by [`LiveReader::snapshot`], in place of the one running
+    /// (Undo after New, or Continue after a break began a new one). The time between is not
+    /// counted. False, with nothing changed, if `saved` can't be read.
+    pub fn resume(&mut self, saved: Value) -> bool {
+        let Some(mut tracker) = SessionTracker::restore(config(self.idle_after), saved) else { return false };
+        tracker.set_held(self.held);
+        self.reset();
+        self.tracker = tracker;
+        true
+    }
+
     pub fn summary(&self) -> SessionSummary {
         self.tracker.summary()
     }
@@ -449,7 +464,7 @@ impl LiveReader {
             return false;
         }
         let lines: Vec<Pickup> = read.arrivals.iter().map(|a| as_pickup(self.catalog.as_ref(), a)).collect();
-        self.tracker.push_pickups(&lines);
+        self.tracker.push_pickups(&lines, at);
         true
     }
 
@@ -536,7 +551,8 @@ impl LiveReader {
             && let Some((item, drawn)) = pairs.first()
             && self.items.first().is_some_and(|first| first.panel.x == item.panel.x)
             && (!item.stats.is_empty() || item.remaining_enhancements.is_some())
-            && let Some(slot) = hovered_worn_slot(frame, window, drawn)
+            && let Some(slot) = catalog.item_like(&item.name, self.windows.who.1).and_then(|i| WornSlot::of_data(&i.slot))
+            && hovered_worn_slot(frame, window, drawn, slot)
             && let Some(piece) = worn_service::piece_of(catalog, slot, item, self.windows.who.1)
         {
             self.windows.reads.worn_item = Some(WornRead { slot, piece, character: self.windows.who.0.clone() });
@@ -690,17 +706,22 @@ impl LiveReader {
     }
 }
 
-/// The Equipment window slot a tooltip is of: the cursor sits a fixed way from the tooltip's
-/// name bullet, as in the Item Inventory. A tooltip pushed in by the frame's edge doesn't say.
-fn hovered_worn_slot(frame: &Frame, window: &EquipWindow, name: &NameLines) -> Option<WornSlot> {
+/// How far, in game pixels, the pointer worked out from a tooltip may lie from the slot.
+const WORN_REACH: u32 = 16;
+
+/// Whether a tooltip is of what's worn in `slot`, the item's own kind of slot: the cursor, a
+/// fixed way from the tooltip's name bullet, is on or by it. The working out is rough (a pointer
+/// held with its tip at a slot's edge lands outside it), so the item says which slot and the
+/// place only that the hover is the window's. A tooltip pushed in by the frame's edge doesn't say.
+fn hovered_worn_slot(frame: &Frame, window: &EquipWindow, name: &NameLines, slot: WornSlot) -> bool {
     let unit = window.unit as f32;
     if (name.unit - unit).abs() > 0.45
         || name.bullet.x + 239.0 * unit >= frame.width() as f32
         || tooltip::stat_lines(frame, name).last().is_some_and(|line| line.bottom() + 18.0 * unit >= frame.height() as f32)
     {
-        return None;
+        return false;
     }
-    window.slot_at(name.bullet.x + name.bullet.w / 2.0 - 18.0 * unit, name.bullet.center_y() - 40.0 * unit)
+    window.near(slot, name.bullet.x + name.bullet.w / 2.0 - 18.0 * unit, name.bullet.center_y() - 40.0 * unit, WORN_REACH)
 }
 
 /// Tooltips found at the last looks: where (their bullets), since when, and whether read.
@@ -747,5 +768,18 @@ mod tests {
         let saved = live.snapshot();
         assert!(LiveReader::restore(20.0, saved).is_some());
         assert!(LiveReader::restore(20.0, Value::String("nonsense".into())).is_none());
+    }
+
+    #[test]
+    fn resuming_goes_back_to_the_saved_session() {
+        let mut live = LiveReader::new(15.0);
+        live.tracker.push_pickups(&[leafline_core::loot::Pickup::Mesos(50)], 0.0);
+        let saved = live.snapshot();
+        live.reset();
+        assert_eq!(live.summary().loot.mesos, 0);
+        assert!(live.resume(saved));
+        assert_eq!(live.summary().loot.mesos, 50);
+        assert!(!live.resume(Value::String("nonsense".into())));
+        assert_eq!(live.summary().loot.mesos, 50, "a bad snapshot changes nothing");
     }
 }

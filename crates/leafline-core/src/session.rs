@@ -806,14 +806,24 @@ impl SessionTracker {
         }
     }
 
-    /// Adds lines the Pickup Log showed. None count while tracking is paused by hand.
-    pub fn push_pickups(&mut self, pickups: &[Pickup]) {
+    /// Adds lines the Pickup Log showed at `at` Unix seconds. None count while tracking is paused
+    /// by hand. Those that arrive while the clock stands still (no EXP for `idle_after`: town, a
+    /// break) count in the totals but not in the per-hour rates. Items are also listed with the
+    /// time and the map they were picked up on.
+    pub fn push_pickups(&mut self, pickups: &[Pickup], at: f64) {
         if self.held {
             return;
         }
+        let running = !self.clock_paused();
         for pickup in pickups {
-            self.loot.add(pickup, self.clock);
+            self.loot.add_while(pickup, self.clock, running);
+            self.loot.note(pickup, at, self.map.as_deref());
         }
+    }
+
+    /// The clock stands still: no EXP for `idle_after` while the level is known.
+    fn clock_paused(&self) -> bool {
+        self.level().is_some() && self.idle_for >= self.config.idle_after
     }
 
     pub fn new(config: TrackerConfig) -> Self {
@@ -1771,7 +1781,7 @@ impl SessionTracker {
             updated_at: self.updated_at,
             elapsed_seconds: self.started_at.zip(self.updated_at).map_or(0.0, |(s, u)| u - s),
             active_seconds: self.shown_clock(),
-            paused: self.held || (self.level().is_some() && self.idle_for >= self.config.idle_after),
+            paused: self.held || self.clock_paused(),
             held: self.held,
             level: self.level().filter(|_| self.level_known),
             exp: self.exp.as_ref().filter(|_| !percent_only).map(|e| e.exp),
@@ -1863,6 +1873,32 @@ mod tests {
     fn on(mut sample: Sample, map: &str) -> Sample {
         sample.map = Some(map.into());
         sample
+    }
+
+    #[test]
+    fn pickups_while_the_clock_stands_still_stay_out_of_the_rate() {
+        let config = TrackerConfig { confirmations: 1, ..TrackerConfig::default() };
+        let mut tracker = SessionTracker::new(config);
+        let mut points = 100;
+        for second in 0..=120 {
+            points += 20;
+            tracker.push(&sample(f64::from(second), 30, points, points as f32 / 10_000.0));
+            if second == 1 {
+                tracker.watching_loot();
+            }
+        }
+        tracker.push_pickups(&[Pickup::Mesos(300)], 120.0);
+        // No EXP for a minute: in town, selling.
+        for second in 121..=180 {
+            tracker.push(&sample(f64::from(second), 30, points, points as f32 / 10_000.0));
+        }
+        tracker.push_pickups(&[Pickup::Mesos(9000)], 180.0);
+        let summary = tracker.summary();
+        assert!(summary.paused);
+        assert_eq!(summary.loot.mesos, 9300);
+        assert_eq!(summary.loot.paused_mesos, 9000);
+        let rate = summary.loot.mesos_per_hour.unwrap();
+        assert!((rate - 300.0 * 3600.0 / summary.loot.seconds).abs() < 1.0, "{rate}");
     }
 
     #[test]
