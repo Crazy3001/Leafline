@@ -3,6 +3,7 @@
   import Card from "../Card.svelte";
   import ItemCard from "../ItemCard.svelte";
   import DeskPickups from "../desk/DeskPickups.svelte";
+  import EquipmentPanel from "./EquipmentPanel.svelte";
   import Ref from "../Ref.svelte";
   import { backend } from "$lib/api";
   import { bag, inventoryChecks, keepReasons, lastReadSlot, readEquipment, stackValue } from "$lib/bag.svelte";
@@ -182,6 +183,7 @@
       <p class="hint">Open {tabName} in your in-game inventory and hold it still while Leafline reads the game.</p>
     {/if}
   </Card>
+  <EquipmentPanel />
 
   {#if check && selected !== "cash" && selected !== "deco"}
     <Card title={`${tabName} · Sell or keep`}>
