@@ -25,7 +25,6 @@
   import ShareBanner from "$lib/components/desk/ShareBanner.svelte";
   import DeskQuests from "$lib/components/desk/DeskQuests.svelte";
   import NextUp from "$lib/components/desk/NextUp.svelte";
-  import Segmented from "$lib/ui/Segmented.svelte";
   import DropLogView from "$lib/components/DropLogView.svelte";
   import BagCheck from "$lib/components/item/BagCheck.svelte";
   import InventoryPanel from "$lib/components/item/InventoryPanel.svelte";
@@ -36,6 +35,7 @@
   import TimersCard from "$lib/components/TimersCard.svelte";
   import TrainingLog from "$lib/components/TrainingLog.svelte";
   import TrainPanel from "$lib/components/TrainPanel.svelte";
+  import TrainTabs from "$lib/components/desk/TrainTabs.svelte";
   import BuildPlanner from "$lib/components/planner/BuildPlanner.svelte";
   import PotionPage from "$lib/shell/PotionPage.svelte";
   import RoutePage from "$lib/shell/RoutePage.svelte";
@@ -86,11 +86,6 @@
   let view = $state<DeskView>(loadView(isWeb));
   /** Which page of Train shows. */
   let trainPage = $state<DeskTrain>(loadTrain());
-  const TRAIN_PAGES: { id: DeskTrain; label: string }[] = [
-    { id: "session", label: "This session" },
-    { id: "where", label: "Where to train" },
-    { id: "log", label: "Training log" },
-  ];
   function pickTrain(page: DeskTrain) {
     trainPage = page;
     saveTrain(page);
@@ -500,7 +495,7 @@
         {:else if isWeb && view === "inventory"}
           <InventoryPanel onpickups={() => { pickTrain("session"); go("train"); }} />
         {:else if view === "train"}
-          <div class="train-pages"><Segmented label="Train shows" options={TRAIN_PAGES} value={trainPage} onchange={pickTrain} /></div>
+          <div class="train-pages"><TrainTabs value={trainPage} onchange={pickTrain} /></div>
           {#if trainPage === "log"}
             <TrainingLog embedded />
           {:else if trainPage === "where"}
@@ -873,5 +868,6 @@
 
   .train-pages {
     display: flex;
+    margin-bottom: var(--space-1);
   }
 </style>
