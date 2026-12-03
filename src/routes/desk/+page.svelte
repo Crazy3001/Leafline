@@ -387,6 +387,8 @@
   }
 
   const level = $derived(live.analysis?.hud?.level ?? live.session?.level ?? null);
+  /** Train's pages go by the level last seen when none is read now, as the player bar does. */
+  const trainLevel = $derived(level ?? shownCharacter().level.value);
   /** Views that are one page wide and read better not stretched across a big screen. */
   const narrowViews: DeskView[] = ["lookup", "inventory", "tools", "crafting", "drops", "timers", "sell", "tracked", "potions", "route", "share"];
 </script>
@@ -502,9 +504,9 @@
           {#if trainPage === "log"}
             <TrainingLog embedded />
           {:else if trainPage === "where"}
-            <div class="stack"><TrainPanel {level} map={live.analysis?.map ?? null} session={live.session} only="where" /></div>
+            <div class="stack"><TrainPanel level={trainLevel} map={live.analysis?.map ?? null} session={live.session} only="where" /></div>
           {:else}
-            <div class="flow two"><TrainPanel {level} map={live.analysis?.map ?? null} session={live.session} only="session" glanced /></div>
+            <div class="stack"><TrainPanel level={trainLevel} map={live.analysis?.map ?? null} session={live.session} only="session" onwhere={() => pickTrain("where")} /></div>
           {/if}
         {:else if view === "tools"}
           <DeskTools ontool={openTool} />

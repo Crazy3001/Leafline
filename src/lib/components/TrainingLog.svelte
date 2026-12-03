@@ -860,7 +860,7 @@
           <section class="panel grow3">
             <div class="list-head">
               <h2>Recent sessions</h2>
-              <span class="quiet">{isWeb ? "Saved from Session on Now" : "They save themselves as you play"}</span>
+              <span class="quiet">They save themselves as you play</span>
             </div>
             <ul class="recent">
               {#each sessions.slice(0, RECENT) as s (s.id)}
@@ -879,7 +879,8 @@
             {/if}
           </section>
 
-          {#if current && current.level != null && current.percent != null}
+          <!-- On the desk, This session and the player bar say when the next level comes. -->
+          {#if !embedded && current && current.level != null && current.percent != null}
             <section class="panel grow2">
               <h2>Next level</h2>
               <div class="figure">
@@ -937,26 +938,44 @@
     min-height: 0;
   }
 
-  .embedded header {
-    padding: 0 0 var(--space-3);
+  /* In the desk view the log's tabs and its filters share a row, and wrap where they must. */
+  .page.embedded {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    align-items: center;
+    column-gap: var(--space-3);
   }
 
   .embedded .body {
-    flex-direction: column;
-    align-items: stretch;
-    gap: var(--space-4);
-    padding: var(--space-3) 0 0;
+    display: contents;
   }
 
   .embedded nav {
+    order: -1;
     flex: none;
     flex-direction: row;
     flex-wrap: wrap;
     max-width: none;
   }
 
+  .embedded header {
+    flex: 1 0 auto;
+    max-width: 100%;
+    justify-content: flex-end;
+    padding: 0;
+    border: 0;
+  }
+
+  /* Tabs to the left, filters to the right. */
+  .embedded header .grow {
+    display: none;
+  }
+
   .embedded main {
     flex: none;
+    width: 100%;
+    margin-top: var(--space-3);
   }
 
   header {

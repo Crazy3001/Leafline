@@ -12,6 +12,15 @@
     here: number;
     level: number;
   }
+
+  /**
+   * The maps that already beat this one when the player started here, for one session on one map.
+   * Kept outside the list, which comes and goes as the player moves between pages: the nudge is
+   * for a map that becomes better as they level, so it has to remember where they came in.
+   */
+  let arrival = $state<{ key: string; level: number; ahead: Set<number> } | null>(null);
+  /** Levels a nudge was waved away at, by session and map, until the next level. */
+  let waved = $state<Map<string, number>>(new Map());
 </script>
 
 <script lang="ts">
@@ -66,6 +75,9 @@
     session = null,
     last = true,
     better = $bindable(null),
+    short = false,
+    logLink = true,
+    onwhere,
   }: {
     /** Read from the HUD or the session; the player can set it when it isn't. */
     level: number | null;
@@ -75,6 +87,12 @@
     last?: boolean;
     /** Set while a session runs on a map that another one should now beat; see [`nudge`]. */
     better?: BetterMap | null;
+    /** Only the best few maps for the player, with a way to the whole list. */
+    short?: boolean;
+    /** A button to the training log, where no tab beside the list leads there. */
+    logLink?: boolean;
+    /** Opens the whole list, from the short one. */
+    onwhere?: () => void;
   } = $props();
 
   type Sort = "you" | "played" | "near" | "saved";
@@ -82,6 +100,7 @@
   const BELOW = 8;
   const ABOVE = 3;
   const SHOWN = 6;
+  const SHORT = 3;
 
   const SORT_KEY = "leafline.train.sort";
   const LEVEL_KEY = "leafline.train.level";
@@ -92,7 +111,9 @@
   watchAssumptions();
   const ready = $derived(mapData.status?.ready ?? false);
 
-  let sort = $state<Sort>(storedSort());
+  let picked = $state<Sort>(storedSort());
+  /** The short list is always For you. */
+  const sort = $derived<Sort>(short ? "you" : picked);
   let manualLevel = $state<number | null>(Number(stored(LEVEL_KEY, "")) || null);
   let allLevels = $state(stored(ALL_LEVELS_KEY, "false") === "true");
   let more = $state(false);
@@ -248,7 +269,7 @@
     // Strictly by the rate shown: a close call is still the higher number first.
     return sorted;
   });
-  const shown = $derived(sort === "saved" ? ranked : ranked.slice(0, more ? 30 : SHOWN));
+  const shown = $derived(sort === "saved" ? ranked : ranked.slice(0, short ? SHORT : more ? 30 : SHOWN));
   /**
    * One map not played yet that could beat the best played one: its range's top end is above
    * that map's forecast. Trying it is how the list learns, so one is marked at a time.
@@ -263,11 +284,6 @@
   });
   /** How much better another map must look, as For you weighs it, before the Train tab says so. */
   const NUDGE_MARGIN = 1.15;
-  /**
-   * The maps that already beat this one when the player started here, by map. The nudge is for a
-   * map that becomes better as the player levels, not for one they chose to pass up.
-   */
-  let arrival = $state<{ map: number; level: number; ahead: Set<number> } | null>(null);
   /** Maps beating this one by the margin, best first, by the forecast For you shows. */
   const ahead = $derived.by(() => {
     const from = data?.from?.id;
@@ -283,19 +299,20 @@
       .sort((a, b) => b.there - a.there);
     return { from, rate, beat };
   });
+  /** This session on this map, which an arrival and a "Not now" belong to. */
+  const stay = $derived(ahead ? `${session?.startedAt ?? ""}|${session?.name ?? ""}|${ahead.from}` : null);
   $effect(() => {
     const now = ahead;
-    if (!now || level == null) return;
+    const key = stay;
+    if (!now || key == null || level == null) return;
     const known = untrack(() => arrival);
-    if (known?.map !== now.from) arrival = { map: now.from, level, ahead: new Set(now.beat.map((c) => c.spot.map.id)) };
+    if (known?.key !== key) arrival = { key, level, ahead: new Set(now.beat.map((c) => c.spot.map.id)) };
   });
-  /** Levels a nudge was waved away at, by map, until the next level. */
-  let waved = $state<Map<number, number>>(new Map());
   $effect(() => {
     const now = ahead;
     const start = arrival;
     let next: BetterMap | null = null;
-    if (now && start && start.map === now.from && level != null && level > start.level && waved.get(now.from) !== level) {
+    if (now && start && start.key === stay && level != null && level > start.level && waved.get(start.key) !== level) {
       const fresh = now.beat.find((c) => !start.ahead.has(c.spot.map.id));
       if (fresh) next = { spot: fresh.spot, there: fresh.there, here: now.rate, level };
     }
@@ -303,9 +320,8 @@
   });
   /** Hides the nudge for this map until the next level. */
   export function wave() {
-    const from = arrival?.map;
-    if (from == null || level == null) return;
-    waved = new Map(waved).set(from, level);
+    if (!arrival || level == null) return;
+    waved = new Map(waved).set(arrival.key, level);
   }
 
   const missingSaved = $derived(saved.filter((s) => !(data?.spots ?? []).some((spot) => spot.map.id === s.mapId)));
@@ -333,7 +349,7 @@
   }
 
   function pickSort(next: Sort) {
-    sort = next;
+    picked = next;
     remember(SORT_KEY, next);
   }
 
@@ -524,7 +540,7 @@
   }
 </script>
 
-<Block id={SPOTS_ID} title="Where to train" {last}>
+<Block id={SPOTS_ID} title={short ? "Where to try next" : "Where to train"} {last}>
   {#snippet aside()}
     <span
       class="help"
@@ -557,7 +573,7 @@
   {:else if !data}
     <p class="quiet">Loading maps…</p>
   {:else}
-    <Segmented options={sorts} value={sort} label="Rank by" stretch onchange={pickSort} />
+    {#if !short}<Segmented options={sorts} value={sort} label="Rank by" stretch onchange={pickSort} />{/if}
     {#if spotStore.error}<p class="warn">{spotStore.error}</p>{/if}
 
     <ol class="spots">
@@ -674,6 +690,9 @@
       {/each}
     </ol>
 
+    {#if short}
+      {#if onwhere}<div><Button onclick={onwhere}>All maps for you</Button></div>{/if}
+    {:else}
     <div class="footer">
       <label class="check" class:hidden={sort === "saved" || sort === "played"}>
         <input
@@ -697,8 +716,9 @@
           Assumptions{isDefault(assumptions.value) ? "" : " *"}
         </Button>
       {/if}
-      <Button variant="primary" onclick={openTrainingLog}>Training log <ExternalLink size={12} /></Button>
+      {#if logLink}<Button variant="primary" onclick={openTrainingLog}>Training log <ExternalLink size={12} /></Button>{/if}
     </div>
+    {/if}
     {#if editing && (sort === "you" || sort === "saved")}
       <div class="assume">
         <p>Estimates take these as given. None is a known fact about the game; change them if you know better.</p>

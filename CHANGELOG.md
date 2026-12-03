@@ -5,6 +5,12 @@ wrong for you, [report it](https://github.com/Crazy3001/Leafline/issues/new?temp
 
 ## Unreleased
 
+- Website: **Train is rearranged.** While you play, This session leads with the graph, then this map
+  against your bests and the time to your next level, then your maps and what you earned. Before you
+  play it shows your last session, your best runs and three maps to try. The Training log's tabs and
+  filters share a row.
+- Fixed: the hint that another map should now beat yours was forgotten when you changed pages, and
+  Mesos / hr in the top row showed a dash when only the Pickup Log had counted them.
 - **A new look for the small in-game overlay.** One card with how far through the level you are, both rates, the session's clock, the top Next up step and your current quest's counters, in charcoal and amber with larger text. The old one-line strip is still there: Settings → Overlay → Compact overlay.
 - **Me on the desk is a character sheet:** your look, name, level and mesos with large stat figures, the build as a timeline, and a tile for each gear slot.
 - Website: the Map tab is gone. The map you're on opens in Look up (from the compass or the Current map card), follows you, and shows your session there, your note and "Not it?". The Go to box is in the compass and above Look up's maps. Number keys for Me and Inventory are now 4 and 5.

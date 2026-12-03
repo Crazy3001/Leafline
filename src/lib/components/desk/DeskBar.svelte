@@ -84,6 +84,8 @@
   /** How the last five minutes compare with the session, in percent. */
   const pace = $derived(!stopped && recent != null && whole ? Math.round((recent / whole - 1) * 100) : null);
   const coverage = $derived(session ? mesosCoverage(session) : null);
+  // Mesos picked up, from the Pickup Log, when the inventory's were never seen twice.
+  const picked = $derived(session?.mesosPerHour == null && session?.loot?.watched ? (session.loot.mesosPerHour ?? null) : null);
   const toLevel = $derived(!stopped && tracking && session && !session.paused ? session.secondsToLevel : null);
   const clockAt = $derived(formatClockIn(toLevel));
 
@@ -190,9 +192,9 @@
 
   <div class="cell">
     <span class="label">Mesos / hr</span>
-    <span class="num fig mesos" class:thin={coverage?.thin} class:stale={stopped}>{tracking ? big(session?.mesosPerHour) : "—"}</span>
+    <span class="num fig mesos" class:thin={picked == null && coverage?.thin} class:stale={stopped}>{tracking ? big(session?.mesosPerHour ?? picked) : "—"}</span>
     <span class="sub">
-      {#if tracking && coverage?.partial}Counted {coverage.label}{:else if tracking && session?.mesosGained}{session.mesosGained > 0 ? "+" : ""}{formatNumber(session.mesosGained)} so far{:else}&nbsp;{/if}
+      {#if tracking && picked != null}Picked up{:else if tracking && coverage?.partial}Counted {coverage.label}{:else if tracking && session?.mesosGained}{session.mesosGained > 0 ? "+" : ""}{formatNumber(session.mesosGained)} so far{:else}&nbsp;{/if}
     </span>
   </div>
 

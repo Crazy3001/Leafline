@@ -1,6 +1,7 @@
 <script lang="ts">
   import { websiteDesk } from "$lib/website/desk.svelte";
-  // The Train tab, one of three views at a time, picked by chips. Session: the session being
+  // The Train tab, one of three views at a time, picked by chips. The desk view has its own
+  // pages for them, and lays out This session itself. Session: the session being
   // played (rates, the level goal, how this map compares with your bests on it, the maps played, a
   // graph of the whole session), or before one starts, how it starts and the goal. Where to
   // train: the maps for your level. History: your best maps and the last sessions.
@@ -24,7 +25,7 @@
   import { formatClockIn, formatCompact, formatDuration, formatNumber, partyLabel, splitMapLabel } from "$lib/format";
   import { characters } from "$lib/characters.svelte";
   import { history, watchHistory } from "$lib/history.svelte";
-  import { live } from "$lib/readings.svelte";
+  import { live, readingStopped } from "$lib/readings.svelte";
   import {
     chartPoints,
     eventMarkers,
@@ -57,8 +58,8 @@
     session = null,
     glance = false,
     whole = false,
-    glanced = false,
     only = null,
+    onwhere,
   }: {
     level: number | null;
     map?: MapReading | null;
@@ -68,13 +69,13 @@
     glance?: boolean;
     /** Where there is room, as in the desk view: every view stacked, with no chips. */
     whole?: boolean;
-    /** The desk view's player bar shows the big rate, the level line and the session buttons. */
-    glanced?: boolean;
     /**
-     * One part alone, for the desk view, which lays the parts out itself: the session's details,
-     * where to train, this map against your bests with the maps played, or the session's graph.
+     * One part alone, for the desk view: its This session page (the player bar over it has the
+     * rates and session buttons), where to train, or the session's graph.
      */
-    only?: "session" | "where" | "maps" | "chart" | null;
+    only?: "session" | "where" | "chart" | null;
+    /** Opens the desk's Where to train page. */
+    onwhere?: () => void;
   } = $props();
 
   watchHistory();
@@ -109,13 +110,12 @@
       // A convenience only.
     }
   }
-  /** What shows. A pinned window has only the session; the desk view stacks all of it. */
+  const page = $derived(only === "session");
+  /** What shows. A pinned window has only the session; a desk layout column stacks all of it. */
   const onSession = $derived(only ? only === "session" : glance || whole || view === "session");
   const onWhere = $derived(only ? only === "where" : !glance && (whole || view === "where"));
   const onHistory = $derived(!only && !glance && (whole ? !tracking : view === "history"));
-  /** This map against your bests, and the maps played. */
-  const onMaps = $derived(only ? only === "session" || only === "maps" : onSession);
-  const onChart = $derived(only ? only === "session" || only === "chart" : onSession);
+  const onChart = $derived(only ? only === "chart" : onSession);
   const percentOnly = $derived(session?.percentOnly ?? false);
   const signed = (value: number) => (value > 0 ? `+${formatNumber(value)}` : formatNumber(value));
 
@@ -134,7 +134,7 @@
     return { label: "EXP per hour, this session", value: formatCompact(session.expPerHour) };
   });
   /** The clock time the level comes at this pace. Worked out again with each reading. */
-  const levelAt = $derived(session?.secondsToLevel != null && !session.paused ? formatClockIn(session.secondsToLevel) : "");
+  const levelAt = $derived(session?.secondsToLevel != null && !session.paused && !readingStopped() ? formatClockIn(session.secondsToLevel) : "");
   /** The time to level, with its range and breaks, as one line and a fuller tooltip. */
   const toLevel = $derived.by(() => {
     const s = session;
@@ -295,9 +295,6 @@
   </Button>
 {/snippet}
 
-{#if !glance && !whole && !only}
-  <div class="views"><Segmented label="Train shows" options={VIEWS} value={view} onchange={setView} /></div>
-{/if}
 {#snippet sessionState()}
   {#if session?.held}
     <span class="state paused">Paused</span>
@@ -311,142 +308,178 @@
   {/if}
 {/snippet}
 
-<!-- Before a session: how it starts. Once one runs, its heading and buttons head the card below. -->
-{#if onSession && !(tracking && session && headline)}
-<Block title="Session" aside={sessionState}>
-  {#if !glanced}<SessionControls />{/if}
+<!-- Before a session: how it starts. -->
+{#snippet startCard()}
+  <Block title="Session" aside={sessionState}>
+    <!-- The desk's player bar has the session buttons. -->
+    {#if !page}<SessionControls />{/if}
 
-  {#if !tracking && glance}
-    <p class="caption">Starts with your first EXP.</p>
-  {:else if !tracking}
-    <div class="empty">
-      <strong>Starts with your first EXP</strong>
-      <span>
-        {#if liveState === "reading"}
-          Hunt as usual. Leafline starts the clock on the first gain and pauses it when you stop.
-        {:else if liveState === "waiting"}
-          Open the game. Leafline starts the clock on your first EXP gain.
-        {:else if !can.liveReading}
-          Share your game window and Leafline times your play from the first EXP gain.
-        {:else}
-          Turn on live reading and Leafline times your play from the first EXP gain.
-        {/if}
-      </span>
-    </div>
-  {/if}
-</Block>
-{/if}
-
-{#if tracking && session && headline && onSession}
-  <Block title={glanced ? undefined : "Session"} aside={glanced ? undefined : sessionState}>
-    {#if !glanced}
-    <SessionControls trailing={whole && !glance ? jump : undefined} />
-    <div class="headline">
-      <div class="big">
-        <span class="label"
-          >{headline.label}{#if session.measuring}<span
-              class="measuring"
-              use:tip={"A first estimate from your first kills. It settles after about a minute of play."}
-            >
-              · still measuring</span
-            >{/if}</span
-        >
-        <span class="num hero" class:early={session.measuring}>{headline.value}</span>
+    {#if !tracking && glance}
+      <p class="caption">Starts with your first EXP.</p>
+    {:else if !tracking}
+      <div class="empty">
+        <strong>Starts with your first EXP</strong>
+        <span>
+          {#if liveState === "reading"}
+            Hunt as usual. Leafline starts the clock on the first gain and pauses it when you stop.
+          {:else if liveState === "waiting"}
+            Open the game. Leafline starts the clock on your first EXP gain.
+          {:else if !can.liveReading}
+            Share your game window and Leafline times your play from the first EXP gain.
+          {:else}
+            Turn on live reading and Leafline times your play from the first EXP gain.
+          {/if}
+        </span>
       </div>
-      {#if recent}
-        <div class="recent">
-          <span class="label">Last 5 min</span>
-          <span class="figure">
-            <span class="num">{recent}</span>
-            {#if pace != null && pace !== 0}
-              <span class="pace" class:up={pace > 0} class:down={pace < 0}>{pace > 0 ? "▲" : "▼"} {Math.abs(pace)}% vs session</span>
-            {/if}
-          </span>
-        </div>
-      {/if}
-    </div>
-
-    {#if lv != null && percent != null}
-      <div class="level">
-        <!-- The window's header has the level's bar; a pinned window has no header, so it draws its own. -->
-        {#if glance}
-          <div class="level-line"><span class="muted">Lv {lv} to {lv + 1}</span><span class="tabular">{percent.toFixed(2)}%</span></div>
-          <ExpBar {percent} points={session.exp?.points ?? null} needed={session.expNeeded} />
-        {/if}
-        {#if toLevel || levelPace}
-          <span class="muted tabular" use:tip={toLevel?.tip ?? ""}>
-            {#if toLevel}{toLevel.line}{/if}{#if toLevel && levelPace}{" · "}{/if}{#if levelPace}{levelPace}{/if}
-          </span>
-          {#if toLevel?.breaks}<span class="muted tabular">{toLevel.breaks}</span>{/if}
-        {/if}
-      </div>
-    {/if}
-    {/if}
-
-    {#if !glance}
-      <LevelGoal
-        level={lv}
-        {percent}
-        character={session.name ?? characters.active}
-        rate={{ expPerHour: session.expPerHour, percentPerHour: session.percentPerHour }}
-      />
-    {/if}
-
-    <div class="tiles">
-      <!-- On the desk, the player bar over the view has the rate. -->
-      {#if !glanced}<Stat
-        label="Mesos / hr"
-        help={MESOS_HELP}
-        value={formatCompact(mesosRate)}
-        sub={mesosSub}
-        faint={session.mesosPerHour != null && coverage?.partial && coverage.thin}
-      />{/if}
-      <Stat
-        label="EXP gained"
-        value={signed(session.expGained)}
-        sub={session.expOther > 0 ? `+${formatCompact(session.expOther)} from quests` : null}
-      />
-      {#if session.killsPerHour != null}
-        <Stat label="Kills / hr" value={formatCompact(session.killsPerHour)} sub="on this map" />
-      {/if}
-      <Stat label="Mesos gained" value={signed(session.mesosGained)} />
-    </div>
-
-    {#if !glance}
-      <PotionCosts
-        startedAt={session.startedAt}
-        activeSeconds={session.activeSeconds}
-        mesosPerHour={mesosRate}
-        character={session.name ?? characters.active}
-        quickSlots={session.quickSlots ?? null}
-        lootPerHour={lootValueRate}
-      />
-      <LootLog loot={session.loot} reading={liveState === "reading"} />
-    {/if}
-
-    {#if reminder}
-      <p class="reminder">{reminder}</p>
-    {/if}
-    {#if glance && session.mapHidden}
-      <p class="attention">Can't see the minimap's name, so new gains may go to the wrong map.</p>
     {/if}
   </Block>
+{/snippet}
 
-{:else if onSession && !glance}
-  <!-- No session yet: how it starts, above, then the goal. -->
+{#snippet goalCard()}
   <Block title="Level goal">
     <LevelGoal {level} percent={session?.percent ?? null} character={session?.name ?? characters.active} />
   </Block>
-{/if}
+{/snippet}
 
-<!-- This map against your bests, and every map this session. -->
-{#if tracking && session && onMaps && !glance}
-  {#if better && !here}
+{#snippet levelTime()}
+  {#if toLevel || levelPace}
+    <span class="muted tabular" use:tip={toLevel?.tip ?? ""}>
+      {#if toLevel}{toLevel.line}{/if}{#if toLevel && levelPace}{" · "}{/if}{#if levelPace}{levelPace}{/if}
+    </span>
+    {#if toLevel?.breaks}<span class="muted tabular">{toLevel.breaks}</span>{/if}
+  {/if}
+{/snippet}
+
+{#snippet goal()}
+  {#if session}
+    <LevelGoal
+      level={lv}
+      {percent}
+      character={session.name ?? characters.active}
+      rate={{ expPerHour: session.expPerHour, percentPerHour: session.percentPerHour }}
+    />
+  {/if}
+{/snippet}
+
+<!-- The desk page: how long to the next level, with its range, then the goal. -->
+{#snippet levelCard()}
+  <Block title="Next level">
+    {#if toLevel || levelPace}<div class="level">{@render levelTime()}</div>{/if}
+    <div class="ruled" class:first={!toLevel && !levelPace}>{@render goal()}</div>
+  </Block>
+{/snippet}
+
+{#snippet money()}
+  {#if session}
+    <PotionCosts
+      startedAt={session.startedAt}
+      activeSeconds={session.activeSeconds}
+      mesosPerHour={mesosRate}
+      character={session.name ?? characters.active}
+      quickSlots={session.quickSlots ?? null}
+      lootPerHour={lootValueRate}
+    />
+    <LootLog loot={session.loot} reading={liveState === "reading"} />
+  {/if}
+{/snippet}
+
+{#snippet gains()}
+  {#if session}
+    <Stat
+      label="EXP gained"
+      value={signed(session.expGained)}
+      sub={session.expOther > 0 ? `+${formatCompact(session.expOther)} from quests` : null}
+    />
+    {#if session.killsPerHour != null}
+      <Stat label="Kills / hr" value={formatCompact(session.killsPerHour)} sub="on this map" />
+    {/if}
+    <Stat label="Mesos gained" value={signed(session.mesosGained)} />
+  {/if}
+{/snippet}
+
+<!-- The desk page: what the session has brought in. Its rates are in the player bar. -->
+{#snippet earnedCard()}
+  <Block title="Earned">
+    <div class="tiles">{@render gains()}</div>
+    {@render money()}
+    {#if reminder}<p class="reminder">{reminder}</p>{/if}
+  </Block>
+{/snippet}
+
+<!-- The session in one card, for the tab and pinned windows. -->
+{#snippet sessionCard()}
+  {#if session && headline}
+    <Block title="Session" aside={sessionState}>
+      <SessionControls trailing={whole && !glance ? jump : undefined} />
+      <div class="headline">
+        <div class="big">
+          <span class="label"
+            >{headline.label}{#if session.measuring}<span
+                class="measuring"
+                use:tip={"A first estimate from your first kills. It settles after about a minute of play."}
+              >
+                · still measuring</span
+              >{/if}</span
+          >
+          <span class="num hero" class:early={session.measuring}>{headline.value}</span>
+        </div>
+        {#if recent}
+          <div class="recent">
+            <span class="label">Last 5 min</span>
+            <span class="figure">
+              <span class="num">{recent}</span>
+              {#if pace != null && pace !== 0}
+                <span class="pace" class:up={pace > 0} class:down={pace < 0}>{pace > 0 ? "▲" : "▼"} {Math.abs(pace)}% vs session</span>
+              {/if}
+            </span>
+          </div>
+        {/if}
+      </div>
+
+      {#if lv != null && percent != null}
+        <div class="level">
+          <!-- The window's header has the level's bar; a pinned window has no header, so it draws its own. -->
+          {#if glance}
+            <div class="level-line"><span class="muted">Lv {lv} to {lv + 1}</span><span class="tabular">{percent.toFixed(2)}%</span></div>
+            <ExpBar {percent} points={session.exp?.points ?? null} needed={session.expNeeded} />
+          {/if}
+          {@render levelTime()}
+        </div>
+      {/if}
+
+      {#if !glance}{@render goal()}{/if}
+
+      <div class="tiles">
+        <Stat
+          label="Mesos / hr"
+          help={MESOS_HELP}
+          value={formatCompact(mesosRate)}
+          sub={mesosSub}
+          faint={session.mesosPerHour != null && coverage?.partial && coverage.thin}
+        />
+        {@render gains()}
+      </div>
+
+      {#if !glance}{@render money()}{/if}
+
+      {#if reminder}
+        <p class="reminder">{reminder}</p>
+      {/if}
+      {#if glance && session.mapHidden}
+        <p class="attention">Can't see the minimap's name, so new gains may go to the wrong map.</p>
+      {/if}
+    </Block>
+  {/if}
+{/snippet}
+
+<!-- This map against your bests on it. -->
+{#snippet thisMap()}
+  {#if session && better && !here}
     <Block title="This map">
       {@render nudge(better)}
     </Block>
   {/if}
-  {#if here}
+  {#if session && here}
     <Block title="This map">
       {#snippet aside()}<span class="map-name">{here.name}</span>{/snippet}
       {#if better}{@render nudge(better)}{/if}
@@ -456,8 +489,9 @@
       {@const mesosNow = session.maps.find((m) => m.map === session.map)?.mesosPerHour ?? null}
       {@const mesosTop = Math.max(mesosNow ?? 0, bestMesos ?? 0, 1)}
       <div class="compare">
-        <span class="muted">EXP now</span>
-        <Meter value={(here.now ?? 0) / top} height={8} />
+        <span class="group">EXP / hr</span>
+        <span class="muted">This session</span>
+        <Meter value={(here.now ?? 0) / top} height={8} color="var(--exp)" />
         <span class="tabular">{formatCompact(here.now)}</span>
         {#if best != null}
           <span class="muted">{here.inParty ? "Party best" : "Solo best"}</span>
@@ -465,10 +499,11 @@
           <span class="tabular">{formatCompact(best)}</span>
         {/if}
         {#if bestMesos != null}
-          <span class="muted">Mesos now</span>
-          <Meter value={(mesosNow ?? 0) / mesosTop} height={8} color="var(--accent)" />
+          <span class="group">Mesos / hr</span>
+          <span class="muted">This session</span>
+          <Meter value={(mesosNow ?? 0) / mesosTop} height={8} color="var(--mesos)" />
           <span class="tabular">{formatCompact(mesosNow)}</span>
-          <span class="muted">Best here</span>
+          <span class="muted">Your best</span>
           <Meter value={bestMesos / mesosTop} height={8} color="var(--muted)" />
           <span class="tabular">{formatCompact(bestMesos)}</span>
         {/if}
@@ -493,8 +528,10 @@
       {/if}
     </Block>
   {/if}
+{/snippet}
 
-  {#if sessionMaps.length}
+{#snippet mapsCard()}
+  {#if session && sessionMaps.length}
     <Block title="Maps this session" aside={sessionMaps.length > 1 ? mapsNote : undefined}>
       <table>
         <thead><tr><th>Map</th><th>Time</th><th>EXP / hr</th><th>Mesos / hr</th></tr></thead>
@@ -535,62 +572,53 @@
       {/if}
     </Block>
   {/if}
-{/if}
+{/snippet}
 
-{#if !glance && only !== "chart"}
-  <!-- Stays in the page while another view shows: it works out the better-map line for This map. -->
-  <div class="view" class:off={!onWhere}>
-    <SpotList {level} {map} {session} bind:better bind:this={spotList} />
-  </div>
-{/if}
+{#snippet chartCard(height: number)}
+  {#if tracking && session}
+    <Block title={webDesk ? "Session trend" : "This session"} icon={webDesk ? ChartNoAxesCombined : undefined}>
+      {#snippet aside()}
+        <Segmented
+          size="sm"
+          label="Graph shows"
+          value={metric}
+          options={[
+            { id: "exp", label: percentOnly ? "% / hr" : "EXP / hr" },
+            { id: "mesos", label: "Mesos / hr" },
+          ]}
+          onchange={pickMetric}
+        />
+      {/snippet}
+      {#if session.activeSeconds >= GRAPH_AFTER && points.filter((p) => p.y != null).length > 1}
+        <LineChart
+          {points}
+          {height}
+          xMax={Math.max(session.activeSeconds, points[points.length - 1]?.x ?? 0)}
+          color={chartColor}
+          format={rateFormat(metric, percentOnly)}
+          bands={mapBands(session.timeline)}
+          markers={eventMarkers(session.events ?? [])}
+          detail={(i) => pointDetail(session.timeline[i])}
+          label="{metric === 'exp' ? 'EXP' : 'Mesos'} per hour over this session"
+        />
+        <p class="caption">
+          {#if session.events?.length}Green dots are level-ups, red ones deaths.{" "}{/if}<span
+            class="info"
+            use:tip={`Each point is the rate over the 5 minutes before it; the first 2½ minutes are left out.${metric === "mesos" ? " Mesos are spread evenly between your looks at them, so the line reaches only your last look." : ""}`}
+            ><Info size={12} aria-label="How the graph is drawn" /></span
+          >
+        </p>
+      {:else}
+        <p class="caption">The graph starts after 5 minutes of play.</p>
+      {/if}
+    </Block>
+  {/if}
+{/snippet}
 
-{#if tracking && session && headline && onChart && !glance}
-  <Block title={only === "chart" && webDesk ? "Session trend" : "This session"} icon={only === "chart" && webDesk ? ChartNoAxesCombined : undefined}>
-    {#snippet aside()}
-      <Segmented
-        size="sm"
-        label="Graph shows"
-        value={metric}
-        options={[
-          { id: "exp", label: percentOnly ? "% / hr" : "EXP / hr" },
-          { id: "mesos", label: "Mesos / hr" },
-        ]}
-        onchange={pickMetric}
-      />
-    {/snippet}
-    {#if session.activeSeconds >= GRAPH_AFTER && points.filter((p) => p.y != null).length > 1}
-      <LineChart
-        {points}
-        xMax={Math.max(session.activeSeconds, points[points.length - 1]?.x ?? 0)}
-        color={chartColor}
-        format={rateFormat(metric, percentOnly)}
-        bands={mapBands(session.timeline)}
-        markers={eventMarkers(session.events ?? [])}
-        detail={(i) => pointDetail(session.timeline[i])}
-        label="{metric === 'exp' ? 'EXP' : 'Mesos'} per hour over this session"
-      />
-      <p class="caption">
-        {#if session.events?.length}Green dots are level-ups, red ones deaths.{" "}{/if}<span
-          class="info"
-          use:tip={`Each point is the rate over the 5 minutes before it; the first 2½ minutes are left out.${metric === "mesos" ? " Mesos are spread evenly between your looks at them, so the line reaches only your last look." : ""}`}
-          ><Info size={12} aria-label="How the graph is drawn" /></span
-        >
-      </p>
-    {:else}
-      <p class="caption">The graph starts after 5 minutes of play.</p>
-    {/if}
-  </Block>
-{:else if only === "chart" && !glance}
-  <!-- Now keeps the card's place before a session, saying what fills it. -->
-  <Block title={webDesk ? "Session trend" : "This session"} icon={webDesk ? ChartNoAxesCombined : undefined}>
-    <p class="caption">Starts with your first EXP. The graph follows after 5 minutes of play.</p>
-  </Block>
-{/if}
-
-{#if onHistory}
+{#snippet bestsCard()}
   {#if bests.length}
-    <Block title="Your best maps">
-      {#snippet aside()}<span>Best single run, 10 min or more</span>{/snippet}
+    <Block title="Your best runs">
+      {#snippet aside()}<span>10 min or more</span>{/snippet}
       <table>
         <thead><tr><th>Map</th><th>EXP / hr</th><th>Mesos / hr</th><th>When</th></tr></thead>
         <tbody>
@@ -610,30 +638,33 @@
       </table>
     </Block>
   {/if}
+{/snippet}
+
+{#snippet lastCard()}
   {#if lastOne}
-  <Block title="Last time">
-    {#snippet aside()}
-      {#if lastOne.character}<span>{lastOne.character}{lastOne.job ? ` · ${lastOne.job}` : ""}</span>{/if}
-    {/snippet}
-    <div class="tiles">
-      <Stat label={lastOne.expPerHour != null ? "EXP / hr" : "% / hr"} value={lastOne.expPerHour != null ? formatCompact(lastOne.expPerHour) : `${lastOne.percentPerHour?.toFixed(1) ?? "—"}%`} />
-      <Stat label="Mesos / hr" value={formatCompact(lastOne.mesosPerHour)} />
-      <Stat label="Played" value={formatDuration(lastOne.activeSeconds)} />
-    </div>
-    <ul class="recent-list">
-      {#each lastSessions as s (s.id)}
-        <li>
-          <span class="tabular muted day">{shortDay(s.startedAt ?? s.savedAt)}</span>
-          <span class="what"
-            >{#if !s.label && s.maps.length}<Ref kind="map" name={s.maps[0].map}>{mainMap(s.maps)}</Ref
-              >{:else}{s.label || mainMap(s.maps)}{/if}</span
-          >
-          <span class="tabular">{formatCompact(s.expPerHour)}</span>
-        </li>
-      {/each}
-    </ul>
-    <div><Button onclick={openTrainingLog}>All sessions</Button></div>
-  </Block>
+    <Block title="Last time">
+      {#snippet aside()}
+        {#if lastOne.character}<span>{lastOne.character}{lastOne.job ? ` · ${lastOne.job}` : ""}</span>{/if}
+      {/snippet}
+      <div class="tiles">
+        <Stat label={lastOne.expPerHour != null ? "EXP / hr" : "% / hr"} value={lastOne.expPerHour != null ? formatCompact(lastOne.expPerHour) : `${lastOne.percentPerHour?.toFixed(1) ?? "—"}%`} />
+        <Stat label="Mesos / hr" value={formatCompact(lastOne.mesosPerHour)} />
+        <Stat label="Played" value={formatDuration(lastOne.activeSeconds)} />
+      </div>
+      <ul class="recent-list">
+        {#each lastSessions as s (s.id)}
+          <li>
+            <span class="tabular muted day">{shortDay(s.startedAt ?? s.savedAt)}</span>
+            <span class="what"
+              >{#if !s.label && s.maps.length}<Ref kind="map" name={s.maps[0].map}>{mainMap(s.maps)}</Ref
+                >{:else}{s.label || mainMap(s.maps)}{/if}</span
+            >
+            <span class="tabular">{formatCompact(s.expPerHour)}</span>
+          </li>
+        {/each}
+      </ul>
+      <div><Button onclick={openTrainingLog}>All sessions</Button></div>
+    </Block>
   {:else if !whole}
     <Block title="Past sessions">
       <p class="caption">
@@ -642,6 +673,73 @@
       <div><Button onclick={openTrainingLog}>Training log</Button></div>
     </Block>
   {/if}
+{/snippet}
+
+{#if !glance && !whole && !only}
+  <div class="views"><Segmented label="Train shows" options={VIEWS} value={view} onchange={setView} /></div>
+{/if}
+
+{#if page}
+  <!-- The desk's This session page. Playing: the graph first, then this map and the next level,
+       then the maps and what came in. Before that: what you did last and where to go. -->
+  <div class="session-page">
+    {#if tracking && session}
+      {@render chartCard(220)}
+      <div class="pair">
+        {@render thisMap()}
+        {@render levelCard()}
+      </div>
+      <div class="pair">
+        {@render mapsCard()}
+        {@render earnedCard()}
+      </div>
+    {:else}
+      {@render startCard()}
+      <div class="pair">
+        {@render lastCard()}
+        <SpotList {level} {map} {session} short {onwhere} />
+      </div>
+      <div class="pair">
+        {@render bestsCard()}
+        {@render goalCard()}
+      </div>
+    {/if}
+  </div>
+{:else if onSession}
+  <!-- Before a session: how it starts. Once one runs, its heading and buttons head the card. -->
+  {#if tracking && session && headline}
+    {@render sessionCard()}
+  {:else}
+    {@render startCard()}
+    {#if !glance}{@render goalCard()}{/if}
+  {/if}
+  {#if tracking && session && !glance}
+    {@render thisMap()}
+    {@render mapsCard()}
+  {/if}
+{/if}
+
+{#if !glance && only !== "chart" && !(page && !tracking)}
+  <!-- Stays in the page while another view shows: it works out the better-map line for This map. -->
+  <div class="view" class:off={!onWhere}>
+    <SpotList {level} {map} {session} logLink={only !== "where"} bind:better bind:this={spotList} />
+  </div>
+{/if}
+
+{#if onChart && !glance}
+  {#if tracking && session}
+    {@render chartCard(140)}
+  {:else if only === "chart"}
+    <!-- Now keeps the card's place before a session, saying what fills it. -->
+    <Block title={webDesk ? "Session trend" : "This session"} icon={webDesk ? ChartNoAxesCombined : undefined}>
+      <p class="caption">Starts with your first EXP. The graph follows after 5 minutes of play.</p>
+    </Block>
+  {/if}
+{/if}
+
+{#if onHistory}
+  {@render bestsCard()}
+  {@render lastCard()}
 {/if}
 
 {#if onSession && !only}<TimersCard />{/if}
@@ -655,6 +753,41 @@
 
   .view {
     display: contents;
+  }
+
+  /* The desk page: full rows, and rows of two that fold to one where there isn't room. A card
+     with nothing to show leaves its row to the other. */
+  .session-page {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    margin-bottom: var(--space-3);
+  }
+
+  .pair {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr));
+    gap: var(--space-3);
+  }
+
+  .session-page :global(.block) {
+    min-width: 0;
+    margin: 0;
+  }
+
+  .ruled:not(.first) {
+    padding-top: var(--space-2);
+    border-top: 1px solid var(--border);
+  }
+
+  .compare .group {
+    grid-column: 1 / -1;
+    font-size: var(--text-xs);
+    color: var(--muted);
+  }
+
+  .compare .group:not(:first-child) {
+    margin-top: var(--space-1-5);
   }
 
   .view.off {
@@ -868,7 +1001,7 @@
     font-size: var(--text-md);
   }
 
-  .compare > :nth-child(3n) {
+  .compare > .tabular {
     text-align: right;
   }
 
