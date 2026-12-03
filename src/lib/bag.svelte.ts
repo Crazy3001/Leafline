@@ -2,13 +2,14 @@
 // by their pictures and says what the data and the build want kept; here the player's own
 // tracked items and the quests they are doing are added.
 
-import { SvelteMap } from "svelte/reactivity";
 import { backend } from "./api";
+import { carryReads, positionKey } from "./bagViews";
 import { characters } from "./characters.svelte";
 import { live } from "./readings.svelte";
+import { questLog } from "./questlog.svelte";
 import { followedQuests } from "./quests.svelte";
 import { isTracked } from "./tracked.svelte";
-import type { BagCheck, BagItem, BagSlotRead, BagTab } from "./types";
+import type { BagCheck, BagItem, BagSlotRead, BagTab, SlotCopy } from "./types";
 
 export const bag = $state<{
   /** The check made this run. */
@@ -16,13 +17,15 @@ export const bag = $state<{
   seq: number;
   /** The last check of each tab kept for the character looked at, from earlier runs, newest first. */
   known: BagCheck[];
-  /** Successful snapshots collected by the web Desk, one per character, tab and scroll position. */
+  /** Successful snapshots collected by the web Desk, one per character, tab and scroll position, the newest first. */
   recent: BagCheck[];
   /** The kept tab picked to look at; the newest with none picked. */
   knownTab: BagTab | null;
   /** The player closed the kept one. */
   knownClosed: boolean;
-}>({ check: null, seq: 0, known: [], recent: [], knownTab: null, knownClosed: false });
+  /** The slot whose hovered copy arrived last. */
+  lastCopy: { readId: number; slot: number } | null;
+}>({ check: null, seq: 0, known: [], recent: [], knownTab: null, knownClosed: false, lastCopy: null });
 
 const same = (a: string | null | undefined, b: string | null | undefined) =>
   a != null && b != null && a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -50,7 +53,7 @@ export function inventoryChecks(): BagCheck[] {
   const who = characterKey(characters.active ?? checks[0]?.character ?? null);
   const positions = new Set<string>();
   return checks.filter((check) => {
-    const position = `${check.tab}:${check.scroll ?? "unknown"}`;
+    const position = positionKey(check);
     if (characterKey(check.character) !== who || positions.has(position)) return false;
     positions.add(position);
     return true;
@@ -81,6 +84,7 @@ let watching = false;
 export function watchBag(keepRecent = false) {
   if (watching) return;
   watching = true;
+  if (keepRecent) bag.recent = storedViews();
   $effect.root(() => {
     $effect(() => {
       const name = characters.active;
@@ -109,44 +113,88 @@ export function watchBag(keepRecent = false) {
   });
 }
 
+// The website's inventory views, kept in this browser so a reload keeps them, with the stats read
+// from hovered items. Read from the player's screen: they stay on this PC.
+const VIEWS_KEY = "leafline.bagViews";
+/** Views kept of one character's tab, and in all. */
+const VIEWS_PER_TAB = 8;
+const VIEWS_KEPT = 48;
+
+function storedViews(): BagCheck[] {
+  try {
+    const saved = JSON.parse(localStorage.getItem(VIEWS_KEY) ?? "[]");
+    return Array.isArray(saved) ? saved.filter((view) => view?.tab && Array.isArray(view.items) && Array.isArray(view.unknown)) : [];
+  } catch {
+    return [];
+  }
+}
+
+function storeViews() {
+  // With the storage full, the oldest views go first.
+  for (let kept = bag.recent.length; ; kept = Math.floor(kept / 2)) {
+    try {
+      localStorage.setItem(VIEWS_KEY, JSON.stringify(bag.recent.slice(0, kept)));
+      return;
+    } catch {
+      if (kept === 0) return;
+    }
+  }
+}
+
+const sameTabOf = (a: BagCheck, b: BagCheck) => a.tab === b.tab && characterKey(a.character) === characterKey(b.character);
+
 function rememberCheck(check: BagCheck) {
   if (!check.tab || check.busy || check.problem) return;
-  const who = characterKey(check.character);
-  bag.recent = [check, ...bag.recent.filter((prev) =>
-    prev.tab !== check.tab || prev.scroll !== check.scroll || characterKey(prev.character) !== who,
-  )].slice(0, 96);
+  const before = bag.recent.find((view) => sameTabOf(view, check) && view.scroll === check.scroll);
+  const next: BagCheck = { ...check, reads: before ? carryReads(before, check) : check.reads };
+  for (const read of waiting.filter((read) => read.readId === next.readId)) putCopy(next, read);
+  // A tab read empty from its top has nothing further down either.
+  const empty = !next.items.length && !next.unknown.length && !next.scroll;
+  let ofTab = 0;
+  bag.recent = [next, ...bag.recent.filter((view) => view !== before)]
+    .filter((view) => !sameTabOf(view, next) || (view === next || !empty) && ++ofTab <= VIEWS_PER_TAB)
+    .slice(0, VIEWS_KEPT);
+  storeViews();
 }
 
-const slotReads = new SvelteMap<string, BagSlotRead>();
-const lastSlotForView = new SvelteMap<number, number>();
-const slotKey = (readId: number, slot: number) => `${readId}:${slot}`;
-
-function keepSlotRead(read: BagSlotRead) {
-  slotReads.set(slotKey(read.readId, read.slot), read);
-  lastSlotForView.set(read.readId, read.slot);
-  if (lastSlotForView.size > 96) {
-    const oldest = lastSlotForView.keys().next().value;
-    if (oldest != null) lastSlotForView.delete(oldest);
-  }
-  if (slotReads.size > 384) {
-    const oldest = slotReads.keys().next().value;
-    if (oldest != null) slotReads.delete(oldest);
-  }
+/** Drops views of a tab that are out of date. */
+export function forgetViews(views: BagCheck[]) {
+  const gone = new Set(views.map((view) => view.readId));
+  bag.recent = bag.recent.filter((view) => !gone.has(view.readId));
+  bag.known = bag.known.filter((view) => !gone.has(view.readId));
+  storeViews();
 }
 
-export function lastReadSlot(check: BagCheck | null): number | null {
-  return check?.readId == null ? null : lastSlotForView.get(check.readId) ?? null;
+/** Hovered copies that arrived before the check of their view was done. */
+const waiting: (BagSlotRead & { at: number })[] = [];
+const WAITING = 32;
+
+/** Puts a hovered copy on its slot of `view`, if the slot can be that item. */
+function putCopy(view: BagCheck, read: BagSlotRead & { at: number }): boolean {
+  const item = view.items.find((found) => found.slot === read.slot);
+  if (item ? item.name !== read.item.name : !view.unknown.includes(read.slot)) return false;
+  view.reads = { ...view.reads, [read.slot]: { item: read.item, at: read.at } };
+  return true;
 }
 
-/** A copy read from the game while this inventory view was on screen. */
-export function readEquipment(check: BagCheck, slot: number, item?: BagItem) {
-  if (check.readId == null) return null;
-  const read = slotReads.get(slotKey(check.readId, slot));
-  return read && (!item || item.name === read.item.name) ? read.item : null;
+function keepSlotRead(payload: BagSlotRead) {
+  const read = { ...payload, at: Math.floor(Date.now() / 1000) };
+  waiting.push(read);
+  if (waiting.length > WAITING) waiting.shift();
+  const view = bag.recent.find((view) => view.readId === read.readId);
+  if (view && putCopy(view, read)) storeViews();
+  bag.lastCopy = { readId: read.readId, slot: read.slot };
 }
 
-/** Why an item is kept, in a few words each, or none to sell it. */
-export function keepReasons(item: BagItem, character?: string | null): string[] {
+export type Verdict = "sell" | "check" | "keep";
+
+export interface Advice {
+  verdict: Verdict;
+  why: string[];
+}
+
+/** Why an item is kept, in a few words each. */
+function keepReasons(item: BagItem, tab: BagTab | null, character?: string | null): string[] {
   const out: string[] = [];
   const name = item.name.toLowerCase();
   const onScreen = live.analysis?.hud?.name ?? live.session?.name ?? null;
@@ -163,7 +211,34 @@ export function keepReasons(item: BagItem, character?: string | null): string[] 
     if (k.kind === "quest") out.push("a quest item");
     if (k.kind === "scroll") out.push("scrolls sell better to players");
   }
+  // Potions, ammo and return scrolls: nothing in the data tells them from what is safe to sell.
+  if (tab === "use" && !item.keep.some((k) => k.kind === "scroll")) out.push("a supply you may use");
   return out;
+}
+
+/** Quests that ask for an item, less those the Quest window showed this character has done. */
+function openAsks(item: BagItem, character?: string | null) {
+  const log = questLog.log;
+  const theirs = log != null && (!character || !log.character || same(log.character, character));
+  const done = new Set(theirs ? log.quests.filter((q) => q.done).map((q) => q.questId) : []);
+  return item.wantedBy.filter((quest) => !done.has(quest.id));
+}
+
+/**
+ * Keep it, sell it to an NPC, or look first: anything that may be worth more than its NPC price,
+ * or whose price isn't known, is never marked to sell.
+ */
+export function advise(item: BagItem, tab: BagTab | null, character?: string | null, copy?: SlotCopy | null): Advice {
+  const keep = keepReasons(item, tab, character);
+  if (keep.length) return { verdict: "keep", why: keep };
+  const why: string[] = [];
+  if (tab === "equip") why.push(copy?.item.upgraded || copy?.item.upgrades ? "this copy is upgraded" : "gear: compare its stats first");
+  if (tab === "setup") why.push("a set-up item");
+  const asks = openAsks(item, character);
+  if (asks.length) why.push(`${asks[0].name}${asks.length > 1 ? ` and ${asks.length - 1} more quests ask` : " asks"} for it`);
+  if (item.price == null && item.priceRange == null) why.push("no NPC price in the data");
+  if (item.priceRange) why.push("look-alikes sell for different prices");
+  return { verdict: why.length ? "check" : "sell", why };
 }
 
 /** What one stack fetches from an NPC: the price, or the low end when the look-alikes differ. */

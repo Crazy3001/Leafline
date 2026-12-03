@@ -1453,6 +1453,8 @@ export interface BagCheck {
   scroll?: number;
   /** Unix milliseconds identifying this capture of the visible inventory. */
   readId?: number;
+  /** By slot, the copies hovered in game with their own stats. Kept by the website's page only. */
+  reads?: Record<number, SlotCopy>;
   /** Every item of the tab was tried. */
   wide: boolean;
   /** Pictures "Look further" would still download. */
@@ -1483,6 +1485,12 @@ export interface WornCheck {
   /** The build was changed to match. */
   changed: boolean;
   problem: string | null;
+}
+
+/** One item's tooltip as read, and when (Unix seconds). */
+export interface SlotCopy {
+  item: ItemTooltip;
+  at: number;
 }
 
 export interface BagSlotRead {

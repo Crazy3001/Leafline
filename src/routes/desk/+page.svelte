@@ -493,7 +493,7 @@
         {:else if view === "me"}
           <div class="stack"><PanelView panel="character" analysis={live.analysis} session={live.session} roomy shelled wide inventoryInDesk={isWeb} /></div>
         {:else if isWeb && view === "inventory"}
-          <InventoryPanel onpickups={() => { pickTrain("session"); go("train"); }} />
+          <InventoryPanel />
         {:else if view === "train"}
           <div class="train-pages"><TrainTabs value={trainPage} onchange={pickTrain} /></div>
           {#if trainPage === "log"}

@@ -1,0 +1,162 @@
+// Joining what was read of one inventory tab at different scroll positions into one tall bag, and
+// carrying the stats read from a hovered item from one read of a position to the next. Views are
+// joined only where their rows agree in one way; anything else stays apart, so nothing is counted
+// twice or put where it isn't.
+
+import type { BagCheck, BagItem, SlotCopy } from "./types";
+
+export const COLUMNS = 5;
+export const ROWS = 6;
+
+export interface BagCell {
+  /** The read this cell comes from, and its slot there. */
+  view: BagCheck;
+  slot: number;
+  /** Null: holds something no picture matched. */
+  item: BagItem | null;
+  /** The copy hovered in game, with its own stats. */
+  copy: SlotCopy | null;
+}
+
+export interface BagBlock {
+  rows: (BagCell | null)[][];
+  /** The reads joined, the newest first. */
+  views: BagCheck[];
+  /** The row the newest read starts at. */
+  liveRow: number;
+}
+
+/** Items that must agree for two reads to be joined. */
+const LEAST_ALIKE = 3;
+/** One slot may differ (a new pickup, a stack used up) for each this many that agree. */
+const ALIKE_PER_CHANGE = 8;
+/** Scroll thumb offsets this close are the same position. */
+const SAME_SCROLL = 3;
+
+export const positionKey = (view: BagCheck) => `${view.tab}:${view.scroll ?? "unknown"}`;
+
+function cellOf(view: BagCheck, slot: number): BagCell | null {
+  const item = view.items.find((found) => found.slot === slot) ?? null;
+  if (!item && !view.unknown.includes(slot)) return null;
+  const copy = view.reads?.[slot] ?? null;
+  return { view, slot, item, copy: copy && (!item || copy.item.name === item.name) ? copy : null };
+}
+
+const rowsOf = (view: BagCheck) =>
+  Array.from({ length: ROWS }, (_, row) => Array.from({ length: COLUMNS }, (_, col) => cellOf(view, row * COLUMNS + col)));
+
+export const signature = (cell: BagCell | null) => (cell == null ? "" : cell.item ? `i${cell.item.ids[0]}` : "?");
+
+interface Anchor {
+  scroll: number | undefined;
+  row: number;
+}
+
+/** Whether `view` can start at `row`, going by how far each read was scrolled. */
+function inOrder(anchors: Anchor[], view: BagCheck, row: number) {
+  const scroll = view.scroll;
+  if (scroll == null) return true;
+  return anchors.every((anchor) => {
+    if (anchor.scroll == null) return true;
+    const moved = scroll - anchor.scroll;
+    if (row > anchor.row) return moved > 0;
+    if (row < anchor.row) return moved < 0;
+    return Math.abs(moved) <= SAME_SCROLL;
+  });
+}
+
+/** The one row of `rows` that `view` starts at, or null when there is none or more than one. */
+function fit(rows: BagBlock["rows"], anchors: Anchor[], view: BagCheck): number | null {
+  const seen = rowsOf(view);
+  const found: number[] = [];
+  for (let start = 1 - ROWS; start < rows.length; start++) {
+    if (!inOrder(anchors, view, start)) continue;
+    let alike = 0;
+    let changed = 0;
+    for (let r = 0; r < ROWS; r++) {
+      const have = rows[start + r];
+      if (!have) continue;
+      for (let col = 0; col < COLUMNS; col++) {
+        const a = signature(have[col]);
+        const b = signature(seen[r][col]);
+        // An unrecognized slot may have been named in the other read.
+        if (a && b && (a === "?" || b === "?")) continue;
+        if (a !== b) changed++;
+        else if (a) alike++;
+      }
+    }
+    if (alike >= LEAST_ALIKE && changed <= Math.floor(alike / ALIKE_PER_CHANGE)) found.push(start);
+  }
+  return found.length === 1 ? found[0] : null;
+}
+
+/** The newer cell, filled in with what only the older read of it knows. */
+function merged(newer: BagCell | null, older: BagCell | null): BagCell | null {
+  if (!newer || !older) return newer;
+  if (!newer.item && older.item) return older;
+  if (!newer.copy && older.copy && newer.item && older.item?.name === newer.item.name) return { ...newer, copy: older.copy };
+  return newer;
+}
+
+/** One tab's reads as blocks of joined rows; the first holds the newest read. `views` newest first. */
+export function joinViews(views: BagCheck[]): BagBlock[] {
+  const blocks: BagBlock[] = [];
+  const rest = [...views];
+  while (rest.length) {
+    const base = rest.shift()!;
+    const block: BagBlock = { rows: rowsOf(base), views: [base], liveRow: 0 };
+    let anchors: Anchor[] = [{ scroll: base.scroll, row: 0 }];
+    for (let i = 0; i < rest.length; ) {
+      const view = rest[i];
+      let start = fit(block.rows, anchors, view);
+      if (start == null) {
+        i++;
+        continue;
+      }
+      if (start < 0) {
+        const added = -start;
+        block.rows.unshift(...Array.from({ length: added }, () => []));
+        block.liveRow += added;
+        anchors = anchors.map((a) => ({ ...a, row: a.row + added }));
+        start = 0;
+      }
+      rowsOf(view).forEach((row, r) => {
+        const have = block.rows[start + r];
+        block.rows[start + r] = have?.length ? have.map((cell, col) => merged(cell, row[col])) : row;
+      });
+      anchors.push({ scroll: view.scroll, row: start });
+      block.views.push(view);
+      rest.splice(i, 1);
+      // What was left out before may fit now there are more rows.
+      i = 0;
+    }
+    blocks.push(block);
+  }
+  return blocks;
+}
+
+const slotMark = (view: BagCheck, slot: number) => {
+  const item = view.items.find((found) => found.slot === slot);
+  if (item) return `i:${item.name}`;
+  return view.unknown.includes(slot) ? `u:${view.unknownIcons?.[slot] ?? ""}` : "";
+};
+
+const sameLayout = (a: BagCheck, b: BagCheck) =>
+  Array.from({ length: ROWS * COLUMNS }, (_, slot) => slot).every((slot) => slotMark(a, slot) === slotMark(b, slot));
+
+/**
+ * The hovered copies of an earlier read of the same position that still hold in `next`: all of
+ * them when nothing moved, else only an item still in its slot whose name stands once in both, so
+ * one copy's stats are never put on another.
+ */
+export function carryReads(previous: BagCheck, next: BagCheck): Record<number, SlotCopy> {
+  const out: Record<number, SlotCopy> = {};
+  const still = previous.readId === next.readId || sameLayout(previous, next);
+  for (const [key, copy] of Object.entries(previous.reads ?? {})) {
+    const slot = Number(key);
+    const named = (view: BagCheck) => view.items.filter((item) => item.name === copy.item.name);
+    const [before, after] = [named(previous), named(next)];
+    if (still || (before.length === 1 && after.length === 1 && before[0].slot === slot && after[0].slot === slot)) out[slot] = copy;
+  }
+  return { ...out, ...next.reads };
+}
