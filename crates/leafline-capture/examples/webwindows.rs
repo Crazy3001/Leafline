@@ -334,7 +334,13 @@ fn bags(pairs: &[(String, String)], folder: &str, pictures: &str) {
         let started = std::time::Instant::now();
         let web_bag = inventory::read_video(&web_frame);
         let find_ms = started.elapsed().as_millis();
-        let program_bag = inventory::read(&program_frame);
+        if std::env::var("WEBWINDOWS_WEB_ONLY").is_ok() {
+            eprintln!("{web_path}: window {:?}", web_bag.as_ref().map(|b| b.window));
+        }
+        // WEBWINDOWS_WEB_ONLY: when the still reader finds no bag (a saved JPEG), use the video
+        // reading for both sides, to see how each slot is named.
+        let program_bag = inventory::read(&program_frame)
+            .or_else(|| std::env::var("WEBWINDOWS_WEB_ONLY").ok().and(web_bag.clone()));
         let Some(tab) = program_bag.as_ref().and_then(|b| b.tab) else {
             println!("{}", json!({ "web": web_path, "program": program_path, "programTab": null, "webTab": web_bag.as_ref().map(|b| b.tab) }));
             continue;
@@ -363,11 +369,34 @@ fn bags(pairs: &[(String, String)], folder: &str, pictures: &str) {
             b.iter()
                 .flat_map(|b| &b.slots)
                 .map(|s| {
-                    let n = if s.count_unsure { None } else if video { bag::name_video(&s.picture, &candidates) } else { bag::name(&s.picture, &candidates) };
-                    (s.index, n.map_or(Value::Null, |n| json!([n.ids, s.count])))
+                    if s.count_unsure && std::env::var("WEBWINDOWS_NAME_UNSURE").is_err() {
+                        return (s.index, json!(["count unsure", s.count]));
+                    }
+                    let n = if video { bag::name_video(&s.picture, &candidates) } else { bag::name(&s.picture, &candidates) };
+                    let named = |n: bag::Named| -> Value {
+                        if std::env::var("WEBWINDOWS_NAME_UNSURE").is_err() {
+                            return json!(n.ids);
+                        }
+                        let names: Vec<&str> = n.ids.iter().filter_map(|id| data.dataset.items.iter().find(|i| i.id == *id)).map(|i| i.name.as_str()).collect();
+                        json!(names)
+                    };
+                    (s.index, n.map_or(Value::Null, |n| json!([named(n), s.count, s.count_unsure])))
                 })
                 .collect()
         };
+        if std::env::var("WEBWINDOWS_TOP").is_ok() {
+            let name = |id: u32| data.dataset.items.iter().find(|i| i.id == id).map_or(String::new(), |i| i.name.clone());
+            for slot in web_bag.iter().flat_map(|b| &b.slots) {
+                let hidden = slot.picture.hidden.iter().filter(|h| **h).count();
+                let mut out = json!({ "tab": tab, "slot": slot.index, "count": slot.count, "unsure": slot.count_unsure, "hidden": hidden });
+                for (key, metric) in [("luma", bag::Metric::Luma), ("smooth", bag::Metric::Smooth)] {
+                    let scored = bag::scores(&slot.picture, &candidates, metric);
+                    out[key] = json!(scored.iter().take(3).map(|(s, id)| format!("{s:.1} {}", name(*id))).collect::<Vec<_>>());
+                }
+                println!("{out}");
+            }
+            continue;
+        }
         if std::env::var("WEBWINDOWS_SCORES").is_ok() {
             // Per slot the program names: how the right item and the best other one score on the
             // website's frame, by each way of comparing.

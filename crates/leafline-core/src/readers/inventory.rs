@@ -194,7 +194,7 @@ impl TabWatch {
 
 /// Reads the window, or `None` when no Item Inventory is open.
 pub fn read(frame: &Frame) -> Option<Inventory> {
-    read_found(frame, frame, find(frame, is_white, 0)?)
+    read_found(frame, frame, find(frame, is_white, 0)?, false)
 }
 
 /// [`read`] for a picture that went through a video encoding (a browser's shared window), whose
@@ -205,7 +205,7 @@ pub fn read(frame: &Frame) -> Option<Inventory> {
 /// their white fill and black outline made pure again.
 pub fn read_video(frame: &Frame) -> Option<Inventory> {
     if let Some((start, top, cell)) = find(frame, is_white, 0) {
-        let mut inventory = read_found(frame, frame, (start, top, cell))?;
+        let mut inventory = read_found(frame, frame, (start, top, cell), false)?;
         inventory.scroll = scroll_position(frame, start, top, cell);
         return Some(inventory);
     }
@@ -228,16 +228,44 @@ fn read_video_at(frame: &Frame, (start, top, cell): (u32, u32, u32)) -> Option<I
         })
         .max_by_key(|(white, ..)| *white)?;
     let (_, x, y, grid) = whitest;
-    let keyed = |loose: bool| Frame::from_fn(grid.width(), grid.height(), |gx, gy| image::Rgba(keyed_count(grid.get_pixel(gx, gy).0, loose)));
-    let mut inventory = read_found(&grid, &keyed(false), (CORNER, 0, 1))?;
+    // The rough keying takes the pale frame between slots for fill too, so outside the slots
+    // nothing is kept (the slot's edge then walls a count in, as for the others).
+    let in_slot = |gx: u32, gy: u32| {
+        let (x, y) = (gx.checked_sub(CORNER + FIRST_SLOT.0), gy.checked_sub(FIRST_SLOT.1));
+        x.zip(y).is_some_and(|(x, y)| x % SLOT_STEP.0 < SLOT_SIZE && y % SLOT_STEP.1 < SLOT_SIZE)
+    };
+    let keyed = |key: Key| {
+        Frame::from_fn(grid.width(), grid.height(), |gx, gy| {
+            if key == Key::Rough && !in_slot(gx, gy) {
+                // Neither fill nor outline.
+                return image::Rgba([128, 128, 128, 255]);
+            }
+            image::Rgba(keyed_count(grid.get_pixel(gx, gy).0, key))
+        })
+    };
+    let mut inventory = read_found(&grid, &keyed(Key::Strict), (CORNER, 0, 1), false)?;
     // The counts read again with the fill and outline taken more loosely: a count that reads
     // otherwise (a 1 of 11 lost where colour blurred) isn't known.
-    if let Some(again) = read_found(&grid, &keyed(true), (CORNER, 0, 1)) {
-        for slot in &mut inventory.slots {
-            let other = again.slots.iter().find(|s| s.index == slot.index).and_then(|s| s.count);
-            if other != slot.count {
-                slot.count_unsure = true;
+    let loose = read_found(&grid, &keyed(Key::Loose), (CORNER, 0, 1), false);
+    // A slot neither reads a count in (a heavily compressed picture rings grey into the outline
+    // and tints the fill) is read once more, roughly, keeping only a count in the slot's corner.
+    // A reading that stands in keeps only counts in the corner with no digit lost on either side.
+    let missing = inventory.slots.iter().any(|s| s.count.is_none());
+    let stand_in = |key: Key| missing.then(|| read_found(&grid, &keyed(key), (CORNER, 0, 1), true)).flatten();
+    let (loose_in, rough_in) = (stand_in(Key::Loose), stand_in(Key::Rough));
+    let slot_in = |reading: &Option<Inventory>, index: u32| reading.as_ref().and_then(|r| r.slots.iter().find(|s| s.index == index)).cloned();
+    for slot in &mut inventory.slots {
+        let other = slot_in(&loose, slot.index);
+        if slot.count.is_none() {
+            // The first other reading with a count and no fill left over beside it stands in.
+            let found = [slot_in(&loose_in, slot.index), slot_in(&rough_in, slot.index)].into_iter().flatten().find(|s| s.count.is_some() && !s.count_unsure);
+            if let Some(found) = found {
+                *slot = found;
+                continue;
             }
+        }
+        if other.and_then(|s| s.count) != slot.count {
+            slot.count_unsure = true;
         }
     }
     inventory.window = Rect::new(x as f32, y as f32, (width * cell) as f32, (height * cell) as f32);
@@ -277,10 +305,20 @@ fn frame_whiteness(grid: &Frame) -> u32 {
 
 /// A count's fill and outline as drawn, from their averages through a video: white or pale blue
 /// to pure white, near black to pure black.
-/// `loose` takes paler fill and greyer outline too.
-fn keyed_count([r, g, b, a]: [u8; 4], loose: bool) -> [u8; 4] {
+/// `Loose` takes paler fill and greyer outline too; `Rough` any near-white fill, tinted by the
+/// picture beside it, and any dark grey outline, as a compressed still gives them.
+fn keyed_count([r, g, b, a]: [u8; 4], key: Key) -> [u8; 4] {
+    if key == Key::Rough {
+        return if r.min(g).min(b) >= ROUGH_FILL {
+            [255, 255, 255, a]
+        } else if r.max(g).max(b) <= ROUGH_DARK {
+            [0, 0, 0, a]
+        } else {
+            [r, g, b, a]
+        };
+    }
     // The loose fill stays clear of an empty slot's ground, (225, 223, 213).
-    let (fill, dark) = if loose { ((110, 120, 219), 72) } else { ((130, 140, 228), 48) };
+    let (fill, dark) = if key == Key::Loose { ((110, 120, 219), 72) } else { ((130, 140, 228), 48) };
     if r >= fill.0 && g >= fill.1 && b >= fill.2 {
         [255, 255, 255, a]
     } else if r.max(g).max(b) <= dark {
@@ -290,12 +328,31 @@ fn keyed_count([r, g, b, a]: [u8; 4], loose: bool) -> [u8; 4] {
     }
 }
 
+/// How a video's count colours are made pure again: see [`keyed_count`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Key {
+    Strict,
+    Loose,
+    Rough,
+}
+
+/// The rough keying's fill: every channel at least this...
+const ROUGH_FILL: u8 = 185;
+/// ...and its outline: every channel at most this. Measured on the game's own JPEG screenshots
+/// at 1440p (2026-12-04): fill beside a yellow picture came out (234, 230, 205), the outline up
+/// to 165 where it met the fill.
+const ROUGH_DARK: u8 = 170;
+/// A roughly read count must stand within this many font pixels of the slot's bottom-left
+/// corner, where the game draws counts.
+const ROUGH_CORNER: u32 = 2;
+
 /// How far a video's edges may run past or short of where they're drawn, in pixels.
 const VIDEO_BLEED: u32 = 2;
 
 /// The window whose top line starts at `(start, top)`, `cell` window pixels to a font pixel:
-/// pictures from `frame`, counts from `counted` (the same, but for a video's).
-fn read_found(frame: &Frame, counted: &Frame, (start, top, cell): (u32, u32, u32)) -> Option<Inventory> {
+/// pictures from `frame`, counts from `counted` (the same, but for a video's). `corner_only`
+/// keeps only counts in a slot's bottom-left corner.
+fn read_found(frame: &Frame, counted: &Frame, (start, top, cell): (u32, u32, u32), corner_only: bool) -> Option<Inventory> {
     let at = |x: u32, y: u32| (start + x * cell, top + y * cell);
     let tab = open_tab(frame, start, top, cell);
     let mut slots = Vec::new();
@@ -315,6 +372,7 @@ fn read_found(frame: &Frame, counted: &Frame, (start, top, cell): (u32, u32, u32
             let count = counts::read_walled(counted, area, Some(cell), &outside)
                 .into_iter()
                 .filter(|c| c.left + margin >= x0 && c.left < x0 + side)
+                .filter(|c| !corner_only || (c.left <= x0 + ROUGH_CORNER * cell && c.bottom + ROUGH_CORNER * cell >= y0 + side))
                 .max_by_key(|c| c.bottom);
             let mut picture = SlotPicture { pixels: Vec::new(), hidden: Vec::new() };
             for y in 0..SLOT_SIZE {
@@ -353,7 +411,7 @@ fn read_found(frame: &Frame, counted: &Frame, (start, top, cell): (u32, u32, u32
             // Through a video a digit can lose its outline and drop out of the count unseen: fill
             // left over beside the count, or in the corner where a count stands, makes it unsure.
             let video = !std::ptr::eq(frame, counted);
-            let count_unsure = video && leftover_fill(counted, count.as_ref(), x0, y0, side);
+            let count_unsure = video && leftover_fill(counted, count.as_ref(), x0, y0, side, corner_only);
             slots.push(BagSlot { index: row * COLUMNS + column, count: count.map(|c| c.value), count_unsure, picture });
         }
     }
@@ -365,24 +423,28 @@ fn read_found(frame: &Frame, counted: &Frame, (start, top, cell): (u32, u32, u32
 /// Font pixels of a count's fill, keyed pure white, standing against its keyed black outline and
 /// not part of the count read: to the right of it along its rows, or with no count read, in the
 /// slot's bottom-left corner where counts stand. Read on a video's grid, one window pixel to a
-/// font pixel.
-fn leftover_fill(keyed: &Frame, count: Option<&counts::Count>, x0: u32, y0: u32, side: u32) -> bool {
+/// font pixel. `before` also looks left of the count, for a leading digit lost.
+fn leftover_fill(keyed: &Frame, count: Option<&counts::Count>, x0: u32, y0: u32, side: u32, before: bool) -> bool {
     const BESIDE: u32 = 7;
     const CORNER_WIDTH: u32 = 20;
-    let (left, top, right, bottom) = match count {
-        Some(c) => (c.right, c.top, (c.right + BESIDE).min(x0 + side), c.bottom),
-        None => (x0, (y0 + side).saturating_sub(counts::DIGIT_ROWS + 2), x0 + CORNER_WIDTH, y0 + side),
-    };
     let at = |x: u32, y: u32| (x < keyed.width() && y < keyed.height()).then(|| keyed.get_pixel(x, y).0);
     let fill = |x: u32, y: u32| at(x, y).is_some_and(|p| p[..3] == [255, 255, 255]);
     let outline = |x: u32, y: u32| at(x, y).is_some_and(|p| p[..3] == [0, 0, 0]);
-    let edged = (top..bottom)
-        .flat_map(|y| (left..right).map(move |x| (x, y)))
-        .filter(|&(x, y)| {
-            fill(x, y) && (outline(x + 1, y) || outline(x, y + 1) || x.checked_sub(1).is_some_and(|x| outline(x, y)) || y.checked_sub(1).is_some_and(|y| outline(x, y)))
-        })
-        .count();
-    edged >= 3
+    let edged = |(left, top, right, bottom): (u32, u32, u32, u32)| {
+        (top..bottom)
+            .flat_map(|y| (left..right).map(move |x| (x, y)))
+            .filter(|&(x, y)| {
+                fill(x, y) && (outline(x + 1, y) || outline(x, y + 1) || x.checked_sub(1).is_some_and(|x| outline(x, y)) || y.checked_sub(1).is_some_and(|y| outline(x, y)))
+            })
+            .count()
+    };
+    match count {
+        Some(c) => {
+            edged((c.right, c.top, (c.right + BESIDE).min(x0 + side), c.bottom)) >= 3
+                || (before && edged((x0.saturating_sub(1), c.top, c.left.saturating_sub(1), c.bottom)) >= 3)
+        }
+        None => edged((x0, (y0 + side).saturating_sub(counts::DIGIT_ROWS + 2), x0 + CORNER_WIDTH, y0 + side)) >= 3,
+    }
 }
 
 /// A colour that isn't an empty slot's ground.
