@@ -27,7 +27,7 @@
     session = null,
     pinned = false,
     inventoryInDesk = false,
-    onmode,
+    modes = true,
   }: {
     tooltips: ItemTooltip[];
     level?: number | null;
@@ -39,8 +39,8 @@
     session?: SessionSummary | null;
     pinned?: boolean;
     inventoryInDesk?: boolean;
-    /** Told when the player picks a kind, as the search sheet is, to search that kind alone. */
-    onmode?: () => void;
+    /** Whether to show the row of kinds; the search sheet has its own. */
+    modes?: boolean;
   } = $props();
 
   const MODES = [
@@ -75,21 +75,20 @@
   });
 </script>
 
-<div class="modes" class:pinned>
-  <Segmented label="What to look up" options={[...MODES]} value={lookup.mode} size="sm" onchange={(mode) => {
-      lookup.mode = mode;
-      onmode?.();
-    }} />
-</div>
+{#if modes}
+  <div class="modes" class:pinned>
+    <Segmented label="What to look up" options={[...MODES]} value={lookup.mode} size="sm" onchange={(mode) => (lookup.mode = mode)} />
+  </div>
+{/if}
 
 {#if lookup.mode === "monsters"}
   <MonsterPanel {here} {map} {level} {quest} {session} {pinned} />
 {:else if lookup.mode === "maps"}
-  <MapLookup {here} {pinned} />
+  <MapLookup {here} {level} {pinned} />
 {:else if lookup.mode === "npcs"}
   <NpcLookup {here} {map} {pinned} />
 {:else if lookup.mode === "skills"}
-  <SkillLookup {pinned} />
+  <SkillLookup own={job} {pinned} />
 {:else if lookup.mode === "crafting"}
   <CraftingPanel {pinned} />
 {:else}

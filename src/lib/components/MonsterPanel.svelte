@@ -2,14 +2,13 @@
   // The Monsters half of the Lookup tab: what is on this map and near the character's level, and
   // a search of every monster in the map data by name, drop or map.
   import { clipped, tip } from "$lib/tip.svelte";
-  import { FilterBoxState } from "$lib/filterbox.svelte";
   import { LoaderCircle, Skull } from "@lucide/svelte";
   import { untrack } from "svelte";
 
   import Card from "./Card.svelte";
-  import Chips from "./lookup/Chips.svelte";
-  import FilterBox from "./lookup/FilterBox.svelte";
-  import KindTabs from "./lookup/KindTabs.svelte";
+  import FilterLine from "./lookup/FilterLine.svelte";
+  import LevelRange from "./lookup/LevelRange.svelte";
+  import Pick from "./lookup/Pick.svelte";
   import SearchBar from "./lookup/SearchBar.svelte";
   import MapDataPanel from "./map/MapDataPanel.svelte";
   import MonsterCard from "./MonsterCard.svelte";
@@ -20,6 +19,7 @@
   import { formatCompact, formatNumber, monsterLabel } from "$lib/format";
   import { mapData, watchMapData } from "$lib/mapdata.svelte";
   import { backFromMonster, blankMonsterQuery, monsterView, openMonster } from "$lib/monsters.svelte";
+  import { regionGroup, whereChange, whereValue } from "$lib/where";
   import type { MapMatch, MapReading, MonsterFilters, MonsterPage, MonsterQuery, MonsterRow, MobRow, QuestReading, SessionSummary } from "$lib/types";
 
   let {
@@ -40,13 +40,11 @@
   } = $props();
 
   const KINDS = [
-    { id: null, label: "All" },
     { id: "field", label: "Field" },
     { id: "boss", label: "Bosses" },
     { id: "undead", label: "Undead" },
   ];
   const SORTS = [
-    { id: "", label: "Level" },
     { id: "name", label: "Name" },
     { id: "hp", label: "Most HP" },
     { id: "exp", label: "Most EXP" },
@@ -65,7 +63,6 @@
 
   let filters = $state<MonsterFilters | null>(null);
   let areas = $state<string[]>([]);
-  const filterBox = new FilterBoxState("monsters", true);
   let page = $state<MonsterPage | null>(null);
   let searching = $state(false);
   let near = $state<MonsterRow[]>([]);
@@ -135,7 +132,6 @@
     setQuery({ sort: query.sort === sort ? null : sort });
   }
 
-  const number = (value: string) => (value === "" ? null : Math.max(0, Math.floor(Number(value) || 0)));
 </script>
 
 {#snippet name(mob: { id: number; name: string; boss: boolean; undead: boolean })}
@@ -201,54 +197,23 @@
     <MapDataPanel compact />
   </Card>
 {:else}
-  <div class="controls" class:pinned>
-    <SearchBar
-      value={query.text}
-      placeholder="Monster, what it drops, or a map"
-      label="Search monsters"
-      {narrowed}
-      bind:filters={filterBox.open}
-      clearable={browsing || monsterView.id != null}
-      oninput={(text) => setQuery({ text })}
-      onclear={clear}
-    />
+  <SearchBar
+    value={query.text}
+    placeholder="Monster, what it drops, or a map"
+    label="Search monsters"
+    {pinned}
+    clearable={browsing || monsterView.id != null}
+    oninput={(text) => setQuery({ text })}
+    onclear={clear}
+  />
 
-    {#if monsterView.id == null}
-      <KindTabs label="Kind of monster" options={KINDS} value={query.kind} onselect={(kind) => setQuery({ kind })} />
-      <Chips label="Area" options={areas} value={query.area} onselect={(area) => setQuery({ area })} />
-    {/if}
-
-    {#if filterBox.open}
-      <FilterBox>
-        <label>
-          <span>Weak to</span>
-          <select value={query.weakTo ?? ""} onchange={(e) => setQuery({ weakTo: e.currentTarget.value || null })}>
-            <option value="">Any</option>
-            {#each filters?.elements ?? [] as element (element)}<option value={element}>{element}</option>{/each}
-          </select>
-        </label>
-        <label>
-          <span>Region</span>
-          <select value={query.region ?? ""} onchange={(e) => setQuery({ region: e.currentTarget.value || null })}>
-            <option value="">Any</option>
-            {#each filters?.regions ?? [] as region (region)}<option value={region}>{region}</option>{/each}
-          </select>
-        </label>
-        <div class="levels">
-          <span>Level</span>
-          <input class="tabular" type="number" min="0" placeholder="any" aria-label="Lowest level" value={query.levelMin ?? ""} oninput={(e) => setQuery({ levelMin: number(e.currentTarget.value) })} />
-          <span class="to">to</span>
-          <input class="tabular" type="number" min="0" placeholder="any" aria-label="Highest level" value={query.levelMax ?? ""} oninput={(e) => setQuery({ levelMax: number(e.currentTarget.value) })} />
-        </div>
-        <label>
-          <span>Sort</span>
-          <select value={query.sort ?? ""} onchange={(e) => setQuery({ sort: e.currentTarget.value || null })}>
-            {#each SORTS as sort (sort.id)}<option value={sort.id}>{sort.label}</option>{/each}
-          </select>
-        </label>
-      </FilterBox>
-    {/if}
-  </div>
+  <FilterLine {pinned} narrowed={narrowed > 0 || query.kind != null || query.area != null} onreset={() => setQuery({ ...blankMonsterQuery(), text: query.text })}>
+    <Pick label="Type" any="All" options={KINDS} value={query.kind} onchange={(kind) => setQuery({ kind })} />
+    <Pick label="Where" any="Anywhere" options={areas} groups={regionGroup(areas, filters?.regions ?? [])} value={whereValue(query)} onchange={(v) => setQuery(whereChange(v))} />
+    <LevelRange min={query.levelMin} max={query.levelMax} onmin={(levelMin) => setQuery({ levelMin })} onmax={(levelMax) => setQuery({ levelMax })} />
+    <Pick label="Weak to" options={filters?.elements ?? []} value={query.weakTo} onchange={(weakTo) => setQuery({ weakTo })} />
+    <Pick label="Sort" quiet any="Level" options={SORTS} value={query.sort} onchange={(sort) => setQuery({ sort })} />
+  </FilterLine>
 
   <LookupSplit open={monsterView.id != null} onback={backFromMonster} {pinned}>
     {#snippet detail()}
@@ -299,16 +264,11 @@
     font-size: var(--text-md);
   }
 
-  /* A card pads itself; these sit beside cards, so they match it. A pinned window pads its body. */
-  .controls {
-    padding: var(--space-2) var(--space-3) 0;
-  }
-
+  /* A card pads itself; lists sit beside cards, so they match it. A pinned window pads its body. */
   .list {
     padding: 0 var(--space-3) var(--space-2);
   }
 
-  .controls.pinned,
   .list.pinned {
     padding: 0;
   }

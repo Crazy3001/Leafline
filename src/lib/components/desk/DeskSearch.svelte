@@ -5,29 +5,22 @@
   // nothing picked, Enter takes the words to Look up. The same searches Look up runs, on this PC.
   // On a page with a list of its own (Quests), it filters that list as you type instead, with no
   // drop-down over the list; Enter, or the button in the box, takes the words to Look up.
-  import { Flag, LoaderCircle, MapPin, Package, Search, Skull, UserRound, X } from "@lucide/svelte";
+  import { Flag, LoaderCircle, MapPin, Package, Search, Skull, Sparkles, UserRound, Wrench, X } from "@lucide/svelte";
   import { untrack, type Component } from "svelte";
 
-  import { backend } from "$lib/api";
   import MapDataPanel from "$lib/components/map/MapDataPanel.svelte";
-  import { blankQuery, itemSlot } from "$lib/items.svelte";
   import { mapData, watchMapData } from "$lib/mapdata.svelte";
-  import { blankMonsterQuery } from "$lib/monsters.svelte";
-  import { blankNpcQuery } from "$lib/places.svelte";
-  import { blankSearch } from "$lib/quests.svelte";
   import { live } from "$lib/readings.svelte";
-  import type { PictureKind } from "$lib/pictures";
+  import { searchEverything, type FoundGroup, type FoundKind, type FoundRow } from "$lib/search";
   import Pic from "$lib/ui/Pic.svelte";
-
-  export type Kind = "items" | "monsters" | "maps" | "npcs" | "quests";
 
   let {
     onopen,
     onwords,
     filter = null,
   }: {
-    /** Opens one match: in Look up, or a quest on the Quests page. */
-    onopen: (kind: Kind, id: number) => void;
+    /** Opens one match: in Look up, a quest on the Quests page, or a tool. */
+    onopen: (kind: FoundKind, id: number, words: string) => void;
     /** Takes the words to Look up's search, when nothing is picked. */
     onwords: (words: string) => void;
     /** The page's own list, filtered by what's typed, in place of the drop-down's matches. */
@@ -40,24 +33,23 @@
   const FEW = 4;
   const MANY = 12;
 
-  type Row = { kind: Kind; id: number; name: string; line: string | null; aside: string | null; picture: PictureKind | null };
-  type Found = Record<Kind, { rows: Row[]; total: number }>;
-
-  const KINDS: { id: Kind; label: string; icon: Component }[] = [
+  const KINDS: { id: FoundKind; label: string; icon: Component }[] = [
     { id: "items", label: "Items", icon: Package },
     { id: "monsters", label: "Monsters", icon: Skull },
     { id: "maps", label: "Maps", icon: MapPin },
     { id: "npcs", label: "NPCs", icon: UserRound },
     { id: "quests", label: "Quests", icon: Flag },
+    { id: "skills", label: "Skills", icon: Sparkles },
+    { id: "tools", label: "Tools", icon: Wrench },
   ];
-  const ICON = Object.fromEntries(KINDS.map((k) => [k.id, k.icon])) as Record<Kind, Component>;
+  const ICON = Object.fromEntries(KINDS.map((k) => [k.id, k.icon])) as Record<FoundKind, Component>;
 
   let box = $state<HTMLInputElement>();
   let text = $state("");
   let open = $state(false);
-  let chip = $state<Kind | "all">("all");
+  let chip = $state<FoundKind | "all">("all");
   let active = $state(-1);
-  let found = $state<Found | null>(null);
+  let found = $state<FoundGroup[] | null>(null);
   let searching = $state(false);
   let asked = 0;
 
@@ -72,9 +64,6 @@
   const level = $derived(live.analysis?.hud?.level ?? live.session?.level ?? null);
   const character = $derived(live.analysis?.hud?.name ?? null);
 
-  const levelSpan = (min: number | null, max?: number | null) =>
-    min == null ? null : max != null && max !== min ? `Lv ${min}–${max}` : `Lv ${min}`;
-
   // Every kind at once, a moment after the typing stops.
   $effect(() => {
     const q = words;
@@ -86,92 +75,28 @@
     const mine = ++asked;
     searching = true;
     const timer = setTimeout(async () => {
-      const [items, monsters, maps, npcs, quests] = await Promise.all([
-        untrack(() => backend.searchItems({ ...blankQuery(), text: q }, level, character)).catch(() => null),
-        backend.searchMonsters({ ...blankMonsterQuery(), text: q }).catch(() => null),
-        backend.searchMaps(q).catch(() => null),
-        backend.searchNpcs({ ...blankNpcQuery(), text: q }).catch(() => null),
-        backend.searchQuests({ ...blankSearch(), text: q }).catch(() => null),
-      ]);
+      const groups = await untrack(() => searchEverything(q, { ready: true, level, character }));
       if (mine !== asked) return;
-      // "Closest" pages are guesses for when nothing matched: noise in a drop-down.
-      const realItems = items && !items.closest ? items : null;
-      const realMobs = monsters && !monsters.closest ? monsters : null;
-      const realNpcs = npcs && !npcs.closest ? npcs : null;
-      const knownMaps = (maps ?? []).filter((m) => m.known);
-      found = {
-        items: {
-          total: realItems?.total ?? 0,
-          rows: (realItems?.items ?? []).slice(0, MANY).map((i) => ({
-            kind: "items",
-            id: i.id,
-            name: i.name,
-            line: itemSlot(i),
-            aside: i.kind === "equip" && i.reqLevel ? `Lv ${i.reqLevel}` : null,
-            picture: "item",
-          })),
-        },
-        monsters: {
-          total: realMobs?.total ?? 0,
-          rows: (realMobs?.monsters ?? []).slice(0, MANY).map((m) => ({
-            kind: "monsters",
-            id: m.id,
-            name: m.name,
-            line: m.boss ? "Boss" : (m.note ?? null),
-            aside: `Lv ${m.level}`,
-            picture: "mob",
-          })),
-        },
-        maps: {
-          total: knownMaps.length,
-          rows: knownMaps.slice(0, MANY).map((m) => ({ kind: "maps", id: m.id, name: m.name, line: m.street, aside: null, picture: "mark" })),
-        },
-        npcs: {
-          total: realNpcs?.total ?? 0,
-          rows: (realNpcs?.npcs ?? []).slice(0, MANY).map((n) => ({
-            kind: "npcs",
-            id: n.id,
-            name: n.name,
-            line: n.map ?? null,
-            aside: n.quests ? `${n.quests} quest${n.quests === 1 ? "" : "s"}` : null,
-            picture: "npc",
-          })),
-        },
-        quests: {
-          total: quests?.total ?? 0,
-          rows: (quests?.quests ?? []).slice(0, MANY).map((r) => ({
-            kind: "quests",
-            id: r.id,
-            name: r.name,
-            line: [r.region, r.giver].filter(Boolean).join(" · ") || null,
-            aside: levelSpan(r.levelMin),
-            picture: null,
-          })),
-        },
-      };
+      found = groups;
       searching = false;
       active = -1;
     }, 140);
     return () => clearTimeout(timer);
   });
 
-  /** The groups that show, each cut to a few under All. */
+  /** The groups that show, closest names first, each cut to a few under All. */
   const groups = $derived(
-    found
-      ? KINDS.filter((k) => (chip === "all" || chip === k.id) && found![k.id].total > 0).map((k) => ({
-          ...k,
-          total: found![k.id].total,
-          rows: found![k.id].rows.slice(0, chip === "all" ? FEW : MANY),
-        }))
-      : [],
+    (found ?? [])
+      .filter((g) => chip === "all" || chip === g.kind)
+      .map((g) => ({ ...g, id: g.kind, rows: g.rows.slice(0, chip === "all" ? FEW : g.rows.length) })),
   );
   /** Every row shown, in order, for the arrow keys. */
   const flat = $derived(groups.flatMap((g) => g.rows));
-  const total = $derived(found ? KINDS.reduce((n, k) => n + found![k.id].total, 0) : 0);
+  const total = $derived((found ?? []).reduce((n, g) => n + g.total, 0));
   const showing = $derived(open && words !== "" && !filter);
 
-  function pick(row: Row) {
-    onopen(row.kind, row.id);
+  function pick(row: FoundRow) {
+    onopen(row.kind, row.id, words);
     close();
   }
 
@@ -230,7 +155,7 @@
     return { destroy: () => document.removeEventListener("pointerdown", down) };
   }
 
-  const index = (row: Row) => flat.indexOf(row);
+  const index = (row: FoundRow) => flat.indexOf(row);
 </script>
 
 <div class="wrap" use:outside>
@@ -272,12 +197,10 @@
       {:else if found}
         <div class="chips" role="group" aria-label="Show">
           <button aria-pressed={chip === "all"} onclick={() => ((chip = "all"), (active = -1))}>All <span class="n">{total.toLocaleString()}</span></button>
-          {#each KINDS as k (k.id)}
-            {#if found[k.id].total}
-              <button aria-pressed={chip === k.id} onclick={() => ((chip = k.id), (active = -1))}
-                >{k.label} <span class="n">{found[k.id].total.toLocaleString()}</span></button
-              >
-            {/if}
+          {#each found as k (k.kind)}
+            <button aria-pressed={chip === k.kind} onclick={() => ((chip = k.kind), (active = -1))}
+              >{k.label} <span class="n">{k.total.toLocaleString()}</span></button
+            >
           {/each}
         </div>
         {#if !groups.length}

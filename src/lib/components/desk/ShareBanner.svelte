@@ -17,6 +17,8 @@
   const HAS_READ = "leafline.share.hasRead";
 
   if (can.readWindow) watchSight();
+  let { slim = false }: { /** One line, for a page whose results need the height. */ slim?: boolean } = $props();
+
   const s = $derived(shareState());
 
   let notNow = $state(readNotNow());
@@ -70,14 +72,16 @@
 </script>
 
 {#if shown}
-  <div class="banner {s.tone}" role={s.tone === "off" ? "region" : "status"} aria-label="Reading the game">
+  <div class="banner {s.tone}" class:slim role={s.tone === "off" ? "region" : "status"} aria-label="Reading the game">
     {#if s.tone === "off"}
       <span class="icon"><MonitorPlay size={18} /></span>
       <div class="text">
         <p class="title">Share your game to get started</p>
-        <p>
-          Leafline reads your level, EXP, map, quests and loot from the window. The picture stays on this computer.{#if screensOnly}{" "}This browser shares whole screens: pick the one the game is on.{/if}
-        </p>
+        {#if !slim || screensOnly}
+          <p>
+            Leafline reads your level, EXP, map, quests and loot from the window. The picture stays on this computer.{#if screensOnly}{" "}This browser shares whole screens: pick the one the game is on.{/if}
+          </p>
+        {/if}
       </div>
       <div class="actions">
         <button class="primary" onclick={() => void startSharing()}><MonitorPlay size={14} />Share game window</button>
@@ -123,6 +127,15 @@
     border-left-width: 4px;
     border-radius: var(--radius-lg);
     background: color-mix(in srgb, var(--tone) 9%, var(--surface));
+  }
+
+  .slim {
+    margin-top: var(--space-2);
+    padding-block: var(--space-1);
+  }
+
+  .slim .title {
+    margin-bottom: 0;
   }
 
   /* Not reading yet is a first step, not a fault: the accent, not red. */

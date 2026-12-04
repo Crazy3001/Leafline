@@ -2,12 +2,10 @@
   // The NPCs half of the Lookup tab: who is on this map, and a search of every NPC in the data by
   // name, quest or map.
   import { LoaderCircle } from "@lucide/svelte";
-  import { FilterBoxState } from "$lib/filterbox.svelte";
   import { untrack } from "svelte";
 
-  import Chips from "./Chips.svelte";
-  import FilterBox from "./FilterBox.svelte";
-  import KindTabs from "./KindTabs.svelte";
+  import FilterLine from "./FilterLine.svelte";
+  import Pick from "./Pick.svelte";
   import LookupRow from "./LookupRow.svelte";
   import LookupSplit from "./LookupSplit.svelte";
   import NpcCard from "./NpcCard.svelte";
@@ -17,6 +15,7 @@
   import { backend } from "$lib/api";
   import { mapData, watchMapData } from "$lib/mapdata.svelte";
   import { blankNpcQuery, npcView } from "$lib/places.svelte";
+  import { regionGroup, whereChange, whereValue } from "$lib/where";
   import type { MapMatch, MapReading, NpcPage, NpcQuery, NpcRow } from "$lib/types";
 
   let {
@@ -25,8 +24,7 @@
     pinned = false,
   }: { here?: MapMatch | null; map?: MapReading | null; pinned?: boolean } = $props();
 
-  const KINDS: { id: string | null; label: string }[] = [
-    { id: null, label: "All" },
+  const KINDS: { id: string; label: string }[] = [
     { id: "quests", label: "Gives quests" },
   ];
   /** Long enough to skip the keys between letters, short enough to feel immediate. */
@@ -39,7 +37,6 @@
 
   let regions = $state<string[]>([]);
   let areas = $state<string[]>([]);
-  const filterBox = new FilterBoxState("npcs");
   let page = $state<NpcPage | null>(null);
   let searching = $state(false);
 
@@ -63,7 +60,7 @@
     }
     searching = true;
     const timer = setTimeout(() => {
-      untrack(() => backend.searchNpcs({ ...query, offset: 0 }))
+      untrack(() => backend.searchNpcs({ ...sorted(), offset: 0 }))
         .then((result) => {
           if (key === asked) page = result;
         })
@@ -74,10 +71,13 @@
     return () => clearTimeout(timer);
   });
 
+  /** With nothing typed and no sort picked, quest givers come first, not whoever starts with A. */
+  const sorted = (): NpcQuery => ({ ...query, sort: query.sort ?? (query.text.trim() ? null : "quests") });
+
   async function more() {
     if (!page) return;
     const key = asked;
-    const next = await backend.searchNpcs({ ...query, offset: page.npcs.length });
+    const next = await backend.searchNpcs({ ...sorted(), offset: page.npcs.length });
     if (key === asked && page) page.npcs.push(...next.npcs);
   }
 
@@ -105,42 +105,27 @@
     <MapDataPanel compact />
   </Card>
 {:else}
-  <div class="controls" class:pinned>
-    <SearchBar
-      value={query.text}
-      placeholder="NPC, a quest they give, or a map"
-      label="Search NPCs"
-      {narrowed}
-      bind:filters={filterBox.open}
-      clearable={browsing || npcView.id != null}
-      oninput={(text) => setQuery({ text })}
-      onclear={clear}
+  <SearchBar
+    value={query.text}
+    placeholder="NPC, a quest they give, or a map"
+    label="Search NPCs"
+    {pinned}
+    clearable={browsing || npcView.id != null}
+    oninput={(text) => setQuery({ text })}
+    onclear={clear}
+  />
+  <FilterLine {pinned} narrowed={narrowed > 0 || query.kind != null || query.area != null} onreset={() => setQuery({ ...blankNpcQuery(), text: query.text })}>
+    <Pick label="Type" any="All" options={KINDS} value={query.kind} onchange={(kind) => setQuery({ kind })} />
+    <Pick label="Where" any="Anywhere" options={areas} groups={regionGroup(areas, regions)} value={whereValue(query)} onchange={(v) => setQuery(whereChange(v))} />
+    <Pick
+      label="Sort"
+      quiet
+      any={query.text.trim() ? "Best match" : "Most quests"}
+      options={[...(query.text.trim() ? [{ id: "quests", label: "Most quests" }] : []), { id: "name", label: "Name" }, { id: "map", label: "Map" }]}
+      value={query.sort}
+      onchange={(sort) => setQuery({ sort })}
     />
-    {#if npcView.id == null}
-      <KindTabs label="Kind of NPC" options={KINDS} value={query.kind} onselect={(kind) => setQuery({ kind })} />
-      <Chips label="Area" options={areas} value={query.area} onselect={(area) => setQuery({ area })} />
-    {/if}
-    {#if filterBox.open}
-      <FilterBox>
-        <label>
-          <span>Region</span>
-          <select value={query.region ?? ""} onchange={(e) => setQuery({ region: e.currentTarget.value || null })}>
-            <option value="">Any</option>
-            {#each regions as region (region)}<option value={region}>{region}</option>{/each}
-          </select>
-        </label>
-        <label>
-          <span>Sort</span>
-          <select value={query.sort ?? ""} onchange={(e) => setQuery({ sort: e.currentTarget.value || null })}>
-            <option value="">Best match</option>
-            <option value="name">Name</option>
-            <option value="quests">Most quests</option>
-            <option value="map">Map</option>
-          </select>
-        </label>
-      </FilterBox>
-    {/if}
-  </div>
+  </FilterLine>
 
   <LookupSplit open={npcView.id != null} onback={() => (npcView.id = null)} {pinned}>
     {#snippet detail()}
@@ -186,16 +171,11 @@
     font-size: var(--text-md);
   }
 
-  /* A card pads itself; these sit beside cards, so they match it. A pinned window pads its body. */
-  .controls {
-    padding: var(--space-2) var(--space-3) 0;
-  }
-
+  /* A card pads itself; lists sit beside cards, so they match it. A pinned window pads its body. */
   .list {
     padding: 0 var(--space-3) var(--space-2);
   }
 
-  .controls.pinned,
   .list.pinned {
     padding: 0;
   }
