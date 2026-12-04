@@ -131,6 +131,16 @@
       (block?.views.some((view) => view.readId === latest.readId && view.at === latest.at && view.tab === latest.tab) ?? false),
   );
 
+  // Slots left unrecognized: every picture of the tab is tried once on its own. Pictures fetched
+  // stay cached, so later checks try them too.
+  const lookedFurther = new Set<number>();
+  $effect(() => {
+    const readId = latest?.readId;
+    if (!canLookFurther || asking || readId == null || lookedFurther.has(readId)) return;
+    lookedFurther.add(readId);
+    void lookFurther();
+  });
+
   // The character's name, not the reads behind it: `characters.active` is worked out from every
   // live read, and an effect on it would undo a pick a second after it was made.
   const who = $derived(characters.active?.trim().toLowerCase() ?? null);
@@ -380,7 +390,7 @@
                             onfocus={() => (hovered = slot.key)} onblur={() => (hovered = null)} onclick={() => pick(slot)}></button>
                           <span class="icon"><Pic kind="item" id={item.ids[0]} size={24} /></span>
                           <div class="what">
-                            <span><Ref kind="item" id={item.ids[0]} name={item.name} icon={false} />{#if item.ids.length > 1 && !slot.cell!.copy}<span class="muted"> or look-alike</span>{/if}</span>
+                            <span><Ref kind="item" id={item.ids[0]} name={item.name} icon={false} />{#if item.ids.length > 1 && !slot.cell!.copy && !item.name.startsWith("Unknown ")}<span class="muted"> or look-alike</span>{/if}</span>
                             {#if group.id !== "sell"}<span class="why">{slot.advice!.why.join(", ")}</span>{/if}
                           </div>
                           <span class="count">×{item.countUnsure ? "?" : formatNumber(item.count)}{#if eachPrice(slot)}<span class="each">{eachPrice(slot)} each</span>{/if}</span>

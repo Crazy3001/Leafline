@@ -427,6 +427,9 @@ fn read_found(frame: &Frame, counted: &Frame, (start, top, cell): (u32, u32, u32
         }
     }
     for slot in &mut slots {
+        if clock_badge(&slot.picture) {
+            hide_clock(slot);
+        }
         if tab == Some(Tab::Equip) {
             one_of_gear(slot);
         } else if slot.count_unsure {
@@ -457,6 +460,32 @@ fn one_of_gear(slot: &mut BagSlot) {
 /// Where a count of up to three digits stands, as [`GEAR_ONE`]: left out of the picture of a slot
 /// whose count couldn't be read.
 const STACK_CORNER: (u32, u32) = (20, 13);
+
+/// Where the clock of an item that lasts only a while stands: from the slot's top left.
+const CLOCK: (u32, u32) = (13, 12);
+/// Pixels of the clock's orange ring that tell it's there.
+const CLOCK_RING: usize = 10;
+
+/// Whether a slot carries the clock drawn on items that last only a while, going by its orange ring.
+fn clock_badge(picture: &SlotPicture) -> bool {
+    let ring = (0..CLOCK.1)
+        .flat_map(|y| (0..CLOCK.0).map(move |x| (x, y)))
+        .filter(|&(x, y)| {
+            let [r, g, b] = picture.get(x, y);
+            r >= 200 && (100..=160).contains(&g) && b <= 120
+        })
+        .count();
+    ring >= CLOCK_RING
+}
+
+/// Leaves the clock out of a slot's picture: the item's own picture has none.
+fn hide_clock(slot: &mut BagSlot) {
+    for y in 0..CLOCK.1 {
+        for x in 0..CLOCK.0 {
+            slot.picture.hidden[(y * SLOT_SIZE + x) as usize] = true;
+        }
+    }
+}
 
 /// Leaves the bottom-left corner, `size` font pixels across and up, out of a slot's picture.
 fn hide_corner(slot: &mut BagSlot, (wide, high): (u32, u32)) {

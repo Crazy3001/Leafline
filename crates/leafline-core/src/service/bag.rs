@@ -224,7 +224,16 @@ pub fn name_items(h: &dyn Host, pictures: &dyn Pictures, read: &BagRead, wide: b
             count: slot.count.unwrap_or(1),
             count_unsure: slot.count_unsure,
             ids: named.ids.clone(),
-            name: first.name.clone(),
+            name: if records.len() > 1 && records.iter().all(|r| r.kind == ItemKind::Scroll) {
+                // Scrolls for different gear are drawn alike: only the hovered copy can say which.
+                let chances: BTreeSet<_> = records.iter().map(|r| crate::build::catalog::scroll_chance(r)).collect();
+                match chances.into_iter().collect::<Vec<_>>().as_slice() {
+                    [Some(chance)] => format!("Unknown {chance} Scroll"),
+                    _ => "Unknown Scroll".into(),
+                }
+            } else {
+                first.name.clone()
+            },
             price: (low == high).then_some(low).flatten(),
             price_range: low.zip(high).filter(|(l, h)| l != h),
             untradable: records.iter().all(|r| r.untradable),
