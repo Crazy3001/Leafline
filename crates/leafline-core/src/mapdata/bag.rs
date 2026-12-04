@@ -327,6 +327,122 @@ fn difference(slot: &SlotPicture, picture: &RgbaImage, dx: i32, dy: i32) -> f32 
     if count == 0 { f32::INFINITY } else { total as f32 / count as f32 }
 }
 
+/// A picture's print: a coarse copy small enough to keep for every item in one file, so the
+/// few items a slot may be are found before any picture is downloaded. The picture is laid on an
+/// empty slot's ground and lined up by its top edge and the right end of its top rows, as
+/// [`name`] lines it up, then cut into [`PRINT_CELLS`] by [`PRINT_CELLS`] squares of
+/// [`PRINT_CELL`] pixels from that corner, each kept as its average colour.
+pub const PRINT_CELLS: u32 = 8;
+pub const PRINT_CELL: u32 = 4;
+/// Bytes in one print: red, green and blue for each square, row by row.
+pub const PRINT_BYTES: usize = (PRINT_CELLS * PRINT_CELLS * 3) as usize;
+/// How far either way from the lined-up place a slot is tried against prints.
+const PRINT_SHIFT: i32 = 1;
+/// A square counts when at least this many of its pixels can be seen in the slot.
+const PRINT_SEEN: u32 = 8;
+
+/// The picture's print, or `None` when nothing in it is drawn.
+pub fn print(picture: &RgbaImage) -> Option<[u8; PRINT_BYTES]> {
+    let (top, right) = picture_corner(picture)?;
+    let left = right as i32 + 1 - (PRINT_CELLS * PRINT_CELL) as i32;
+    let mut out = [0u8; PRINT_BYTES];
+    for cell in 0..PRINT_CELLS * PRINT_CELLS {
+        let (cx, cy) = (cell % PRINT_CELLS, cell / PRINT_CELLS);
+        let mut sum = [0u32; 3];
+        for i in 0..PRINT_CELL * PRINT_CELL {
+            let x = left + (cx * PRINT_CELL + i % PRINT_CELL) as i32;
+            let y = top as i32 + (cy * PRINT_CELL + i / PRINT_CELL) as i32;
+            let p = lay(picture, x, y);
+            for c in 0..3 {
+                sum[c] += u32::from(p[c]);
+            }
+        }
+        let n = PRINT_CELL * PRINT_CELL;
+        for c in 0..3 {
+            out[cell as usize * 3 + c] = ((sum[c] + n / 2) / n) as u8;
+        }
+    }
+    Some(out)
+}
+
+/// A slot cut the way [`print`] cuts a picture, at each place tried: per square, the colour sums
+/// and how many pixels were seen.
+pub struct SlotPrints(Vec<Vec<([u32; 3], u32)>>);
+
+impl SlotPrints {
+    pub fn new(slot: &SlotPicture) -> Option<Self> {
+        let (top, right) = slot_corner(slot)?;
+        let mut places = Vec::new();
+        for sy in -PRINT_SHIFT..=PRINT_SHIFT {
+            for sx in -PRINT_SHIFT..=PRINT_SHIFT {
+                let left = right as i32 + sx + 1 - (PRINT_CELLS * PRINT_CELL) as i32;
+                let top = top as i32 + sy;
+                let cells = (0..PRINT_CELLS * PRINT_CELLS)
+                    .map(|cell| {
+                        let (cx, cy) = (cell % PRINT_CELLS, cell / PRINT_CELLS);
+                        let mut sum = [0u32; 3];
+                        let mut seen = 0;
+                        for i in 0..PRINT_CELL * PRINT_CELL {
+                            let x = left + (cx * PRINT_CELL + i % PRINT_CELL) as i32;
+                            let y = top + (cy * PRINT_CELL + i / PRINT_CELL) as i32;
+                            // Past the slot's edge nothing is drawn: the ground.
+                            let p = if x < 0 || y < 0 || x as u32 >= SLOT_SIZE || y as u32 >= SLOT_SIZE {
+                                GROUND
+                            } else if compared(slot, x as u32, y as u32) {
+                                slot.get(x as u32, y as u32)
+                            } else {
+                                continue;
+                            };
+                            for c in 0..3 {
+                                sum[c] += u32::from(p[c]);
+                            }
+                            seen += 1;
+                        }
+                        (sum, seen)
+                    })
+                    .collect();
+                places.push(cells);
+            }
+        }
+        Some(Self(places))
+    }
+
+    /// How far a print is from the slot at the best place: the average difference per square,
+    /// the three channels summed.
+    pub fn distance(&self, print: &[u8]) -> f32 {
+        self.0
+            .iter()
+            .map(|cells| {
+                let (mut total, mut count) = (0.0f32, 0u32);
+                for (cell, &(sum, seen)) in cells.iter().enumerate() {
+                    if seen < PRINT_SEEN {
+                        continue;
+                    }
+                    for c in 0..3 {
+                        total += (sum[c] as f32 / seen as f32 - f32::from(print[cell * 3 + c])).abs();
+                    }
+                    count += 1;
+                }
+                if count == 0 { f32::INFINITY } else { total / count as f32 }
+            })
+            .fold(f32::INFINITY, f32::min)
+    }
+}
+
+/// Prints this close to the last one kept are kept too: items drawn alike (a tier of scrolls)
+/// have the same print and come or go together.
+const PRINT_TIE: f32 = 0.5;
+
+/// The `keep` items whose prints come nearest the slot, nearest first, and any drawn alike with
+/// the last of them.
+pub fn nearest(slot: &SlotPicture, prints: &[(u32, &[u8])], keep: usize) -> Vec<u32> {
+    let Some(cut) = SlotPrints::new(slot) else { return Vec::new() };
+    let mut scored: Vec<(f32, u32)> = prints.iter().map(|&(id, print)| (cut.distance(print), id)).collect();
+    scored.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    let Some(&(last, _)) = scored.get(keep.saturating_sub(1)) else { return scored.into_iter().map(|(_, id)| id).collect() };
+    scored.into_iter().enumerate().take_while(|(i, (d, _))| *i < keep || *d <= last + PRINT_TIE).map(|(_, (_, id))| id).collect()
+}
+
 /// What says to keep an item, from the data and the player's own plan.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct KeepFacts {

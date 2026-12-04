@@ -20,6 +20,7 @@ pub mod guide;
 pub mod osms;
 pub mod pictures;
 pub mod places;
+pub mod prints;
 pub mod questbook;
 pub mod questlog;
 pub mod shops;

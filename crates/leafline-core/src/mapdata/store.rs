@@ -17,6 +17,7 @@ use super::osms::{
     SkillRecord, Spawn,
 };
 use super::layout::{Layouts, MapLayout};
+use super::prints::Prints;
 use super::turnins::TurnIn;
 use crate::error::{Error, Result};
 
@@ -87,6 +88,7 @@ CREATE TABLE IF NOT EXISTS map_layouts (
     platforms INTEGER NOT NULL, spawn_points INTEGER NOT NULL, spawn_platforms INTEGER NOT NULL,
     ropes INTEGER NOT NULL, ladders INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS picture_prints (item_id INTEGER PRIMARY KEY, print BLOB NOT NULL);
 ";
 
 /// Tables from when items were asked about one at a time, which the whole drop table replaced,
@@ -114,6 +116,9 @@ pub const TURN_INS_FAILED: &str = "turn_in_npcs_failed";
 /// Likewise for Leafline's file of map layouts.
 const LAYOUTS_FETCHED_AT: &str = "layouts_fetched_at";
 pub const LAYOUTS_FAILED: &str = "layouts_failed";
+/// Likewise for Leafline's file of picture prints.
+const PRINTS_FETCHED_AT: &str = "prints_fetched_at";
+pub const PRINTS_FAILED: &str = "prints_failed";
 
 /// Kept in `source_info` when a new version of Leafline replaces the cache: the player had
 /// downloaded the map data or drop table, so each comes back without asking again.
@@ -730,6 +735,37 @@ impl Store {
         }
         tx.execute("INSERT OR REPLACE INTO source_info (key, value) VALUES (?1, ?2)", [LAYOUTS_FETCHED_AT, &now.to_string()])?;
         tx.execute("DELETE FROM source_info WHERE key = ?1", [LAYOUTS_FAILED])?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn prints_fetched_at(&self) -> Result<Option<i64>> {
+        Ok(self.info(PRINTS_FETCHED_AT)?.and_then(|v| v.parse().ok()))
+    }
+
+    /// Every item's picture print, as downloaded.
+    pub fn prints(&self) -> Result<Prints> {
+        let mut stmt = self.conn.prepare("SELECT item_id, print FROM picture_prints")?;
+        let rows = stmt.query_map([], |row| Ok((row.get::<_, u32>(0)?, row.get::<_, Vec<u8>>(1)?)))?;
+        let mut prints = Prints::new();
+        for row in rows {
+            let (id, bytes) = row?;
+            if let Ok(print) = bytes.try_into() {
+                prints.insert(id, print);
+            }
+        }
+        Ok(prints)
+    }
+
+    /// Replaces every item's picture print.
+    pub fn replace_prints(&mut self, prints: &Prints, now: i64) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        tx.execute("DELETE FROM picture_prints", [])?;
+        for (id, print) in prints {
+            tx.execute("INSERT INTO picture_prints (item_id, print) VALUES (?1, ?2)", params![id, print.as_slice()])?;
+        }
+        tx.execute("INSERT OR REPLACE INTO source_info (key, value) VALUES (?1, ?2)", [PRINTS_FETCHED_AT, &now.to_string()])?;
+        tx.execute("DELETE FROM source_info WHERE key = ?1", [PRINTS_FAILED])?;
         tx.commit()?;
         Ok(())
     }
