@@ -122,7 +122,8 @@
   const lastHovered = $derived(
     pin ? null : (filled.find((s) => s.cell!.copy && s.cell!.view.readId === bag.lastCopy?.readId && s.cell!.slot === bag.lastCopy?.slot) ?? null),
   );
-  const active = $derived(filled.find((s) => s.key === hovered) ?? pickedSlot ?? lastHovered);
+  // A slot clicked holds the card; with none, the slot the mouse is on, then the last read in game.
+  const active = $derived(pickedSlot ?? filled.find((s) => s.key === hovered) ?? lastHovered);
 
   const latest = $derived(bag.check);
   const canLookFurther = $derived(
@@ -187,7 +188,12 @@
   }
 
   // A slot picked stays in view until Follow game: newer reads don't move the page away from it.
+  // Clicking the picked slot again lets it go.
   function pick(slot: Slot) {
+    if (pickedSlot?.key === slot.key) {
+      picked = null;
+      return;
+    }
     pin ??= { tab, position: newest ? positionKey(newest) : null };
     picked = { row: slot.row, col: slot.col, mark: signature(slot.cell) };
   }
