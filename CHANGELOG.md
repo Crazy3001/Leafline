@@ -5,6 +5,23 @@ wrong for you, [report it](https://github.com/Crazy3001/Leafline/issues/new?temp
 
 ## Unreleased
 
+- **Quests has two views.** On now shows what's ready to hand in and to whom, what the Quest Helper
+  tracks, what you follow and the rest of your quest log. All quests is the full list, with the
+  region nearest you first, and Can take sorted by distance, EXP or level.
+- **Can take is stricter.** It now holds back quests for other jobs, ended or unopened events, the
+  starting island once you've left, and citizenship or crafting quests your quest log doesn't show
+  you've reached. Each says why under Not yet. The map data downloads again once for this.
+- Fixed on Quests: a followed quest didn't show on the page, filtered questlines named the wrong
+  step, Forget this log asked nothing first, the open quest could show older counts than the list,
+  and typing in search closed it.
+- Website: **Train is rearranged.** While you play, This session leads with the graph, then this map
+  against your bests and the time to your next level, then your maps and what you earned. Before you
+  play it shows your last session, your best runs and three maps to try. The Training log's tabs and
+  filters share a row. Train's three pages are one
+  joined switch. This session shows the loot worth most without opening it, says what setting up
+  potions gets you, and has your timers.
+- Fixed: the hint that another map should now beat yours was forgotten when you changed pages, and
+  Mesos / hr in the top row showed a dash when only the Pickup Log had counted them.
 - **A new look for the small in-game overlay.** One card with how far through the level you are, both rates, the session's clock, the top Next up step and your current quest's counters, in charcoal and amber with larger text. The old one-line strip is still there: Settings → Overlay → Compact overlay.
 - **Me on the desk is a character sheet:** your look, name, level and mesos with large stat figures, the build as a timeline, and a tile for each gear slot.
 - Website: the Map tab is gone. The map you're on opens in Look up (from the compass or the Current map card), follows you, and shows your session there, your note and "Not it?". The Go to box is in the compass and above Look up's maps. Number keys for Me and Inventory are now 4 and 5.

@@ -201,7 +201,7 @@ fn footprint(frame: &Frame, scale: f32, x: f32, y: f32) -> impl Iterator<Item = 
     span(y, frame.height()).flat_map(move |py| columns.clone().map(move |px| (px, py)))
 }
 
-fn sample(frame: &Frame, x: f32, y: f32) -> Rgba<u8> {
+pub(crate) fn sample(frame: &Frame, x: f32, y: f32) -> Rgba<u8> {
     let (x, y) = ((x - 0.5).max(0.0), (y - 0.5).max(0.0));
     let (left, top) = (x.floor(), y.floor());
     let (dx, dy) = (x - left, y - top);

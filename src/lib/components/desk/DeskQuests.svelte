@@ -1,17 +1,22 @@
 <script lang="ts">
   // The desk view's quest card on Now: the quests the Quest Helper tracks that still have something
-  // to do, each with its first step and how far along it is. Finished ones are Next up's to say.
+  // to do, then those followed by hand, each with its first step and how far along it is. Finished
+  // ones are Next up's to say.
   import { Flag } from "@lucide/svelte";
 
   import { objectiveProgress, questTitle } from "$lib/format";
   import { questDone } from "$lib/nextup.svelte";
   import { ago, watchProfile } from "$lib/profile.svelte";
+  import { fold, logged, watchQuestLog } from "$lib/questlog.svelte";
+  import { followedQuests, watchQuests } from "$lib/quests.svelte";
   import { live, readingStopped } from "$lib/readings.svelte";
   import TitledCard from "$lib/ui/TitledCard.svelte";
 
   let { ongo }: { ongo: () => void } = $props();
 
   watchProfile();
+  watchQuests();
+  watchQuestLog();
 
   const SHOWN = 4;
   const tracked = $derived((live.analysis?.quest?.quests ?? []).filter((q) => q.title));
@@ -20,8 +25,26 @@
 
   type Row = { key: string; title: string; tag: string | null; line: string; current?: number; required?: number; done: number };
 
-  const rows = $derived(
-    open.slice(0, SHOWN).map((q): Row => {
+  /** Followed quests the Quest Helper doesn't show, with the counts the quest log last had. */
+  const followed = $derived(
+    followedQuests()
+      .filter((f) => !tracked.some((q) => fold(q.title) === fold(f.name)))
+      .map((f): Row => {
+        const left = logged(f.id)?.counters.find((c) => c.have < c.need);
+        return {
+          key: `followed ${f.id}`,
+          title: f.name,
+          tag: "Followed",
+          line: left ? left.name : "Where to go is on the Quests page",
+          current: left?.have,
+          required: left?.need,
+          done: left ? left.have / left.need : 0,
+        };
+      }),
+  );
+
+  const helperRows = $derived(
+    open.map((q): Row => {
       const next = q.objectives.find((o) => !o.unread && objectiveProgress(o) < 1) ?? q.objectives.find((o) => o.unread);
       const t = questTitle(q.title);
       return {
@@ -35,6 +58,8 @@
       };
     }),
   );
+  const listed = $derived([...helperRows, ...followed]);
+  const rows = $derived(listed.slice(0, SHOWN));
 </script>
 
 <TitledCard title="Tracked quests" tone="rose" icon={Flag} more="Quest list" onmore={ongo}>
@@ -55,7 +80,7 @@
         </li>
       {/each}
     </ul>
-    {#if open.length > rows.length}<button class="rest" onclick={ongo}>{open.length - rows.length} more tracked</button>{/if}
+    {#if listed.length > rows.length}<button class="rest" onclick={ongo}>{listed.length - rows.length} more</button>{/if}
   {:else if tracked.length}
     <p class="empty">Every tracked quest is ready to hand in.</p>
   {:else}

@@ -9,7 +9,7 @@
   import { showItemNamed } from "$lib/items.svelte";
   import { showMonsterNamed } from "$lib/monsters.svelte";
   import { showNpcNamed } from "$lib/places.svelte";
-  import { hasLog, logged, watchQuestLog } from "$lib/questlog.svelte";
+  import { fold, hasLog, logged, watchQuestLog } from "$lib/questlog.svelte";
   import type { MapRef, Objective, QuestSheet } from "$lib/types";
 
   let {
@@ -39,7 +39,7 @@
   });
 
   function counted(target: string) {
-    return tracked?.find((o) => o.target.toLowerCase() === target.toLowerCase()) ?? null;
+    return tracked?.find((o) => fold(o.target) === fold(target)) ?? null;
   }
 
   function done(target: string) {
@@ -68,6 +68,7 @@
   {/if}
   {#each sheet.objectives as objective (objective.guide.target)}
     {@const finishedStep = done(objective.guide.target)}
+    {@const read = counted(objective.guide.target)}
     <li class:done={finishedStep}>
       <p class="step">
         {objective.guide.kind === "monster" ? "Defeat" : "Bring"}
@@ -77,6 +78,7 @@
         {:else}
           <Ref kind="item" name={objective.guide.item ?? objective.guide.target}>{objective.guide.target}</Ref>
         {/if}
+        {#if read && !read.unread}<span class="have tabular">{read.current} / {read.required}</span>{/if}
       </p>
       {#if !finishedStep}<ObjectiveHint guide={objective.guide} {from} left={left(objective.guide.target, objective.count)} />{/if}
     </li>
@@ -233,17 +235,23 @@
     font-size: var(--text-xs);
   }
 
+  .have {
+    float: right;
+    margin-left: var(--space-2);
+  }
+
   .pay {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));
-    gap: var(--space-1-5);
-    margin: 0 0 var(--space-1-5);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--space-4);
+    margin: 0 0 var(--space-1);
+    font-size: var(--text-md);
   }
 
   .pay div {
-    padding: var(--space-1) var(--space-2);
-    border-radius: var(--radius-sm);
-    background: var(--hover);
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-1);
   }
 
   dt {

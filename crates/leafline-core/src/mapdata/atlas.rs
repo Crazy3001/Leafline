@@ -600,7 +600,7 @@ impl Atlas {
     }
 
     /// Portals from `from` to every map reachable through them.
-    pub(super) fn on_starting_island(&self, id: u32) -> bool {
+    pub(crate) fn on_starting_island(&self, id: u32) -> bool {
         self.maps.get(&id).is_some_and(|m| m.region.as_deref() == Some(STARTING_REGION))
     }
 

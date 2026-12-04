@@ -14,6 +14,7 @@
     list,
     detail,
     empty,
+    split = $bindable(false),
   }: {
     /** Whether a result is open. */
     open: boolean;
@@ -21,15 +22,21 @@
     pinned?: boolean;
     list: Snippet;
     detail: Snippet;
-    /** What the right side says before anything is picked. */
+    /** What the right side says before anything is picked; without it the list takes the width. */
     empty?: Snippet;
+    /** Set while the two sit side by side. */
+    split?: boolean;
   } = $props();
 
   /** The width, in the page's units, from which list and card fit side by side. */
   const SPLIT_FROM = 880;
 
   let width = $state(0);
-  const split = $derived(width >= SPLIT_FROM);
+  $effect.pre(() => {
+    split = width >= SPLIT_FROM;
+  });
+  /** Nothing open and nothing to say about that: the list has the whole width. */
+  const solo = $derived(!open && !empty);
 
   let host = $state<HTMLElement | null>(null);
   let detailBox = $state<HTMLElement | null>(null);
@@ -75,6 +82,29 @@
     return () => resized.disconnect();
   });
 
+  let listBox = $state<HTMLElement | null>(null);
+
+  // The open result's row is brought into its list's view, once per pick: a page opened from a
+  // search or a link is often far down the list beside it.
+  $effect(() => {
+    const pane = listBox;
+    if (!pane) return;
+    let last: Element | null = null;
+    const show = () => {
+      const row = pane.querySelector('[aria-current="true"]');
+      if (!row || row === last) return;
+      last = row;
+      if (pane.scrollHeight <= pane.clientHeight) return;
+      const box = pane.getBoundingClientRect();
+      const at = row.getBoundingClientRect();
+      if (at.top < box.top || at.bottom > box.bottom) pane.scrollTop += at.top - box.top - (box.height - at.height) / 2;
+    };
+    show();
+    const seen = new MutationObserver(show);
+    seen.observe(pane, { subtree: true, childList: true, attributeFilter: ["aria-current"] });
+    return () => seen.disconnect();
+  });
+
   // A new pick shows from its top.
   $effect(() => {
     void open;
@@ -84,15 +114,17 @@
 
 <div class="host" bind:this={host} bind:clientWidth={width}>
   {#if split}
-    <div class="split" class:fill={fill != null} style:height={fill != null ? `${fill}px` : null}>
-      <div class="pane list-side">{@render list()}</div>
-      <div class="pane detail-side" bind:this={detailBox} style:max-height={fill == null && paneHeight ? `${paneHeight - 16}px` : null}>
-        {#if open}
-          {@render detail()}
-        {:else if empty}
-          {@render empty()}
-        {/if}
-      </div>
+    <div class="split" class:solo class:fill={fill != null} style:height={fill != null ? `${fill}px` : null}>
+      <div class="pane list-side" bind:this={listBox}>{@render list()}</div>
+      {#if !solo}
+        <div class="pane detail-side" bind:this={detailBox} style:max-height={fill == null && paneHeight ? `${paneHeight - 16}px` : null}>
+          {#if open}
+            {@render detail()}
+          {:else if empty}
+            {@render empty()}
+          {/if}
+        </div>
+      {/if}
     </div>
   {:else if open}
     <button class="back" class:pinned onclick={onback}><ArrowLeft size={12} />Back</button>
@@ -112,6 +144,10 @@
     grid-template-columns: minmax(300px, 2fr) minmax(380px, 3fr);
     align-items: start;
     gap: var(--space-3);
+  }
+
+  .split.solo {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .pane {

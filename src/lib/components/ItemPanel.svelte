@@ -3,17 +3,16 @@
   // data. Search needs nothing from the game, so it works with live reading off.
   import { clipped } from "$lib/tip.svelte";
   import { ArrowLeft, LoaderCircle } from "@lucide/svelte";
-  import { FilterBoxState } from "$lib/filterbox.svelte";
   import { untrack } from "svelte";
 
   import Card from "./Card.svelte";
   import ItemCard from "./ItemCard.svelte";
-  import FilterBox from "./lookup/FilterBox.svelte";
+  import FilterLine from "./lookup/FilterLine.svelte";
+  import LevelRange from "./lookup/LevelRange.svelte";
+  import Pick from "./lookup/Pick.svelte";
   import GearFinder from "./lookup/GearFinder.svelte";
-  import KindTabs from "./lookup/KindTabs.svelte";
   import LookupSplit from "./lookup/LookupSplit.svelte";
   import SearchBar from "./lookup/SearchBar.svelte";
-  import Chips from "./lookup/Chips.svelte";
   import MapDataPanel from "./map/MapDataPanel.svelte";
   import TrackedItems from "./item/TrackedItems.svelte";
   import BagCheck from "./item/BagCheck.svelte";
@@ -44,8 +43,7 @@
     inventoryInDesk?: boolean;
   } = $props();
 
-  const KINDS: { id: ItemKind | null; label: string }[] = [
-    { id: null, label: "All" },
+  const KINDS: { id: ItemKind; label: string }[] = [
     { id: "equip", label: "Equip" },
     { id: "use", label: "Use" },
     { id: "scroll", label: "Scrolls" },
@@ -63,7 +61,6 @@
   const query = $derived(itemView.query);
 
   let filters = $state<ItemFilters | null>(null);
-  const filterBox = new FilterBoxState("items");
   let page = $state<ItemPage | null>(null);
   let searching = $state(false);
   let record = $state<ItemRecord | null>(null);
@@ -146,7 +143,7 @@
     itemView.id = null;
   }
 
-  const number = (value: string) => (value === "" ? null : Math.max(0, Math.floor(Number(value) || 0)));
+  const UNFILTERED = { slot: null, class: null, levelMin: null, levelMax: null, sort: null, mine: false, stat: null, chance: null };
 
   /** What a row says under the name. */
   function line(item: ItemRecord) {
@@ -177,93 +174,46 @@
     <MapDataPanel compact />
   </Card>
 {:else}
-  <div class="controls" class:pinned>
   <SearchBar
     value={query.text}
     placeholder="Search items"
     label="Search items"
-    {narrowed}
-    bind:filters={filterBox.open}
-    filterable={!finding}
+    {pinned}
     clearable={browsing || itemView.id != null}
     oninput={(text) => setQuery({ text })}
     onclear={clear}
   />
 
-  {#if itemView.id == null}
-    <KindTabs label="Kind of item" options={KINDS} value={query.kind} onselect={(kind) => setQuery({ kind, slot: null, chance: null })} />
-    {#if query.kind === "equip" && !finding}
-      <button class="for-me" onclick={() => (gearView.forMe = true)}>Show only gear for me</button>
-      <Chips label="Slot" options={filters?.slots ?? []} value={query.slot} onselect={(slot) => setQuery({ slot })} />
-    {:else if query.kind != null && query.kind !== "equip"}
-      <Chips
-        label={query.kind === "scroll" ? "Goes on" : "Group"}
-        caption={query.kind === "scroll" ? "On" : null}
-        options={groupsOf(query.kind)}
-        value={query.slot}
-        onselect={(slot) => setQuery({ slot })}
-      />
-      {#if query.kind === "scroll"}
-        <Chips label="Chance" caption="Chance" options={filters?.scrollChances ?? []} value={query.chance} onselect={(chance) => setQuery({ chance })} />
-        {#if query.slot}
-          <Chips
-            label="Raises"
-            caption="Raises"
-            options={filters?.scrollStats[query.slot] ?? []}
-            value={query.stat}
-            onselect={(stat) => setQuery({ stat })}
-          />
-        {/if}
-      {/if}
-    {/if}
-  {/if}
-
-  {#if filterBox.open && !finding}
-    <FilterBox>
-      {#if slotted}
-        <label>
-          <span>Slot</span>
-          <select value={query.slot ?? ""} onchange={(e) => setQuery({ slot: e.currentTarget.value || null })}>
-            <option value="">Any</option>
-            {#each filters?.slots ?? [] as slot (slot)}<option value={slot}>{slot}</option>{/each}
-            <optgroup label="Weapon type">
-              {#each filters?.weapons ?? [] as weapon (weapon)}<option value={weapon}>{weapon}</option>{/each}
-            </optgroup>
-          </select>
-        </label>
+  <FilterLine {pinned} narrowed={!finding && narrowed > 0} onreset={() => setQuery(UNFILTERED)}>
+    <Pick label="Type" any="All" options={KINDS} value={query.kind} onchange={(kind) => setQuery({ kind: kind as ItemKind | null, slot: null, chance: null })} />
+    {#if !finding}
+      {#if query.kind === "equip" && query.text.trim() === ""}
+        <button class="pill" onclick={() => ((gearView.forMe = true), (itemView.id = null))}>Gear for me</button>
       {/if}
       {#if equipment}
-        <label>
-          <span>Job</span>
-          <select value={query.class ?? ""} onchange={(e) => setQuery({ class: e.currentTarget.value || null })}>
-            <option value="">Any</option>
-            {#each JOBS as job (job)}<option value={job}>{job}</option>{/each}
-          </select>
-        </label>
-        <div class="levels">
-          <span>Level</span>
-          <input class="tabular" type="number" min="0" placeholder="any" aria-label="Lowest level" value={query.levelMin ?? ""} oninput={(e) => setQuery({ levelMin: number(e.currentTarget.value) })} />
-          <span class="to">to</span>
-          <input class="tabular" type="number" min="0" placeholder="any" aria-label="Highest level" value={query.levelMax ?? ""} oninput={(e) => setQuery({ levelMax: number(e.currentTarget.value) })} />
-        </div>
-        <label class="check">
-          <input type="checkbox" checked={query.mine} onchange={(e) => setQuery({ mine: e.currentTarget.checked })} />
-          <span>Only what my build can wear now</span>
-        </label>
-      {/if}
-      <label>
-        <span>Sort</span>
-        <select value={query.sort ?? ""} onchange={(e) => setQuery({ sort: e.currentTarget.value || null })}>
-          <option value="">{equipment ? "Level" : "Best match"}</option>
-          <option value="name">Name</option>
-          {#if equipment}
-            {#each SORTS as label (label)}<option value={label}>Highest {label}</option>{/each}
+        <Pick label="Slot" options={filters?.slots ?? []} groups={[{ label: "Weapon type", options: filters?.weapons ?? [] }]} value={query.slot} onchange={(slot) => setQuery({ slot })} />
+        <Pick label="Job" options={[...JOBS]} value={query.class} onchange={(job) => setQuery({ class: job })} />
+        <LevelRange min={query.levelMin} max={query.levelMax} onmin={(levelMin) => setQuery({ levelMin })} onmax={(levelMax) => setQuery({ levelMax })} />
+        <button class="pill" class:set={query.mine} aria-pressed={query.mine} onclick={() => setQuery({ mine: !query.mine })}>My build can wear</button>
+      {:else if query.kind != null && query.kind !== "equip"}
+        <Pick label={query.kind === "scroll" ? "Goes on" : "Group"} options={groupsOf(query.kind)} value={query.slot} onchange={(slot) => setQuery({ slot })} />
+        {#if query.kind === "scroll"}
+          <Pick label="Chance" options={filters?.scrollChances ?? []} value={query.chance} onchange={(chance) => setQuery({ chance })} />
+          {#if query.slot}
+            <Pick label="Raises" options={filters?.scrollStats[query.slot] ?? []} value={query.stat} onchange={(stat) => setQuery({ stat })} />
           {/if}
-        </select>
-      </label>
-    </FilterBox>
-  {/if}
-  </div>
+        {/if}
+      {/if}
+      <Pick
+        label="Sort"
+        quiet
+        any={equipment ? "Level" : "Best match"}
+        options={[{ id: "name", label: "Name" }, ...(equipment ? SORTS.map((label) => ({ id: label, label: `Highest ${label}` })) : [])]}
+        value={query.sort}
+        onchange={(sort) => setQuery({ sort })}
+      />
+    {/if}
+  </FilterLine>
 
   {#if browsing}
     <LookupSplit open={itemView.id != null} onback={() => (itemView.id = null)} {pinned}>
@@ -342,34 +292,13 @@
     font-size: var(--text-md);
   }
 
-  /* A card pads itself; these sit beside cards, so they match it. A pinned window pads its body. */
-  .controls {
-    padding: var(--space-2) var(--space-3) 0;
-  }
-
+  /* A card pads itself; lists sit beside cards, so they match it. A pinned window pads its body. */
   .list {
     padding: 0 var(--space-3) var(--space-2);
   }
 
-  .controls.pinned,
   .list.pinned {
     padding: 0;
-  }
-
-  .for-me {
-    margin: -2px 0 var(--space-1-5);
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: var(--accent-text-strong);
-    font-size: var(--text-md);
-    cursor: pointer;
-  }
-
-  .for-me:hover,
-  .for-me:focus-visible {
-    text-decoration: underline;
-    outline: none;
   }
 
   .count {

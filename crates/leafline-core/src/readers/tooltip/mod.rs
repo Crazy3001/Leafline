@@ -129,6 +129,25 @@ pub fn locate_drawn(frame: &Frame) -> Vec<Panel> {
 
 /// The panels whose separator `anchored` vouches for.
 fn panels(frame: &Frame, anchored: impl Fn(Rect, f32) -> bool) -> Vec<Panel> {
+    let mut panels: Vec<Panel> = Vec::new();
+    for separator in separator_rules(frame) {
+        let unit = separator.w / SEPARATOR_WIDTH;
+        if !anchored(separator, unit) {
+            continue;
+        }
+        // The panel's top is found from its frame, since long names wrap and make it taller. Its
+        // bottom fades into the scenery, so a generous one is used; reading stops at the last line.
+        let top = frame_top(frame, separator, unit).unwrap_or(separator.y - 150.0 * unit);
+        let bottom = separator.y + 13.0 * LINE_PITCH * unit;
+        let rect = Rect::from_edges(separator.x - 7.0 * unit, top, separator.right() + 7.0 * unit, bottom);
+        panels.push(Panel { rect, separator, unit });
+    }
+    panels
+}
+
+/// Every thin light rule in `frame` as wide as a tooltip's separator could be, with nothing else
+/// to vouch for it: other windows' lines (the minimap's, the Equip window's) are among them.
+pub(crate) fn separator_rules(frame: &Frame) -> Vec<Rect> {
     let width = frame.width() as f32;
     let whole = Rect::new(0.0, 0.0, width, frame.height() as f32);
     // The rule is a thin line: where it runs on past the panel into a white window behind, the
@@ -143,20 +162,7 @@ fn panels(frame: &Frame, anchored: impl Fn(Rect, f32) -> bool) -> Vec<Panel> {
     let pieces =
         color::find_blocks_at(frame, whole, (width * 0.03) as u32, thin).into_iter().filter(|r| r.h <= 3.0).collect();
 
-    let mut panels: Vec<Panel> = Vec::new();
-    for separator in join_collinear(pieces, width * 0.003).into_iter().filter(|r| r.w >= width * 0.08) {
-        let unit = separator.w / SEPARATOR_WIDTH;
-        if !anchored(separator, unit) {
-            continue;
-        }
-        // The panel's top is found from its frame, since long names wrap and make it taller. Its
-        // bottom fades into the scenery, so a generous one is used; reading stops at the last line.
-        let top = frame_top(frame, separator, unit).unwrap_or(separator.y - 150.0 * unit);
-        let bottom = separator.y + 13.0 * LINE_PITCH * unit;
-        let rect = Rect::from_edges(separator.x - 7.0 * unit, top, separator.right() + 7.0 * unit, bottom);
-        panels.push(Panel { rect, separator, unit });
-    }
-    panels
+    join_collinear(pieces, width * 0.003).into_iter().filter(|r| r.w >= width * 0.08).collect()
 }
 
 pub fn read(frame: &Frame, panel: Panel, ocr: &Ocr) -> Result<ItemTooltip> {

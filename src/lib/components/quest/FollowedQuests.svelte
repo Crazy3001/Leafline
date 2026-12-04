@@ -6,6 +6,7 @@
 
   import QuestCard from "../QuestCard.svelte";
   import { backend } from "$lib/api";
+  import { fold, logged, watchQuestLog } from "$lib/questlog.svelte";
   import { followedQuests } from "$lib/quests.svelte";
   import type { MapReading, Quest, QuestReading, QuestSheet, SessionSummary } from "$lib/types";
 
@@ -14,20 +15,25 @@
     map = null,
     session = null,
     plain = false,
+    skip,
   }: {
     /** What the Quest Helper shows now. */
     tracked?: QuestReading | null;
     map?: MapReading | null;
     session?: SessionSummary | null;
     plain?: boolean;
+    /** Quests listed elsewhere on the page. */
+    skip?: Set<number>;
   } = $props();
+
+  watchQuestLog();
 
   /** The data's page for each followed quest, by id. */
   let sheets = $state<Record<number, QuestSheet>>({});
 
   const name = (text: string) => text.trim().toLowerCase();
   const inHelper = $derived(new Set((tracked?.quests ?? []).map((q) => name(q.title)).filter(Boolean)));
-  const shown = $derived(followedQuests().filter((f) => !inHelper.has(name(f.name))));
+  const shown = $derived(followedQuests().filter((f) => !inHelper.has(name(f.name)) && !skip?.has(f.id)));
   const ids = $derived(shown.map((f) => f.id));
   const key = $derived(ids.join(","));
 
@@ -51,10 +57,17 @@
     });
   });
 
+  /** The data's objectives, with the counts the quest log last showed for it. */
   function lines(sheet: QuestSheet): Quest {
+    const counters = logged(sheet.row.id)?.counters ?? [];
     return {
       title: sheet.row.name,
-      objectives: sheet.objectives.map((o) => ({ target: o.guide.target, current: 0, required: o.count, unread: true })),
+      objectives: sheet.objectives.map((o) => {
+        const seen = counters.find((c) => fold(c.name) === fold(o.guide.target));
+        return seen
+          ? { target: o.guide.target, current: seen.have, required: seen.need }
+          : { target: o.guide.target, current: 0, required: o.count, unread: true };
+      }),
     };
   }
 

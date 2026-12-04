@@ -1,9 +1,9 @@
 //! Where each item tooltip's name is, found by the picture alone, for a reader that reads only
 //! the name (the website's). Every tooltip, equipment or not, starts with a solid blue bullet and
 //! its name in bold, white or (upgraded) amber, with the icon box below; see [`plain`]. A long
-//! name wraps onto a second line in the same colour. The tooltip of a worn item (hovered in the
-//! Equipment window) has no bullet, its name centred above the `REQ` block: those aren't found
-//! here (the separator rule alone also finds the minimap and the Equip window's lines).
+//! name wraps onto a second line in the same colour. Some equipment tooltips (an upgraded item's,
+//! a worn one's) have no bullet, their name centred above the icon box and the `REQ` block: those
+//! are found by the separator rule under them, and vouched for by the stat lines' pluses below.
 
 use image::Rgba;
 use serde::Serialize;
@@ -20,7 +20,7 @@ const END_GAP: f32 = 8.0;
 const ABOVE: f32 = 7.0;
 const BELOW: f32 = 8.0;
 /// How wide the name can run.
-const MAX_WIDTH: f32 = 300.0;
+const MAX_WIDTH: f32 = 420.0;
 /// The distance between a wrapped name's lines, and how much it may be off.
 const WRAP_PITCH: f32 = 14.0;
 const WRAP_SLACK: f32 = 3.0;
@@ -32,6 +32,13 @@ const NAME_HEIGHTS: std::ops::RangeInclusive<f32> = 6.0..=14.0;
 const WRAP_WIDTH: f32 = 14.0;
 /// The fewest ink pixels, in square game pixels, for a line to count.
 const MIN_INK: f32 = 12.0;
+/// A centred name over an equipment tooltip: its last line's middle this far above the separator
+/// rule (`SEPARATOR_WIDTH` game pixels wide), and where a bullet would be, right of the rule's start.
+const CENTRED_ABOVE_RULE: f32 = 111.0;
+const BULLET_RIGHT_OF_RULE: f32 = 3.0;
+const SEPARATOR_WIDTH: f32 = 224.0;
+/// How far a centred line's middle may be off the rule's.
+const CENTRE_SLACK: f32 = 12.0;
 
 /// One tooltip's name as drawn.
 #[derive(Debug, Clone, Serialize)]
@@ -77,6 +84,12 @@ pub fn name_lines(frame: &Frame) -> Vec<NameLines> {
             Some(NameLines { bullet, unit, lines, amber })
         })
         .collect();
+    let centred: Vec<NameLines> = super::separator_rules(frame)
+        .into_iter()
+        .filter_map(|rule| centred_name(frame, rule))
+        .filter(|name| !found.iter().any(|other| (other.bullet.x - name.bullet.x).abs() <= 6.0 * name.unit && (other.bullet.y - name.bullet.y).abs() <= 40.0 * name.unit))
+        .collect();
+    found.extend(centred);
     found.sort_by(|a, b| a.bullet.y.total_cmp(&b.bullet.y));
     found
 }
@@ -193,6 +206,68 @@ pub fn is_stat_text(px: &Rgba<u8>) -> bool {
     light || lavender || magenta
 }
 
+/// The centred name over the equipment tooltip whose separator is `rule`, with a stand-in bullet
+/// where a bulleted tooltip's would be, so it is placed as one; None when the rule has no name and
+/// stat lines around it (another window's line).
+fn centred_name(frame: &Frame, rule: Rect) -> Option<NameLines> {
+    let unit = rule.w / SEPARATOR_WIDTH;
+    if unit < MIN_UNIT {
+        return None;
+    }
+    let centred = |middle: f32, colour: Option<bool>| {
+        let (line, amber) = centred_line(frame, rule, middle, unit, colour)?;
+        let off = (line.center_x() - rule.center_x()).abs();
+        (name_height(line.h, unit) && off <= CENTRE_SLACK * unit).then_some((line, amber))
+    };
+    let last_middle = rule.y - CENTRED_ABOVE_RULE * unit;
+    let (last, amber) = centred(last_middle, None)?;
+    let mut lines = vec![last];
+    if let Some((first, _)) = centred(last.center_y() - WRAP_PITCH * unit, Some(amber))
+        && (last.center_y() - first.center_y() - WRAP_PITCH * unit).abs() <= WRAP_SLACK * unit
+    {
+        lines.insert(0, first);
+    }
+    let middle = lines[0].center_y();
+    let bullet = Rect::new(rule.x + BULLET_RIGHT_OF_RULE * unit, middle - 2.5 * unit, 5.0 * unit, 5.0 * unit);
+    let name = NameLines { bullet, unit, lines, amber };
+    (!stat_lines(frame, &name).is_empty()).then_some(name)
+}
+
+/// The run of name ink around `middle` across `rule` that holds its centre column or comes nearest.
+fn centred_line(frame: &Frame, rule: Rect, middle: f32, unit: f32, colour: Option<bool>) -> Option<(Rect, bool)> {
+    let height = frame.height() as f32;
+    let top = (middle - ABOVE * unit).max(0.0) as u32;
+    let bottom = ((middle + BELOW * unit).min(height)) as u32;
+    let left = rule.x.max(0.0) as u32;
+    let right = (rule.right().min(frame.width() as f32)) as u32;
+    if top >= bottom || left >= right {
+        return None;
+    }
+    let ink = |px: &Rgba<u8>| match colour {
+        Some(true) => is_amber(px),
+        Some(false) => is_white(px),
+        None => is_white(px) || is_amber(px),
+    };
+    let inked = |x: u32| (top..bottom).any(|y| ink(frame.get_pixel(x, y)));
+    let gap = (END_GAP * unit).ceil() as u32;
+    // Runs of inked columns joined across gaps narrower than a word break's end.
+    let mut runs: Vec<(u32, u32)> = Vec::new();
+    for x in left..right {
+        if !inked(x) {
+            continue;
+        }
+        match runs.last_mut() {
+            Some(run) if x - run.1 <= gap => run.1 = x,
+            _ => runs.push((x, x)),
+        }
+    }
+    let centre = rule.center_x();
+    let distance = |run: &(u32, u32)| ((run.0 as f32 + run.1 as f32) / 2.0 - centre).abs();
+    let (first, _) = runs.into_iter().min_by(|a, b| distance(a).total_cmp(&distance(b)))?;
+    let first_by = first as f32;
+    line_at(frame, first_by, first_by, middle, unit, colour)
+}
+
 fn name_height(height: f32, unit: f32) -> bool {
     NAME_HEIGHTS.contains(&(height / unit))
 }
@@ -299,6 +374,48 @@ mod tests {
     #[test]
     fn an_upgraded_name_is_amber() {
         assert!(name_lines(&tooltip(&[60], true))[0].amber);
+    }
+
+    /// An upgraded item's tooltip at 2x with no bullet: an amber name centred over a separator rule
+    /// (100 to 548, at y 400), wrapped onto `lines` lines, and the stat lines' pluses under the rule.
+    fn centred(lines: u32) -> Frame {
+        Frame::from_fn(600, 500, |x, y| {
+            if (100..548).contains(&x) && (400..402).contains(&y) {
+                return Rgba([255, 255, 255, 255]);
+            }
+            for line in 0..lines {
+                let middle = 178 - 28 * line;
+                if (274..374).contains(&x) && (middle - 8..middle + 8).contains(&y) && x % 6 != 0 {
+                    return Rgba([255, 170, 0, 255]);
+                }
+            }
+            for line in 0..3 {
+                let (dx, dy) = (x as i32 - 109, y as i32 - (412 + line * 32));
+                if (2..4).contains(&dx) && (0..6).contains(&dy) || (0..6).contains(&dx) && (2..4).contains(&dy) {
+                    return Rgba([255, 102, 0, 255]);
+                }
+            }
+            Rgba([74, 76, 120, 255])
+        })
+    }
+
+    #[test]
+    fn a_centred_name_gets_a_bullet_where_a_bulleted_one_would_be() {
+        for lines in 1..=2 {
+            let found = name_lines(&centred(lines));
+            assert_eq!(found.len(), 1, "{lines} lines");
+            assert_eq!(found[0].lines.len(), lines as usize);
+            assert!(found[0].amber);
+            assert_eq!(found[0].bullet.x, 106.0);
+            assert!((found[0].bullet.center_y() - found[0].lines[0].center_y()).abs() <= 1.0);
+        }
+    }
+
+    #[test]
+    fn a_rule_with_no_stats_under_it_is_no_tooltip() {
+        let frame = centred(1);
+        let plain = Frame::from_fn(600, 500, |x, y| if y > 405 { Rgba([74, 76, 120, 255]) } else { *frame.get_pixel(x, y) });
+        assert!(name_lines(&plain).is_empty());
     }
 
     /// Three stat lines at 2x under a name bullet at (100, 100), each a small orange plus and white

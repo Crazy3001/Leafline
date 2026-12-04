@@ -1424,6 +1424,8 @@ export type BagKeep = { kind: "recipe" } | { kind: "plan" } | { kind: "quest" } 
 export interface BagItem {
   slot: number;
   count: number;
+  /** How many wasn't read: `count` is then at least one, not the number held. */
+  countUnsure?: boolean;
   /** Every item drawn the same, best first. More than one when the picture can't tell them apart. */
   ids: number[];
   name: string;
@@ -1435,6 +1437,8 @@ export interface BagItem {
   keep: BagKeep[];
   /** Quests that ask for it. */
   wantedBy: { id: number; name: string }[];
+  /** Each item drawn the same, when there are several: a hovered copy names which it is. */
+  alike?: { id: number; name: string; price: number | null }[];
 }
 
 export interface BagCheck {
@@ -1453,6 +1457,8 @@ export interface BagCheck {
   scroll?: number;
   /** Unix milliseconds identifying this capture of the visible inventory. */
   readId?: number;
+  /** By slot, the copies hovered in game with their own stats. Kept by the website's page only. */
+  reads?: Record<number, SlotCopy>;
   /** Every item of the tab was tried. */
   wide: boolean;
   /** Pictures "Look further" would still download. */
@@ -1485,10 +1491,35 @@ export interface WornCheck {
   problem: string | null;
 }
 
+/** One item's tooltip as read, and when (Unix seconds). */
+export interface SlotCopy {
+  item: ItemTooltip;
+  at: number;
+  /** The item the tooltip's name means in the data. */
+  id?: number;
+  /** What the data says of that item, for when the picture was matched to another. */
+  facts?: SlotFacts;
+}
+
+export interface SlotFacts {
+  name: string;
+  price: number | null;
+  untradable: boolean;
+  quest: boolean;
+  scroll: boolean;
+}
+
 export interface BagSlotRead {
-  readId: number;
+  /** The view handed over that placed it, when one did. */
+  readId?: number;
+  /** Where the slot is: the tab, how far it was scrolled, and whose it is. */
+  tab: BagTab | null;
+  scroll?: number;
+  character?: string;
   slot: number;
   item: ItemTooltip;
+  id?: number;
+  facts?: SlotFacts;
 }
 
 /** One item and how many of it the Pickup Log showed picked up. */
@@ -1590,6 +1621,14 @@ export interface QuickSlotUse {
   slot: number;
   count: number | null;
   used: number;
+  /** The slot's picture as read, for naming on this PC only; dropped before showing or saving. */
+  picture?: string;
+  /** The items the picture fits (alike ones together), the likeliest first. */
+  ids?: number[];
+  /** The likeliest item's name; none when no picture fits clearly. */
+  name?: string | null;
+  /** The least an NPC shop asks for it. */
+  price?: number | null;
 }
 
 /** A slot's counts for a session, with the name and price as they were when typed. */
@@ -2114,6 +2153,8 @@ export interface QuestSearch {
   /** Leave out the quests in `done`, unless they can be done again. */
   hideDone?: boolean;
   offset: number;
+  /** Every match, not just a page. */
+  all?: boolean;
 }
 
 /** A tab of the game's Quest window. */
@@ -2192,10 +2233,14 @@ export interface WholeQuest {
   inferred: boolean;
   /** The game listed it under this series' name; this is the step the player is likely on. */
   series: string | null;
-  notYet: { level: number | null; after: QuestRef[]; notOfferedAt: number | null } | null;
+  notYet: { level: number | null; after: QuestRef[]; notOfferedAt: number | null; why: string[] } | null;
   levelMin: number | null;
   giver: string | null;
   repeat: string | null;
+  /** The EXP the data says it pays. */
+  exp: number;
+  /** Maps from the player to whoever gives it; null while their map isn't known. */
+  giverHops: number | null;
   seenAt: number | null;
   /** The questline it is a step of, when the data chains it with others. */
   line: LineStep | null;
@@ -2229,6 +2274,8 @@ export interface WholeLog {
   /** The Quest window has been read; without it everything is from the data. */
   seen: boolean;
   level: number | null;
+  /** The character's job is known, so quests for other jobs are held back. */
+  jobKnown: boolean;
 }
 
 export interface QuestRow {

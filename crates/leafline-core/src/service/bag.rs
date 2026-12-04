@@ -2,11 +2,15 @@
 //! given what says to keep it. The program checks on a hotkey, and both it and the website once the
 //! tab has been open and held still. Pictures come from OSMS through whatever cache the caller keeps.
 //!
-//! A check tries the items a character near this level most likely carries, plus every item of
-//! the tab whose picture is kept already; "Look further" tries every item of the tab, which may
-//! download many pictures, so the player asks for it.
+//! A check tries the items a character near this level most likely carries, plus the items named
+//! in this tab lately; "Look further" tries every item of the tab on the slots still unknown, which
+//! may download many pictures. With Leafline's picture prints (`mapdata::prints`) it downloads
+//! only the [`PRINT_KEEP`] items whose prints come nearest each unknown slot. Each slot picture
+//! named is remembered for a while, so a re-check of a tab that barely changed (the cursor moved,
+//! a stack was used) names only what changed.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashSet, VecDeque};
+use std::sync::Mutex;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -18,6 +22,7 @@ use crate::clock::now;
 use crate::error::{Error, Result};
 use crate::mapdata::bag;
 use crate::mapdata::osms::ItemKind;
+use crate::mapdata::prints::Prints;
 use crate::readers::inventory::{BagSlot, Inventory, SLOT_SIZE, SlotPicture, Tab};
 use crate::vision::Rect;
 
@@ -83,6 +88,9 @@ impl BagCheck {
 pub struct BagItem {
     pub slot: u32,
     pub count: u32,
+    /// How many wasn't read: `count` is then at least one, not the number held.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub count_unsure: bool,
     /// Every item drawn the same, best first. More than one when the picture can't tell them apart.
     pub ids: Vec<u32>,
     pub name: String,
@@ -97,6 +105,18 @@ pub struct BagItem {
     pub keep: Vec<Keep>,
     /// Quests that ask for it, for the window to check against the ones being done.
     pub wanted_by: Vec<QuestAsk>,
+    /// Each item drawn the same, when there are several: a hovered copy names which it is.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub alike: Vec<Alike>,
+}
+
+/// One of the items a slot's picture may be, with what an NPC pays for one.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Alike {
+    pub id: u32,
+    pub name: String,
+    pub price: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -119,17 +139,74 @@ pub enum Keep {
     Scroll,
 }
 
+/// A slot picture named lately: what it was named, or `None` when even every item of the tab
+/// (`wide`) matched nothing.
+struct Remembered {
+    tab: Tab,
+    video: bool,
+    picture: SlotPicture,
+    ids: Option<Vec<u32>>,
+}
+
+static REMEMBERED: Mutex<VecDeque<Remembered>> = Mutex::new(VecDeque::new());
+/// Slot pictures remembered: a few tabs' worth at a few scroll positions.
+const REMEMBERED_KEPT: usize = 400;
+
+/// What a slot picture was named lately: `Some(None)` when every item of the tab was tried on it.
+fn recall(tab: Tab, video: bool, picture: &SlotPicture) -> Option<Option<Vec<u32>>> {
+    let kept = REMEMBERED.lock().ok()?;
+    kept.iter().find(|r| r.tab == tab && r.video == video && r.picture.alike(picture)).map(|r| r.ids.clone())
+}
+
+fn remember(tab: Tab, video: bool, picture: &SlotPicture, ids: Option<Vec<u32>>) {
+    let Ok(mut kept) = REMEMBERED.lock() else { return };
+    kept.retain(|r| !(r.tab == tab && r.video == video && r.picture.alike(picture)));
+    kept.push_front(Remembered { tab, video, picture: picture.clone(), ids });
+    kept.truncate(REMEMBERED_KEPT);
+}
+
+/// Items whose prints come nearest an unknown slot that "Look further" tries on it. On saved frames
+/// (2026-12-04, plain and through a browser's video) the item the full comparison named was the
+/// nearest print every time.
+pub const PRINT_KEEP: usize = 20;
+
+/// The items of `every` "Look further" tries on `slot`: those whose prints come nearest, and any
+/// without a print. `None` without prints: then every item is tried.
+fn by_print(prints: &Prints, every: &[u32], slot: &SlotPicture) -> Option<HashSet<u32>> {
+    if prints.is_empty() {
+        return None;
+    }
+    let printed: Vec<(u32, &[u8])> = every.iter().filter_map(|id| Some((*id, prints.get(id)?.as_slice()))).collect();
+    let mut ids: HashSet<u32> = bag::nearest(slot, &printed, PRINT_KEEP).into_iter().collect();
+    ids.extend(every.iter().filter(|id| !prints.contains_key(id)));
+    Some(ids)
+}
+
+/// The items named in `tab` lately.
+fn remembered_ids(tab: Tab) -> BTreeSet<u32> {
+    REMEMBERED.lock().map(|kept| kept.iter().filter(|r| r.tab == tab).flat_map(|r| r.ids.iter().flatten().copied()).collect()).unwrap_or_default()
+}
+
 /// The pictures a check of `read` tries, by item: what a character of its level likely carries
-/// (every item of the tab with `wide`), and every item of the tab whose picture is kept already.
+/// and what was named in the tab lately, or every item of the tab with `wide`: with prints, only
+/// the items nearest each slot not yet named.
 /// The website fetches them all at once before the check, which then finds them in the browser's
 /// cache.
-pub fn wanted(h: &dyn Host, pictures: &dyn Pictures, read: &BagRead, wide: bool) -> Result<Vec<(u32, String)>> {
+pub fn wanted(h: &dyn Host, _pictures: &dyn Pictures, read: &BagRead, wide: bool) -> Result<Vec<(u32, String)>> {
     let (tab, _, catalog) = ready(h, read)?;
     let data = h.map();
     let index = data.pictures();
     let url = |id: u32| index.resolve(&format!("/item/{id}")).map(str::to_string);
     let every = bag::every(&catalog, tab);
-    let mut ids: BTreeSet<u32> = if wide {
+    let prints = data.prints();
+    let mut ids: BTreeSet<u32> = if wide && !prints.is_empty() {
+        read.inventory
+            .slots
+            .iter()
+            .filter(|slot| recall(tab, read.video, &slot.picture).is_none())
+            .flat_map(|slot| by_print(&prints, &every, &slot.picture).unwrap_or_default())
+            .collect()
+    } else if wide {
         every.iter().copied().collect()
     } else {
         let Some(atlas) = data.atlas() else { return Ok(Vec::new()) };
@@ -138,7 +215,9 @@ pub fn wanted(h: &dyn Host, pictures: &dyn Pictures, read: &BagRead, wide: bool)
         let dropped = data.dropped_pairs().unwrap_or_default();
         bag::likely(&atlas, &catalog, &dropped, read.level, tab, &extra).into_iter().collect()
     };
-    ids.extend(every.iter().copied().filter(|&id| url(id).is_some_and(|u| pictures.has(&u))));
+    if !wide {
+        ids.extend(remembered_ids(tab));
+    }
     Ok(ids.into_iter().filter_map(|id| Some((id, url(id)?))).collect())
 }
 
@@ -169,25 +248,50 @@ pub fn name_items(h: &dyn Host, pictures: &dyn Pictures, read: &BagRead, wide: b
     let url = |id: u32| index.resolve(&format!("/item/{id}")).map(str::to_string);
     let planned = read.level.map_or_else(HashSet::new, |level| planned_gear(h, read.character.as_deref(), level));
     let every = bag::every(&catalog, tab);
-    let images = pictures.load(wanted(h, pictures, read, wide)?);
+    let wanted = wanted(h, pictures, read, wide)?;
+    let prints = h.map().prints();
+    // A slot named lately keeps its name; one every item was tried on stays unknown.
+    let recalled: Vec<Option<Option<Vec<u32>>>> = read.inventory.slots.iter().map(|slot| recall(tab, read.video, &slot.picture)).collect();
+    let images = if recalled.iter().any(Option::is_none) { pictures.load(wanted.clone()) } else { Vec::new() };
     let candidates: Vec<(u32, &image::RgbaImage)> = images.iter().map(|(id, image)| (*id, image)).collect();
-    let more = every.iter().filter(|&&id| url(id).is_some_and(|u| !pictures.has(&u))).count();
+    let tried_wide = |recalled: &Option<Option<Vec<u32>>>| matches!(recalled, Some(None));
+    let tried: HashSet<u32> = wanted.iter().map(|(id, _)| *id).collect();
+    let more = if wide { 0 } else { every.iter().filter(|&&id| !tried.contains(&id) && url(id).is_some()).count() };
 
     let facts = bag::KeepFacts::new(&atlas, &catalog, planned);
     let mut check = BagCheck { at: now(), tab: Some(tab), character: read.character.clone(), wide, more, ..BagCheck::default() };
-    for slot in &read.inventory.slots {
-        // How many there are must be known too, or the slot's worth would be wrong.
-        let named = if slot.count_unsure {
-            None
-        } else if read.video {
-            bag::name_video(&slot.picture, &candidates)
-        } else {
-            bag::name(&slot.picture, &candidates)
+    let mut left_to_try = false;
+    for (slot, recalled) in read.inventory.slots.iter().zip(&recalled) {
+        // Named even when how many isn't read: the count then shows as unknown.
+        let ids = match recalled {
+            Some(ids) => ids.clone(),
+            None => {
+                let near: Vec<(u32, &image::RgbaImage)>;
+                let candidates = match by_print(&prints, &every, &slot.picture).filter(|_| wide) {
+                    Some(ids) => {
+                        near = candidates.iter().filter(|(id, _)| ids.contains(id)).copied().collect();
+                        &near
+                    }
+                    None => &candidates,
+                };
+                let named = if read.video {
+                    bag::name_video(&slot.picture, candidates)
+                } else {
+                    bag::name(&slot.picture, candidates)
+                };
+                let ids = named.map(|named| named.ids);
+                if ids.is_some() || wide {
+                    remember(tab, read.video, &slot.picture, ids.clone());
+                }
+                ids
+            }
         };
-        let Some(named) = named else {
+        let Some(ids) = ids else {
             check.unknown.push(slot.index);
+            left_to_try |= !tried_wide(recalled);
             continue;
         };
+        let named = bag::Named { ids, score: 0.0 };
         let records: Vec<_> = named.ids.iter().filter_map(|&id| catalog.item(id)).collect();
         let Some(first) = records.first() else { continue };
         let prices: Vec<i64> = records.iter().filter_map(|r| r.price).collect();
@@ -209,8 +313,18 @@ pub fn name_items(h: &dyn Host, pictures: &dyn Pictures, read: &BagRead, wide: b
         check.items.push(BagItem {
             slot: slot.index,
             count: slot.count.unwrap_or(1),
+            count_unsure: slot.count_unsure,
             ids: named.ids.clone(),
-            name: first.name.clone(),
+            name: if records.len() > 1 && records.iter().all(|r| r.kind == ItemKind::Scroll) {
+                // Scrolls for different gear are drawn alike: only the hovered copy can say which.
+                let chances: BTreeSet<_> = records.iter().map(|r| crate::build::catalog::scroll_chance(r)).collect();
+                match chances.into_iter().collect::<Vec<_>>().as_slice() {
+                    [Some(chance)] => format!("Unknown {chance} Scroll"),
+                    _ => "Unknown Scroll".into(),
+                }
+            } else {
+                first.name.clone()
+            },
             price: (low == high).then_some(low).flatten(),
             price_range: low.zip(high).filter(|(l, h)| l != h),
             untradable: records.iter().all(|r| r.untradable),
@@ -221,7 +335,27 @@ pub fn name_items(h: &dyn Host, pictures: &dyn Pictures, read: &BagRead, wide: b
                 .flat_map(|id| facts.wanted_by.get(id).into_iter().flatten())
                 .map(|(id, name)| QuestAsk { id: *id, name: name.clone() })
                 .collect(),
+            alike: if records.len() > 1 {
+                records.iter().map(|r| Alike { id: r.id, name: r.name.clone(), price: r.price }).collect()
+            } else {
+                Vec::new()
+            },
         });
+    }
+    // Every item was tried on each slot still unknown: looking further would find nothing more.
+    if !left_to_try {
+        check.more = 0;
+    } else if !wide && !prints.is_empty() {
+        // With prints, looking further downloads only the items nearest each unknown slot.
+        let near: HashSet<u32> = read
+            .inventory
+            .slots
+            .iter()
+            .zip(&recalled)
+            .filter(|(slot, recalled)| check.unknown.contains(&slot.index) && !tried_wide(recalled))
+            .flat_map(|(slot, _)| by_print(&prints, &every, &slot.picture).unwrap_or_default())
+            .collect();
+        check.more = near.iter().filter(|&&id| !tried.contains(&id) && url(id).is_some()).count();
     }
     Ok(check)
 }

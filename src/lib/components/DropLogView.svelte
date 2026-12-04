@@ -3,6 +3,8 @@
   // can be reported on MeowDB, which opens its page in the player's browser.
   import { tip } from "$lib/tip.svelte";
   import Ref from "$lib/components/Ref.svelte";
+  import ShareAction from "$lib/components/tools/ShareAction.svelte";
+  import { can } from "$lib/platform";
   import { Check, ExternalLink, Trash2 } from "@lucide/svelte";
 
   import { backend } from "$lib/api";
@@ -51,9 +53,15 @@
   <div class="empty">
     <strong>No drops logged {drops.value.length ? "in this range" : "yet"}</strong>
     <span>
-      When you pick up something worth noting, hover it in game and read it with the Read item hotkey. Then pick the monster
-      under “Got it as a drop?” on the item check. Your drop log stays on this PC.
+      When you pick up something worth noting,
+      {#if can.hotkeys}
+        hover it in game and read it with the Read item hotkey.
+      {:else}
+        share your game and hold the pointer still on it in your inventory until Leafline reads it.
+      {/if}
+      Then pick the monster under “Got it as a drop?” on the item's card. Your drop log stays on this PC.
     </span>
+    <ShareAction />
   </div>
 {:else}
   <div class="split">

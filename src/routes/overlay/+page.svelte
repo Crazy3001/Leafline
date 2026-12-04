@@ -21,6 +21,9 @@
   import Compass from "$lib/components/desk/Compass.svelte";
   import PanelView from "$lib/components/PanelView.svelte";
   import TimersCard from "$lib/components/TimersCard.svelte";
+  import FightPage from "$lib/components/tools/FightPage.svelte";
+  import LevellingPage from "$lib/components/tools/LevellingPage.svelte";
+  import ScrollsPage from "$lib/components/tools/ScrollsPage.svelte";
   import { reportUrl } from "$lib/feedback";
   import { blankQuery, gearView, itemView, lookup, watchItems } from "$lib/items.svelte";
   import { monsterView, watchMonsters } from "$lib/monsters.svelte";
@@ -33,6 +36,7 @@
   import BottomNav from "$lib/shell/BottomNav.svelte";
   import NowScreen from "$lib/shell/NowScreen.svelte";
   import SearchSheet from "$lib/shell/SearchSheet.svelte";
+  import { showKind } from "$lib/lookupNav.svelte";
   import ShellHeader from "$lib/shell/ShellHeader.svelte";
   import { TABS, tabId, tabInfo, tabOfPanel, toolPageTitle, type Tab, type ToolInfo, type ToolPage } from "$lib/shell/tabs";
   import ToolsList, { type WindowAction } from "$lib/shell/ToolsList.svelte";
@@ -53,8 +57,6 @@
 
   let tab = $state<Tab>(storedTab());
   let over = $state<Over | null>(null);
-  /** Counts the pages something other than the player opened in search: an item check, a link. */
-  let landed = $state(0);
   /** What each tab's panel showed when last looked at, to mark tabs with something new. */
   let seen = $state<Partial<Record<Tab, string | null>>>({});
 
@@ -149,7 +151,7 @@
    */
   function search(mode?: typeof lookup.mode) {
     if (mode) lookup.mode = mode;
-    landed += 1;
+    showKind();
     if (over?.kind !== "search") over = { kind: "search", focus: false };
   }
 
@@ -358,7 +360,7 @@
 
       {#if over?.kind === "search"}
         <Sheet title="Search" onclose={() => (over = null)}>
-          <SearchSheet focus={over.focus} {landed} ontool={openTool} />
+          <SearchSheet focus={over.focus} ontool={openTool} />
         </Sheet>
       {:else if over?.kind === "characters"}
         <Sheet title="Characters" onclose={() => (over = null)}>
@@ -387,6 +389,12 @@
               <RoutePage />
             {:else if over.page === "share"}
               <SharePage />
+            {:else if over.page === "scrolls"}
+              <ScrollsPage />
+            {:else if over.page === "fight"}
+              <FightPage />
+            {:else if over.page === "levelling"}
+              <LevellingPage />
             {/if}
           </div>
         </Sheet>

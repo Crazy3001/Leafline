@@ -597,7 +597,7 @@ mod tests {
         db.set_session_potion(Some("Leafling"), 1000.0, 2, Some(50), Some(40)).unwrap();
         let mut summary = session(30.0, 6000, &[]);
         summary.name = Some("Leafling".into());
-        summary.quick_slots = vec![QuickSlotUse { slot: 5, count: Some(150), used: 11 }, QuickSlotUse { slot: 6, count: Some(9), used: 4 }];
+        summary.quick_slots = vec![QuickSlotUse { slot: 5, count: Some(150), used: 11, ..Default::default() }, QuickSlotUse { slot: 6, count: Some(9), used: 4, ..Default::default() }];
         let id = db.save_session(&summary, "", 1).unwrap();
         let saved = &db.sessions().unwrap()[0];
         let used: Vec<(u32, Option<i64>, i64)> = saved.potions.iter().map(|p| (p.slot, p.read, p.used)).collect();

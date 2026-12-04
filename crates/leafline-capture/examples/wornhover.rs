@@ -11,6 +11,13 @@ use leafline_core::vision::Frame;
 
 fn load(path: &str) -> Frame {
     let frame = image::open(path).expect("a frame").to_rgba8();
+    if let Some(pad) = std::env::var("WORNHOVER_PAD").ok().and_then(|n| n.parse::<u32>().ok()) {
+        // WORNHOVER_PAD=n: the game n pixels from the left of a wider picture, as sharing a whole
+        // screen with another monitor to its left gives.
+        let mut wide = Frame::from_pixel(frame.width() + pad, frame.height(), image::Rgba([24, 26, 30, 255]));
+        image::imageops::overlay(&mut wide, &frame, i64::from(pad), 0);
+        return wide;
+    }
     if frame.width() >= 2560 {
         return frame;
     }
@@ -39,7 +46,9 @@ fn main() {
             println!("{what}: windows {}", serde_json::to_string(&reads).unwrap_or_default().chars().take(600).collect::<String>());
         }
     };
-    for _ in 0..3 {
+    // WORNHOVER_CLEAR=n: how many clear reads come before the hover (0: none).
+    let clears: u32 = std::env::var("WORNHOVER_CLEAR").ok().and_then(|n| n.parse().ok()).unwrap_or(3);
+    for _ in 0..clears {
         live.read(&clear, at);
         report(&mut live, "clear read");
         at += 1.0;

@@ -9,7 +9,7 @@
 
 import { base } from "$lib/base";
 import { page } from "$app/state";
-import type { Analysis, LiveStatus, SessionSummary, SessionTurn, Sight } from "../types";
+import type { Analysis, LiveStatus, QuickSlotUse, SessionSummary, SessionTurn, Sight } from "../types";
 import { emit, listen } from "./bus";
 import { canRead, cantRead, shareWindow, type SharedWindow } from "./capture";
 import type { FromLive, ReadingChoice, ToLive, WindowReads } from "./live.worker";
@@ -98,8 +98,46 @@ export async function liveMisread(): Promise<{ png: Blob; report: string }> {
 export const liveReadings = () => ({ analysis, session });
 
 function publishSession(next: SessionSummary) {
-  session = next;
-  void emit("session", next);
+  session = withNames(next);
+  void emit("session", session);
+}
+
+/** What each quick slot was last named as, by its picture against the potions shops sell. */
+let slotNames = new Map<number, Pick<QuickSlotUse, "ids" | "name" | "price">>();
+let namingAt = 0;
+let naming = false;
+const NAME_EVERY_MS = 5_000;
+
+/** The summary as shown and saved: the quick slots' pictures dropped, their names added. Names
+ *  the slots again now and then (a slot can change potions); a picture never leaves the worker's
+ *  summary for anything but naming, on this PC. */
+function withNames(summary: SessionSummary): SessionSummary {
+  const uses = summary.quickSlots;
+  if (!uses?.length) return summary;
+  if (!naming && Date.now() - namingAt >= NAME_EVERY_MS && uses.some((u) => u.picture)) {
+    void nameQuickSlots(uses, summary.name ?? character());
+  }
+  return {
+    ...summary,
+    quickSlots: uses.map(({ picture, ...use }) => ({ ...use, ...(slotNames.get(use.slot) ?? {}) })),
+  };
+}
+
+async function nameQuickSlots(uses: QuickSlotUse[], name: string | null) {
+  naming = true;
+  namingAt = Date.now();
+  try {
+    await fetchPictures("quick_slot_wants", {});
+    const named = await invoke<QuickSlotUse[]>("name_quick_slots", { character: name, uses });
+    for (const use of named) {
+      if (use.name) slotNames.set(use.slot, { ids: use.ids, name: use.name, price: use.price });
+      else if (uses.find((u) => u.slot === use.slot)?.picture) slotNames.delete(use.slot);
+    }
+  } catch (err) {
+    console.error("Couldn't name the quick slots:", err);
+  } finally {
+    naming = false;
+  }
 }
 
 type LiveSettings = {
@@ -296,16 +334,17 @@ function onWorker({ data }: MessageEvent<FromLive>) {
       analysis = read.analysis;
       void emit("analysis", read.analysis);
       publishSession(read.session);
-      if (read.session.activeSeconds > lastActive.seconds) {
-        lastActive = { seconds: read.session.activeSeconds, at: Date.now() };
+      const current = session ?? read.session;
+      if (current.activeSeconds > lastActive.seconds) {
+        lastActive = { seconds: current.activeSeconds, at: Date.now() };
       }
       // A long break, game open or not, ends the session so tonight's play isn't added to
       // this afternoon's.
       if (!held && lastActive.seconds > 0 && Date.now() - lastActive.at >= BREAK_ENDS_SESSION_MS) {
-        void putAside("break", read.session);
+        void putAside("break", current);
         send({ op: "reset" });
       } else {
-        void save(read.session);
+        void save(current);
       }
       // What the picture was like: the worker knows black and frozen pictures, the page whether
       // this screen is HDR (it can't ask about the game's).
@@ -335,7 +374,8 @@ function onWorker({ data }: MessageEvent<FromLive>) {
       break;
     }
     case "other":
-      void putAside("other", data.before);
+      void putAside("other", data.before && withNames(data.before));
+      slotNames = new Map();
       break;
     case "aside":
       if (aside && !aside.tracker) aside.tracker = data.tracker;
@@ -395,7 +435,7 @@ async function keepWindows(reads: WindowReads) {
   const desk = page.route.id === "/desk";
   const readBag = async (bag: NonNullable<WindowReads["bag"]>) =>
     run("bag check", "check_bag", { bag, ...(await fetchBagPictures({ bag })) });
-  if (desk && reads.equip) void emit("inventory-slot", reads.equip);
+  if (desk && reads.slot) void emit("inventory-slot", reads.slot);
   if (desk && reads.bag) {
     const bag = reads.bag;
     bagChecks = bagChecks.then(() => readBag(bag));

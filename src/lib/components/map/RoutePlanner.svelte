@@ -14,9 +14,14 @@
   let {
     from,
     region = null,
-  }: { from: MapRef; region?: string | null } = $props();
+    target = $bindable(null),
+  }: {
+    from: MapRef;
+    region?: string | null;
+    /** Where to; bound by a page that remembers it. */
+    target?: MapRef | null;
+  } = $props();
 
-  let target = $state<MapRef | null>(null);
   let route = $state<MapRoute | null>(null);
   let loading = $state(false);
 

@@ -26,7 +26,7 @@ pub struct PotionSlot {
     pub name: String,
     /// What one costs the player, in mesos.
     pub price: i64,
-    /// The quick slot it sits on, 0 to 7 (top row left to right, then the bottom row), for its
+    /// The quick slot it sits on (see `quickslot::SLOTS`), for its
     /// count to be read from the game. `None` to type the counts.
     #[serde(default)]
     pub quick_slot: Option<u32>,
@@ -97,7 +97,7 @@ impl UserData {
         }
         for slot in slots {
             if slot.quick_slot.is_some_and(|q| q as usize >= crate::readers::quickslot::SLOTS) {
-                return Err(Error::Invalid("There are 8 quick slots.".into()));
+                return Err(Error::Invalid("There are 16 quick slots.".into()));
             }
             if slot.name.trim().is_empty() {
                 return Err(Error::Invalid("Each potion slot needs a name.".into()));
@@ -234,16 +234,57 @@ pub(super) fn write_read_potions(
     if slots.is_empty() {
         slots = slots_of(tx, "")?;
     }
-    for slot in slots {
-        let Some(used) = slot.quick_slot.and_then(|q| uses.iter().find(|u| u.slot == q)) else { continue };
+    for slot in &slots {
+        let Some(used) = read_for(slot, &slots, uses) else { continue };
         tx.execute(
             "INSERT INTO session_potions (started_at, slot, name, price, read_used) VALUES (?1, ?2, ?3, ?4, ?5)
              ON CONFLICT (started_at, slot) DO UPDATE SET
                  name = excluded.name, price = excluded.price, read_used = excluded.read_used",
-            params![key(started_at), slot.slot, slot.name, slot.price, i64::from(used.used)],
+            params![key(started_at), slot.slot, slot.name, slot.price, i64::from(used)],
         )?;
     }
     Ok(())
+}
+
+fn same_name(a: &str, b: &str) -> bool {
+    a.trim().eq_ignore_ascii_case(b.trim())
+}
+
+/// How many of a potion slot's potion were used, as read from the quick slots: every item named
+/// as it (one potion can sit on two slots), else the item on its quick slot when that one isn't
+/// named as another slot's potion. `None` when nothing read is it.
+fn read_for(slot: &PotionSlot, slots: &[PotionSlot], uses: &[crate::session::QuickSlotUse]) -> Option<u32> {
+    let named: Vec<_> = uses.iter().filter(|u| u.name.as_deref().is_some_and(|n| same_name(n, &slot.name))).collect();
+    if !named.is_empty() {
+        return Some(named.iter().map(|u| u.used).sum());
+    }
+    let placed = uses.iter().find(|u| Some(u.slot) == slot.quick_slot)?;
+    let elsewhere = placed.name.as_deref().is_some_and(|n| slots.iter().any(|s| same_name(n, &s.name)));
+    (!elsewhere).then_some(placed.used)
+}
+
+impl UserData {
+    /// Sets up a potion slot, at the shop's price (0 when no shop sells it), for each potion named
+    /// on the quick slots that none is set up for yet, while there is room. Adds to the set the
+    /// character uses now (the shared one while it has none of its own). Whether any was added.
+    pub fn add_read_potions(&mut self, character: Option<&str>, uses: &[crate::session::QuickSlotUse]) -> Result<bool> {
+        let mut slots = self.potion_slots(character)?;
+        let mut added = false;
+        for use_ in uses {
+            let Some(name) = use_.name.as_deref().map(str::trim).filter(|n| !n.is_empty()) else { continue };
+            if slots.len() >= MAX_SLOTS || slots.iter().any(|s| same_name(&s.name, name)) {
+                continue;
+            }
+            slots.push(PotionSlot { slot: 0, name: name.to_string(), price: use_.price.unwrap_or(0).max(0), quick_slot: None });
+            added = true;
+        }
+        if !added {
+            return Ok(false);
+        }
+        let own = !self.slots_of(&owner(character))?.is_empty() || self.slots_of("")?.is_empty();
+        self.set_potion_slots(if own { character } else { None }, &slots)?;
+        Ok(true)
+    }
 }
 
 /// What a session's potions cost, by its start time.
@@ -272,7 +313,7 @@ mod tests {
             PotionSlot { slot: 1, name: "White Potion".into(), price: 320, quick_slot: None },
             PotionSlot { slot: 2, name: "Blue Potion".into(), price: 200, quick_slot: None },
         ]);
-        assert!(db.set_potion_slots(None, &[PotionSlot { quick_slot: Some(8), ..slot("Elixir", 1) }]).is_err());
+        assert!(db.set_potion_slots(None, &[PotionSlot { quick_slot: Some(16), ..slot("Elixir", 1) }]).is_err());
         assert!(db.set_potion_slots(None, &[slot("", 1)]).is_err());
         assert!(db.set_potion_slots(None, &[slot("Elixir", -1)]).is_err());
         assert!(db.set_potion_slots(None, &vec![slot("Red Potion", 50); MAX_SLOTS + 1]).is_err());
@@ -328,6 +369,46 @@ mod tests {
         // A session's counts take the price of its own character's slot.
         db.set_session_potion(Some("Swiftleaf"), 5.0, 1, Some(10), Some(5)).unwrap();
         assert_eq!(db.session_potions(5.0).unwrap()[0].price, 900);
+    }
+
+    fn read(slot: u32, used: u32, name: Option<&str>, price: Option<i64>) -> crate::session::QuickSlotUse {
+        crate::session::QuickSlotUse { slot, count: Some(100), used, name: name.map(Into::into), price, ..Default::default() }
+    }
+
+    #[test]
+    fn potions_named_on_the_quick_slots_are_set_up_at_the_shop_price() {
+        let mut db = UserData::open_in_memory().unwrap();
+        let uses = [read(0, 3, Some("Red Potion"), Some(50)), read(1, 0, None, None), read(4, 1, Some("Mana Elixir"), None)];
+        assert!(db.add_read_potions(Some("Swiftleaf"), &uses).unwrap());
+        let set: Vec<_> = db.potion_slots(Some("Swiftleaf")).unwrap().into_iter().map(|s| (s.name, s.price)).collect();
+        assert_eq!(set, [("Red Potion".to_string(), 50), ("Mana Elixir".to_string(), 0)], "no shop price: 0, for the player to set");
+        assert!(!db.add_read_potions(Some("Swiftleaf"), &uses).unwrap(), "already set up");
+
+        // A price the player changed stays.
+        let mut kept = db.potion_slots(Some("Swiftleaf")).unwrap();
+        kept[0].price = 45;
+        db.set_potion_slots(Some("Swiftleaf"), &kept).unwrap();
+        db.add_read_potions(Some("Swiftleaf"), &[read(0, 3, Some("red potion"), Some(50))]).unwrap();
+        assert_eq!(db.potion_slots(Some("Swiftleaf")).unwrap()[0].price, 45);
+
+        // A character still on the shared set adds to it, rather than losing it.
+        db.set_potion_slots(None, &[slot("White Potion", 320)]).unwrap();
+        db.add_read_potions(Some("Mapleduck"), &[read(2, 1, Some("Blue Potion"), Some(200))]).unwrap();
+        assert_eq!(db.potion_slots(None).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn a_read_potion_is_counted_by_its_name_before_its_quick_slot() {
+        let slots = [
+            PotionSlot { slot: 1, name: "Red Potion".into(), price: 50, quick_slot: Some(0) },
+            PotionSlot { slot: 2, name: "Orange Potion".into(), price: 160, quick_slot: None },
+            PotionSlot { slot: 3, name: "White Potion".into(), price: 320, quick_slot: Some(5) },
+        ];
+        // The Red was moved to slot 3 and the Orange put where it was; one Orange sits on two slots.
+        let uses = [read(0, 4, Some("Orange Potion"), None), read(3, 7, Some("Red Potion"), None), read(9, 2, Some("Orange Potion"), None), read(5, 6, None, None)];
+        let counts: Vec<_> = slots.iter().map(|s| read_for(s, &slots, &uses)).collect();
+        assert_eq!(counts, [Some(7), Some(6), Some(6)], "an unnamed item counts for the slot set on its quick slot");
+        assert_eq!(read_for(&slots[0], &slots, &[read(0, 4, Some("Orange Potion"), None)]), None, "its quick slot holds another potion now");
     }
 
     #[test]

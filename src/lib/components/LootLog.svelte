@@ -18,12 +18,15 @@
     loot,
     collapsible = true,
     reading = false,
+    preview = false,
   }: {
     loot: LootSummary | SessionLoot | null | undefined;
     /** Folds behind a one-line summary, as on the Train tab. */
     collapsible?: boolean;
     /** Live reading is on, so an unseen log is worth a word. */
     reading?: boolean;
+    /** Folded, still shows the mesos picked up and the items worth most. */
+    preview?: boolean;
   } = $props();
 
   const OPEN_KEY = "leafline.train.lootOpen";
@@ -56,6 +59,9 @@
   // Live loot rates leave out what was picked up while the clock stood still (town, a break).
   const perHour = $derived(loot ? lootPerHour("rateItems" in loot ? (loot.rateItems ?? items) : items, loot.seconds) : null);
   const priced = $derived(rows.filter((r) => r.total != null).length);
+  const TOP = 4;
+  const best = $derived([...rows].sort((a, b) => (b.total ?? -1) - (a.total ?? -1) || b.count - a.count).slice(0, TOP));
+  const glance = $derived(preview && !open && seen && (rows.length > 0 || (loot?.mesos ?? 0) > 0));
   const missed = $derived((loot?.unread ?? 0) + (loot?.unnamed ?? 0));
   /** Each item picked up, newest first: when, where and likely from what. Live sessions only. */
   const recent = $derived(loot && "recent" in loot ? (loot.recent ?? []) : []);
@@ -85,9 +91,22 @@
       {:else if seen}
         <span class="muted">{items.length ? `${items.length} kind${items.length === 1 ? "" : "s"}` : "Nothing yet"}</span>
       {:else}
-        <span class="muted">Pickup Log not seen</span>
+        <span class="muted">{reading ? "Pick something up to start" : "Counted while reading"}</span>
       {/if}
     </button>
+  {/if}
+
+  {#if glance}
+    <ul class="glance tabular">
+      <li><span>Mesos picked up</span><strong>{formatNumber(loot?.mesos ?? 0)}</strong></li>
+      {#each best as row (row.id)}
+        <li>
+          <span class="what"><Ref kind="item" id={row.id} name={row.name} /><span class="muted">×{formatNumber(row.count)}</span></span>
+          <span class:muted={row.total == null}>{row.total != null ? formatNumber(row.total) : "unpriced"}</span>
+        </li>
+      {/each}
+    </ul>
+    {#if rows.length > TOP}<button type="button" class="link all" onclick={toggle}>All {rows.length} items</button>{/if}
   {/if}
 
   {#if open}
@@ -178,6 +197,36 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-1-5);
+  }
+
+  .glance {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0 0 0 var(--space-4);
+    list-style: none;
+    font-size: var(--text-md);
+  }
+
+  .glance li {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding: var(--space-1) 0;
+    border-top: 1px solid var(--border);
+  }
+
+  .glance .what {
+    display: inline-flex;
+    flex-direction: row;
+    align-items: baseline;
+    gap: var(--space-1-5);
+    min-width: 0;
+  }
+
+  .all {
+    align-self: flex-start;
+    margin-left: var(--space-4);
   }
 
   .head {

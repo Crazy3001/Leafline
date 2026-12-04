@@ -8,6 +8,7 @@
   import Card from "./Card.svelte";
   import QuestMark from "./quest/QuestMark.svelte";
   import QuestSteps from "./quest/QuestSteps.svelte";
+  import { helperQuest } from "./quest/questbook";
   import { backend } from "$lib/api";
   import { formatAgo, formatNumber } from "$lib/format";
   import { follow, isFollowed, unfollow } from "$lib/quests.svelte";
@@ -53,11 +54,13 @@
   const entry = $derived(logged(id));
   const mark = $derived(markOf(entry));
   /** The Quest Helper's counts for it while it shows this quest, or else the Quest window's last ones. */
-  const helperCounts = $derived(sheet ? (quest?.quests.find((q) => q.title === sheet.row.name)?.objectives ?? []) : []);
+  const helperCounts = $derived(sheet ? (helperQuest(quest, [sheet.row.name, entry?.title])?.objectives ?? []) : []);
   const logCounts = $derived<Objective[]>(
     entry?.state === "inProgress" ? entry.counters.map((c) => ({ target: c.name, current: c.have, required: c.need })) : [],
   );
   const progress = $derived(helperCounts.length ? helperCounts : logCounts);
+  /** Counts the steps below have no line for; the rest are said there. */
+  const unplaced = $derived(progress.filter((p) => !sheet?.objectives.some((o) => fold(o.guide.target) === fold(p.target))));
   /** Steps start at the objectives once the quest has been taken. */
   const taken = $derived(helperCounts.length > 0 || entry?.state === "inProgress");
   const ago = (at: number | null) => (at ? formatAgo(Date.now() / 1000 - at) : null);
@@ -114,16 +117,16 @@
     {/if}
     {#if isFollowed(sheet.row.id)}
       <p class="following">
-        <Check size={12} /><span>Following in the Quests tab</span>
+        <Check size={12} /><span>Following: it shows under On now</span>
         <button class="stop" onclick={() => unfollow(sheet.row.id)}>Stop</button>
       </p>
     {:else}
       <button class="follow" onclick={() => follow(sheet.row.id, sheet.row.name)}><Plus size={12} />Follow</button>
     {/if}
 
-    {#if progress.length}
+    {#if unplaced.length}
       <ul class="progress">
-        {#each progress as objective (objective.target)}
+        {#each unplaced as objective (objective.target)}
           {@const done = !objective.unread && objective.current >= objective.required}
           <li class:done>
             <span>{objective.target}</span>

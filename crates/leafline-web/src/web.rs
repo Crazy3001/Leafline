@@ -304,6 +304,29 @@ fn own(host: &WebHost, name: &str, args: serde_json::Value) -> Option<Reply> {
                 Err(err) => Err(err),
             }
         }
+        // The potion pictures naming the quick slots tries, for the page to fetch together first.
+        "quick_slot_wants" => reply(
+            leafline_core::service::quick_slots::wanted(host)
+                .into_iter()
+                .map(|(_, url)| url)
+                .filter(|url| !Downloads.has(url))
+                .collect::<Vec<_>>(),
+        ),
+        // The session's quick-slot items named by their pictures, and any potion not set up yet
+        // set up at its shop price (service/quick_slots.rs).
+        "name_quick_slots" => {
+            #[derive(Deserialize)]
+            struct Uses {
+                character: Option<String>,
+                uses: Vec<leafline_core::session::QuickSlotUse>,
+            }
+            match parse::<Uses>(args) {
+                Ok(Uses { character, uses }) => {
+                    reply_result(leafline_core::service::quick_slots::name_and_keep(host, &Downloads, character, uses))
+                }
+                Err(err) => Err(err),
+            }
+        }
         "bag_look_further" => {
             let (read, previous) = LAST_BAG.with(|b| b.borrow().clone());
             match read {

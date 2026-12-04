@@ -447,6 +447,20 @@ pub struct NpcRecord {
     pub icon_url: Option<String>,
 }
 
+/// What has to be true of a character, beyond level and earlier quests, to take a quest.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct QuestLimits {
+    /// Citizenship asked for: the town and the grade in it.
+    pub citizenship: Vec<(String, u32)>,
+    /// Crafting skills asked for: the skill's id and the level.
+    pub crafts: Vec<(u32, u32)>,
+    /// The job codes that may take it, from Leafline's quest file; empty means any.
+    pub jobs: Vec<u32>,
+    /// When it starts and stops being offered, as `YYYY-MM-DDThh:mm`, from the same file.
+    pub opens: Option<String>,
+    pub closes: Option<String>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(from = "RawQuest")]
 pub struct QuestRecord {
@@ -472,6 +486,7 @@ pub struct QuestRecord {
     pub items: Vec<ItemNeed>,
     /// Quests to finish first.
     pub follows: Vec<u32>,
+    pub limits: QuestLimits,
     pub reward_exp: u32,
     pub reward_mesos: u32,
 }
@@ -531,6 +546,15 @@ impl From<RawQuest> for QuestRecord {
             .filter_map(|r| Some(ItemNeed { item_id: id_of(r)?, count: count_of(r) }))
             .collect();
         let follows: Vec<u32> = of_kind(&raw.requirements, "quest").iter().filter_map(id_of).collect();
+        let number = |value: &serde_json::Value, key: &str| value.get(key)?.as_u64().map(|n| n as u32);
+        let limits = QuestLimits {
+            citizenship: of_kind(&raw.requirements, "citizenship")
+                .iter()
+                .filter_map(|r| Some((r.get("town")?.as_str()?.to_string(), number(r, "grade")?)))
+                .collect(),
+            crafts: of_kind(&raw.requirements, "skill").iter().filter_map(|r| Some((id_of(r)?, number(r, "level")?))).collect(),
+            ..QuestLimits::default()
+        };
         let reward = |sure: bool| {
             move |value: &serde_json::Value| Some(RewardItem { item_id: id_of(value)?, count: count_of(value), sure })
         };
@@ -569,6 +593,7 @@ impl From<RawQuest> for QuestRecord {
             repeat: raw.repeat,
             items,
             follows,
+            limits,
         }
     }
 }

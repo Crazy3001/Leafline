@@ -1,67 +1,62 @@
 <script lang="ts">
-  // Search, in one box: items, monsters, maps, NPCs, skills and Leafline's own tools, a few of
-  // each as you type. Picking a result opens its page; "See all" hands the words to that kind's
-  // own list, with its filters. With nothing typed the lists are there to browse, and that is also
-  // where an item check or a link from elsewhere lands.
-  import { ArrowLeft, LoaderCircle, ScanLine, Search, X } from "@lucide/svelte";
+  // Look up: one box and one row of kinds. Under All, everything is searched at once, the closest
+  // names first, and with nothing typed there's a page of shortcuts. Picking a kind searches that
+  // one alone, with its filters, and a result opens beside the list it was found in. The arrow
+  // keys move through whatever rows are showing and Enter opens one.
+  import { LoaderCircle, ScanLine, Search, X } from "@lucide/svelte";
   import { onMount, setContext, untrack } from "svelte";
 
   import { backend } from "$lib/api";
+  import LookupHome from "$lib/components/lookup/LookupHome.svelte";
   import LookupRow from "$lib/components/lookup/LookupRow.svelte";
   import LookupPanel from "$lib/components/LookupPanel.svelte";
-  import MapDataPanel from "$lib/components/map/MapDataPanel.svelte";
-  import { isWeb } from "$lib/platform";
   import { SEARCH_FOLD, type FoldedField, type SearchFold } from "$lib/components/lookup/SearchBar.svelte";
-  import { blankQuery, itemSlot, itemView, lookup, showItemRead } from "$lib/items.svelte";
+  import { showItemRead, lookup } from "$lib/items.svelte";
+  import { listFor, lookupPage, openId, openResult, pickKind, remember, showKind, type LookupKind, type PageKind } from "$lib/lookupNav.svelte";
   import { mapData, watchMapData } from "$lib/mapdata.svelte";
-  import { blankMonsterQuery, monsterView } from "$lib/monsters.svelte";
-  import { blankMapQuery, blankNpcQuery, mapView, npcView } from "$lib/places.svelte";
+  import { mapView } from "$lib/places.svelte";
+  import { characters } from "$lib/characters.svelte";
+  import { shownCharacter } from "$lib/profile.svelte";
+  import { blankSearch, questView } from "$lib/quests.svelte";
   import { live } from "$lib/readings.svelte";
-  import { loadSkills, skillData, skillView } from "$lib/skills.svelte";
-  import type { ItemRecord, ItemTooltip, MapRef, MonsterRow, NpcRow, SkillInfo } from "$lib/types";
+  import { searchEverything, type FoundGroup, type FoundRow } from "$lib/search";
+  import { skillById } from "$lib/skills.svelte";
+  import type { ItemTooltip } from "$lib/types";
+  import Segmented from "$lib/ui/Segmented.svelte";
 
   import { TOOLS, type ToolInfo } from "./tabs";
 
   let {
     focus = false,
-    landed = 0,
-    seed = "",
     deskTooltips,
     ontool,
   }: {
     /** Put the cursor in the box on opening: for the search button, not for a result that opens by itself. */
     focus?: boolean;
-    /** Counts up each time something outside opens a page here, so the lists show instead of results. */
-    landed?: number;
-    /** Words to start with, handed over from a search box elsewhere. */
-    seed?: string;
-    /** The web Desk keeps its last successful read for Now and Look up. */
+    /** The web Desk keeps its last successful read for Look up. */
     deskTooltips?: ItemTooltip[];
     ontool: (tool: ToolInfo) => void;
   } = $props();
 
   /** How many of each kind show before "See all". */
   const FEW = 4;
+  const KINDS: { id: LookupKind | "all"; label: string }[] = [
+    { id: "all", label: "All" },
+    { id: "items", label: "Items" },
+    { id: "monsters", label: "Monsters" },
+    { id: "maps", label: "Maps" },
+    { id: "npcs", label: "NPCs" },
+    { id: "skills", label: "Skills" },
+    { id: "crafting", label: "Crafting" },
+  ];
 
-  type Kind = "items" | "monsters" | "maps" | "npcs" | "skills";
-  interface Found {
-    items: { rows: ItemRecord[]; total: number };
-    monsters: { rows: MonsterRow[]; total: number };
-    maps: { rows: MapRef[]; total: number };
-    npcs: { rows: NpcRow[]; total: number };
-  }
-
+  let root = $state<HTMLElement>();
   let box = $state<HTMLInputElement>();
-  let text = $state(untrack(() => seed));
-  /** A page or a kind's list is showing over the results, which Back returns to. */
-  let browsing = $state(false);
-  let found = $state<Found | null>(null);
+  let found = $state<FoundGroup[] | null>(null);
   let searching = $state(false);
   let asked = 0;
 
-  const words = $derived(text.trim());
-
-  // A kind's list shows its filters under this box and takes its words from it; see SearchBar.
+  // A kind's list takes its words from this box; see SearchBar.
   let field = $state<FoldedField | null>(null);
   setContext<SearchFold>(SEARCH_FOLD, {
     attach(next) {
@@ -71,46 +66,32 @@
       };
     },
   });
+
+  const all = $derived(lookupPage.all);
+  /** A kind is showing: the box types into its list. */
+  const listing = $derived(!all && field != null);
+  const shownText = $derived(listing && field ? field.value : lookupPage.text);
+  const placeholder = $derived(listing && field ? field.placeholder : "Items, monsters, maps, NPCs, quests, skills, tools");
+  const words = $derived(lookupPage.text.trim());
+
   const ready = $derived(mapData.status?.ready ?? false);
+  // Read now, or last seen: enough to suggest what is near the character.
   const level = $derived(live.analysis?.hud?.level ?? live.session?.level ?? null);
+  const nearLevel = $derived(level ?? (characters.all ? null : shownCharacter().level.value));
   const character = $derived(live.analysis?.hud?.name ?? null);
+  const job = $derived(live.analysis?.hud?.job ?? (characters.all ? null : shownCharacter().job.value));
+  const lastItem = $derived(deskTooltips?.[0] ?? null);
 
   watchMapData();
   onMount(() => {
-    void loadSkills();
     if (focus) box?.focus();
   });
 
-  // Something outside opened a page (an item check, a link): show it, not the results.
-  $effect(() => {
-    if (landed) browsing = true;
-  });
-
-  const tools = $derived.by(() => {
-    const q = words.toLowerCase();
-    if (!q) return [];
-    // A word of the tool's name starting with what was typed; its line counts once there is enough to go on.
-    return TOOLS.filter(
-      (t) =>
-        t.title.toLowerCase().split(" ").some((word) => word.startsWith(q)) ||
-        (q.length >= 3 && (t.title.toLowerCase().includes(q) || t.line.toLowerCase().includes(q))),
-    );
-  });
-
-  const skills = $derived.by(() => {
-    const q = words.toLowerCase();
-    if (!q) return { rows: [] as SkillInfo[], total: 0 };
-    const all = skillData.skills.filter((s) => s.name.toLowerCase().includes(q));
-    // Names that start with the words first.
-    all.sort((a, b) => Number(b.name.toLowerCase().startsWith(q)) - Number(a.name.toLowerCase().startsWith(q)));
-    return { rows: all.slice(0, FEW), total: all.length };
-  });
-
-  // The four searches that go to the map data, a moment after the typing stops.
+  // Everything, a moment after the typing stops.
   $effect(() => {
     const q = words;
     const ok = ready;
-    if (!q || !ok) {
+    if (!all || !q) {
       found = null;
       searching = false;
       return;
@@ -118,280 +99,175 @@
     const mine = ++asked;
     searching = true;
     const timer = setTimeout(async () => {
-      const [items, monsters, maps, npcs] = await Promise.all([
-        untrack(() => backend.searchItems({ ...blankQuery(), text: q }, level, character)).catch(() => null),
-        backend.searchMonsters({ ...blankMonsterQuery(), text: q }).catch(() => null),
-        backend.searchMaps(q).catch(() => null),
-        backend.searchNpcs({ ...blankNpcQuery(), text: q }).catch(() => null),
-      ]);
+      const groups = await untrack(() => searchEverything(q, { ready: ok, level, character }));
       if (mine !== asked) return;
-      // "Closest" pages are guesses for when nothing matched: fine in a list of one kind, noise here.
-      found = {
-        items: { rows: items && !items.closest ? items.items.slice(0, FEW) : [], total: items && !items.closest ? items.total : 0 },
-        monsters: {
-          rows: monsters && !monsters.closest ? monsters.monsters.slice(0, FEW) : [],
-          total: monsters && !monsters.closest ? monsters.total : 0,
-        },
-        maps: { rows: (maps ?? []).filter((m) => m.known).slice(0, FEW), total: (maps ?? []).filter((m) => m.known).length },
-        npcs: { rows: npcs && !npcs.closest ? npcs.npcs.slice(0, FEW) : [], total: npcs && !npcs.closest ? npcs.total : 0 },
-      };
+      found = groups;
       searching = false;
     }, 160);
     return () => clearTimeout(timer);
   });
 
-  const nothing = $derived(
-    found != null &&
-      !searching &&
-      !tools.length &&
-      !skills.total &&
-      !found.items.total &&
-      !found.monsters.total &&
-      !found.maps.total &&
-      !found.npcs.total,
-  );
+  /** The name of a page, for the list of those opened lately. */
+  async function nameOf(kind: PageKind, id: number): Promise<string | null> {
+    if (kind === "items") return (await backend.itemRecord(id))?.name ?? null;
+    if (kind === "monsters") return (await backend.monsterSheet(id, null, null, null, []))?.sheet.name ?? null;
+    if (kind === "maps") return (await backend.mapCard(id))?.map.name ?? null;
+    if (kind === "npcs") return (await backend.npcSheet(id, null, null, null))?.sheet.name ?? null;
+    return skillById(id)?.name ?? null;
+  }
+
+  $effect(() => {
+    const id = openId();
+    const kind = lookup.mode;
+    // A map page that follows the player moves by itself: that isn't opening anything.
+    if (id == null || kind === "crafting" || !ready || (kind === "maps" && untrack(() => mapView.follow))) return;
+    untrack(() => {
+      nameOf(kind, id)
+        .then((name) => name && remember({ kind, id, name }))
+        .catch(() => {});
+    });
+  });
 
   function type(value: string) {
-    text = value;
-    if (listing && field) field.input(value);
-    else browsing = false;
+    lookupPage.text = value;
+    if (all) return;
+    if (field) field.input(value);
+    else lookupPage.all = true;
   }
 
   function clear() {
-    text = "";
-    if (listing && field) field.input("");
-    else browsing = false;
+    type("");
     box?.focus();
   }
 
-  /** Back to searching every kind at once, with what the list had. */
-  function everything() {
-    if (field) text = field.value;
-    browsing = false;
-    box?.focus();
+  function choose(kind: LookupKind | "all") {
+    const typed = shownText;
+    if (kind === "all") {
+      lookupPage.text = typed;
+      lookupPage.all = true;
+    } else pickKind(kind, typed);
   }
 
   function openLastItem() {
     showItemRead();
-    text = "";
-    browsing = true;
+    lookupPage.text = "";
+    showKind();
   }
 
-  /** Opens one result's page in its kind's list. */
-  function open(kind: Kind, id: number) {
-    lookup.mode = kind;
-    if (kind === "items") itemView.id = id;
-    else if (kind === "monsters") {
-      monsterView.trail = [];
-      monsterView.id = id;
-    } else if (kind === "maps") {
-      mapView.trail = [];
-      mapView.id = id;
-    } else if (kind === "npcs") npcView.id = id;
-    else skillView.id = id;
-    browsing = true;
+  function open(row: FoundRow) {
+    if (row.kind === "tools") ontool(TOOLS[row.id]);
+    else if (row.kind === "quests") {
+      questView.id = row.id;
+      questView.seen += 1;
+    } else openResult(row.kind, row.id, words);
   }
 
   /** Hands the words to a kind's own list, where its filters are. */
-  function seeAll(kind: Kind) {
-    lookup.mode = kind;
-    if (kind === "items") {
-      itemView.id = null;
-      itemView.query = { ...blankQuery(), text: words };
-    } else if (kind === "monsters") {
-      monsterView.id = null;
-      monsterView.trail = [];
-      monsterView.query = { ...blankMonsterQuery(), text: words };
-    } else if (kind === "maps") {
-      mapView.id = null;
-      mapView.trail = [];
-      mapView.query = { ...blankMapQuery(), text: words };
-    } else if (kind === "npcs") {
-      npcView.id = null;
-      npcView.query = { ...blankNpcQuery(), text: words };
-    } else skillView.id = null;
-    browsing = true;
+  function seeAll(kind: FoundRow["kind"]) {
+    if (kind === "quests") {
+      questView.search = { ...blankSearch(), text: words };
+      questView.view = "all";
+      questView.id = null;
+      questView.seen += 1;
+    } else if (kind !== "tools") listFor(kind, words);
   }
 
-  /** One thing's page is open, so the row that switches kinds would only be in the way. */
-  const onPage = $derived(
-    lookup.mode === "items"
-      ? itemView.id != null
-      : lookup.mode === "monsters"
-        ? monsterView.id != null
-        : lookup.mode === "maps"
-          ? mapView.id != null
-          : lookup.mode === "npcs"
-            ? npcView.id != null
-            : lookup.mode === "skills"
-              ? skillView.id != null
-              : false,
-  );
-
-  /** One kind's list is showing, picked by its chip or See all: the box searches that kind alone. */
-  const listing = $derived(browsing && !onPage && field != null);
-  const shownText = $derived(listing && field ? field.value : text);
-  const placeholder = $derived(listing && field ? field.placeholder : "Items, monsters, maps, NPCs, skills, tools");
-
-  const npcLine = (n: NpcRow) => [n.map, n.maps > 1 ? `+${n.maps - 1} more` : null].filter(Boolean).join(" · ") || null;
-  const skillLine = (s: SkillInfo) => `${s.className}${s.jobTier && s.jobTier !== s.className ? ` · ${s.jobTier}` : ""}${s.passive ? " · passive" : ""}`;
+  /** The arrow keys move through the rows showing; Enter in the box opens the first. */
+  function keys(event: KeyboardEvent) {
+    const at = event.target as HTMLElement;
+    const inBox = at === box;
+    if (!inBox && !at.classList.contains("nav-row")) return;
+    const rows = [...(root?.querySelectorAll<HTMLElement>(".nav-row") ?? [])].filter((row) => !row.closest(".detail-side"));
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      if (!rows.length) return;
+      event.preventDefault();
+      const next = rows.indexOf(at) + (event.key === "ArrowDown" ? 1 : -1);
+      if (next < 0) box?.focus();
+      else rows[Math.min(next, rows.length - 1)].focus();
+    } else if (event.key === "Enter" && inBox && shownText.trim() && !searching) {
+      event.preventDefault();
+      rows[0]?.click();
+    } else if (event.key === "Escape" && inBox && shownText) {
+      event.preventDefault();
+      clear();
+    }
+  }
 </script>
 
-{#snippet group(title: string, total: number, kind: Kind)}
-  <div class="group-head">
-    <h3>{title}</h3>
-    {#if total > FEW}
-      <button class="all" onclick={() => seeAll(kind)}>See all {total.toLocaleString()}</button>
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div bind:this={root} onkeydown={keys}>
+  <div class="search">
+    <label class="box">
+      <Search size={15} />
+      <input
+        bind:this={box}
+        type="search"
+        {placeholder}
+        aria-label={listing ? placeholder : "Search everything"}
+        value={shownText}
+        oninput={(e) => type(e.currentTarget.value)}
+      />
+      {#if searching}<span class="spin" aria-hidden="true"><LoaderCircle size={14} /></span>{/if}
+    </label>
+    {#if shownText}
+      <button class="clear" aria-label="Clear the search" onclick={clear}><X size={14} /></button>
+    {/if}
+    {#if lastItem && !(all && !words)}
+      <button class="last-item" onclick={openLastItem}><ScanLine size={14} />Last read item</button>
     {/if}
   </div>
-{/snippet}
 
-<div class="search">
-  <label class="box">
-    <Search size={15} />
-    <input
-      bind:this={box}
-      type="search"
-      {placeholder}
-      aria-label={listing ? placeholder : "Search everything"}
-      value={shownText}
-      oninput={(e) => type(e.currentTarget.value)}
+  <div class="kinds">
+    <Segmented label="What to look up" options={KINDS} value={all ? "all" : lookup.mode} size="sm" onchange={choose} />
+  </div>
+
+  {#if !all}
+    <LookupPanel
+      tooltips={deskTooltips ?? live.analysis?.tooltips ?? []}
+      inventoryInDesk={deskTooltips != null}
+      level={nearLevel}
+      {character}
+      {job}
+      map={live.analysis?.map ?? null}
+      quest={live.analysis?.quest ?? null}
+      session={live.session}
+      modes={false}
     />
-    {#if searching}<span class="spin" aria-hidden="true"><LoaderCircle size={14} /></span>{/if}
-  </label>
-  {#if shownText}
-    <button class="clear" aria-label="Clear the search" onclick={clear}><X size={14} /></button>
-  {/if}
-  {#if deskTooltips?.length && (words || onPage || lookup.mode !== "items" || itemView.query.text || itemView.query.kind != null)}
-    <button class="last-item" onclick={openLastItem}><ScanLine size={14} />Last read item</button>
+  {:else if !words}
+    <LookupHome level={nearLevel} map={live.analysis?.map ?? null} {lastItem} onlast={openLastItem} />
+  {:else}
+    <div class="results" aria-live="polite">
+      {#if !ready}
+        <p class="quiet">Items, monsters, maps, NPCs and quests need the map data. Open one of the kinds above to download it.</p>
+      {/if}
+      {#if found}
+        {#each found as group (group.kind)}
+          <div class="group-head">
+            <h3>{group.label}</h3>
+            {#if group.total > FEW && group.kind !== "tools"}
+              <button class="all" onclick={() => seeAll(group.kind)}>See all {group.total.toLocaleString()}</button>
+            {/if}
+          </div>
+          <ul>
+            {#each group.rows.slice(0, group.kind === "tools" ? undefined : FEW) as row (row.id)}
+              <li>
+                <LookupRow
+                  name={row.name}
+                  picture={row.picture ? { kind: row.picture, id: row.id } : null}
+                  line={row.line}
+                  aside={row.aside}
+                  onclick={() => open(row)}
+                />
+              </li>
+            {/each}
+          </ul>
+        {:else}
+          {#if !searching}<p class="quiet">Nothing matches “{words}”.</p>{/if}
+        {/each}
+      {/if}
+    </div>
   {/if}
 </div>
-
-{#if words && !browsing}
-  <div class="results" aria-live="polite">
-    {#if tools.length}
-      <div class="group-head"><h3>Tools</h3></div>
-      <ul>
-        {#each tools as tool (tool.id)}
-          {@const Icon = tool.icon}
-          <li>
-            <button class="tool nav-row" onclick={() => ontool(tool)}>
-              <span class="glyph"><Icon size={14} /></span>
-              <span class="tool-name">{tool.title}</span>
-              <span class="tool-line">{tool.line}</span>
-            </button>
-          </li>
-        {/each}
-      </ul>
-    {/if}
-
-    {#if !ready}
-      {#if isWeb}
-        <p class="quiet">Items, monsters, maps and NPCs need the map data. Download it once.</p>
-        <MapDataPanel compact />
-      {:else}
-        <p class="quiet">Items, monsters, maps and NPCs need the map data. Download it once in the Map tab.</p>
-      {/if}
-    {:else if found}
-      {#if found.items.total}
-        {@render group("Items", found.items.total, "items")}
-        <ul>
-          {#each found.items.rows as item (item.id)}
-            <li>
-              <LookupRow
-                name={item.name}
-                picture={{ kind: "item", id: item.id }}
-                line={itemSlot(item)}
-                aside={item.kind === "equip" && item.reqLevel ? `Lv ${item.reqLevel}` : null}
-                onclick={() => open("items", item.id)}
-              />
-            </li>
-          {/each}
-        </ul>
-      {/if}
-      {#if found.monsters.total}
-        {@render group("Monsters", found.monsters.total, "monsters")}
-        <ul>
-          {#each found.monsters.rows as mob (mob.id)}
-            <li>
-              <LookupRow
-                name={mob.name}
-                picture={{ kind: "mob", id: mob.id }}
-                line={mob.boss ? "Boss" : mob.note}
-                aside={`Lv ${mob.level}`}
-                onclick={() => open("monsters", mob.id)}
-              />
-            </li>
-          {/each}
-        </ul>
-      {/if}
-      {#if found.maps.total}
-        {@render group("Maps", found.maps.total, "maps")}
-        <ul>
-          {#each found.maps.rows as map (map.id)}
-            <li><LookupRow name={map.name} picture={{ kind: "mark", id: map.id }} line={map.street} onclick={() => open("maps", map.id)} /></li>
-          {/each}
-        </ul>
-      {/if}
-      {#if found.npcs.total}
-        {@render group("NPCs", found.npcs.total, "npcs")}
-        <ul>
-          {#each found.npcs.rows as npc (npc.id)}
-            <li>
-              <LookupRow
-                name={npc.name}
-                picture={{ kind: "npc", id: npc.id }}
-                line={npcLine(npc)}
-                aside={npc.quests ? `${npc.quests} quest${npc.quests === 1 ? "" : "s"}` : null}
-                onclick={() => open("npcs", npc.id)}
-              />
-            </li>
-          {/each}
-        </ul>
-      {/if}
-    {/if}
-
-    {#if skills.total}
-      {@render group("Skills", skills.total, "skills")}
-      <ul>
-        {#each skills.rows as skill (skill.id)}
-          <li>
-            <LookupRow
-              name={skill.name}
-              picture={{ kind: "skill", id: skill.id }}
-              line={skillLine(skill)}
-              aside={`max ${skill.maxLevel}`}
-              onclick={() => open("skills", skill.id)}
-            />
-          </li>
-        {/each}
-      </ul>
-    {/if}
-
-    {#if nothing}
-      <p class="quiet">Nothing matches “{words}”.</p>
-    {/if}
-  </div>
-{:else}
-  {#if listing}
-    <button class="back" onclick={everything}><ArrowLeft size={13} />{field?.value.trim() ? `Every kind for “${field.value.trim()}”` : "Search every kind"}</button>
-  {:else if words && browsing}
-    <button class="back" onclick={() => (browsing = false)}><ArrowLeft size={13} />Results for “{words}”</button>
-  {/if}
-  <div class="lookup" class:page={onPage}>
-  <LookupPanel
-    tooltips={deskTooltips ?? live.analysis?.tooltips ?? []}
-    inventoryInDesk={deskTooltips != null}
-    {level}
-    {character}
-    job={live.analysis?.hud?.job ?? null}
-    map={live.analysis?.map ?? null}
-    quest={live.analysis?.quest ?? null}
-    session={live.session}
-    onmode={() => (browsing = true)}
-  />
-  </div>
-{/if}
 
 <style>
   .search {
@@ -486,6 +362,16 @@
     }
   }
 
+  .kinds {
+    display: flex;
+    padding: var(--space-2) var(--space-3) 0;
+  }
+
+  .kinds :global(.seg) {
+    flex: 1;
+    min-width: 0;
+  }
+
   .results {
     padding: var(--space-1) var(--space-3) var(--space-3);
   }
@@ -511,8 +397,7 @@
     font-weight: var(--weight-strong);
   }
 
-  .all,
-  .back {
+  .all {
     display: inline-flex;
     align-items: center;
     gap: var(--space-1);
@@ -526,61 +411,10 @@
     cursor: pointer;
   }
 
-  .all:hover,
-  .back:hover {
+  .all:hover {
     color: var(--accent-text-strong);
     text-decoration: underline;
     text-underline-offset: 2px;
-  }
-
-  .back {
-    margin: var(--space-2) var(--space-3) 0;
-  }
-
-  .tool {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    align-items: center;
-    gap: 0 var(--space-2);
-    width: 100%;
-    padding: var(--space-1-5) var(--space-6) var(--space-1-5) var(--space-1-5);
-    border: 0;
-    border-radius: var(--radius-sm);
-    background: transparent;
-    color: var(--text);
-    text-align: left;
-    cursor: pointer;
-  }
-
-  .tool:hover,
-  .tool:focus-visible {
-    background: var(--hover);
-    outline: none;
-  }
-
-  .glyph {
-    display: grid;
-    grid-row: span 2;
-    place-items: center;
-    width: 28px;
-    height: 28px;
-    border-radius: var(--radius-sm);
-    background: var(--accent-soft);
-    color: var(--accent-text);
-  }
-
-  .tool-name {
-    font-weight: var(--weight-strong);
-    line-height: 1.25;
-  }
-
-  .tool-line {
-    color: var(--faint);
-    font-size: var(--text-xs);
-  }
-
-  .lookup.page :global(.modes) {
-    display: none;
   }
 
   .quiet {

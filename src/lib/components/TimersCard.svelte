@@ -1,82 +1,49 @@
 <script lang="ts">
-  // Countdown timers the player starts themselves, for anything they want to keep time on.
-  // A finished timer just reads "Done": no sound, popup or flashing asks the player to act.
+  // Countdown timers the player starts themselves, for anything they want to keep time on. A
+  // preset starts one in a click. A finished timer just reads "Done": no sound, popup or flashing
+  // asks the player to act.
   import { clipped, tip } from "$lib/tip.svelte";
   import { Plus, RotateCcw, Timer, X } from "@lucide/svelte";
   import { onMount } from "svelte";
 
   import Card from "./Card.svelte";
-
-  interface Countdown {
-    id: number;
-    name: string;
-    seconds: number;
-    /** When it was started, in ms. */
-    startedAt: number;
-  }
-
-  const KEY = "leafline.timers";
-  const PRESETS = [1, 5, 10, 30];
+  import { MAX_MINUTES, PRESETS, removeTimer, restartTimer, secondsLeft, startTimer, timers, usableMinutes } from "$lib/timers.svelte";
 
   let {
     explain = false,
   }: {
-    /** Shown on its own (a tool page), so with no timers it says what they are for. */
+    /** On a tools page: the quick starts are always there, and it says what timers are for. */
     explain?: boolean;
   } = $props();
 
-  let timers = $state<Countdown[]>(load());
   let now = $state(Date.now());
   let adding = $state(false);
   let name = $state("");
-  let minutes = $state(5);
+  let minutes = $state<number | null>(null);
   let input = $state<HTMLInputElement>();
+  const open = $derived(adding || explain);
 
   onMount(() => {
     const tick = setInterval(() => (now = Date.now()), 1000);
-    // Other windows (pinned panels) share the same timers.
-    const sync = (event: StorageEvent) => {
-      if (event.key === KEY) timers = load();
-    };
-    window.addEventListener("storage", sync);
-    return () => {
-      clearInterval(tick);
-      window.removeEventListener("storage", sync);
-    };
+    return () => clearInterval(tick);
   });
 
   $effect(() => {
     if (adding) input?.focus();
   });
 
-  function load(): Countdown[] {
-    try {
-      return JSON.parse(localStorage.getItem(KEY) ?? "[]");
-    } catch {
-      return [];
-    }
-  }
-
-  function store(next: Countdown[]) {
-    timers = next;
-    try {
-      localStorage.setItem(KEY, JSON.stringify(next));
-    } catch {
-      // Timers still run in this window.
-    }
-  }
-
-  function start(event?: SubmitEvent) {
-    event?.preventDefault();
-    const seconds = Math.round(Math.max(0.1, Math.min(600, minutes || 0)) * 60);
-    const id = Math.max(0, ...timers.map((t) => t.id)) + 1;
-    store([...timers, { id, name: name.trim() || `Timer ${id}`, seconds, startedAt: Date.now() }]);
+  function start(length: number | null) {
+    if (!usableMinutes(length)) return;
+    startTimer(length, name);
+    now = Date.now();
     adding = false;
     name = "";
+    minutes = null;
   }
 
-  function left(timer: Countdown) {
-    return Math.max(0, timer.seconds - Math.floor((now - timer.startedAt) / 1000));
+  function submit(event: SubmitEvent) {
+    event.preventDefault();
+    start(minutes);
   }
 
   function clock(seconds: number) {
@@ -91,76 +58,64 @@
   }
 </script>
 
-{#if timers.length || adding}
+{#if timers.list.length || open}
   <Card title="Timers">
     {#snippet aside()}
-      {#if !adding}
+      {#if !open}
         <button class="icon-btn xs icon" use:tip={"Add a timer"} aria-label="Add a timer" onclick={() => (adding = true)}
           ><Plus size={13} /></button
         >
       {/if}
     {/snippet}
 
-    {#if timers.length}
+    {#if timers.list.length}
       <ul>
-        {#each timers as timer (timer.id)}
-          {@const remaining = left(timer)}
+        {#each timers.list as timer (timer.id)}
+          {@const remaining = secondsLeft(timer, now)}
           <li class:done={remaining === 0}>
             <div class="row">
               <span use:clipped class="name">{timer.name}</span>
               <span class="time tabular">{remaining === 0 ? "Done" : clock(remaining)}</span>
-              <button
-                class="icon-btn xs icon"
-                use:tip={"Start again"}
-                aria-label="Start {timer.name} again"
-                onclick={() => store(timers.map((t) => (t.id === timer.id ? { ...t, startedAt: Date.now() } : t)))}
+              <button class="icon-btn xs icon" use:tip={"Start again"} aria-label="Start {timer.name} again" onclick={() => restartTimer(timer.id)}
                 ><RotateCcw size={11} /></button
               >
-              <button
-                class="icon-btn xs icon"
-                use:tip={"Remove"}
-                aria-label="Remove {timer.name}"
-                onclick={() => store(timers.filter((t) => t.id !== timer.id))}><X size={12} /></button
+              <button class="icon-btn xs icon" use:tip={"Remove"} aria-label="Remove {timer.name}" onclick={() => removeTimer(timer.id)}
+                ><X size={12} /></button
               >
             </div>
             <div class="track"><div class="fill" style:width="{(remaining / timer.seconds) * 100}%"></div></div>
           </li>
         {/each}
       </ul>
+    {:else if explain}
+      <p class="explain">Countdowns for a buff, a boss or a quest you can take again later. They count while Leafline is open.</p>
     {/if}
 
-    {#if adding}
-      <form class="form" onsubmit={start}>
+    {#if open}
+      <form class="form" onsubmit={submit}>
         <input class="label" bind:this={input} bind:value={name} onkeydown={onKey} placeholder="Name (optional)" maxlength="30" />
-        <div class="presets" role="group" aria-label="Minutes">
-          {#each PRESETS as preset}
-            <button type="button" aria-pressed={minutes === preset} onclick={() => (minutes = preset)}>{preset}m</button>
+        <div class="presets" role="group" aria-label="Start a timer">
+          {#each PRESETS as preset (preset)}
+            <button type="button" aria-label="Start {preset} minutes" onclick={() => start(preset)}>{preset}m</button>
           {/each}
           <input
             class="minutes tabular"
             type="number"
             min="0.1"
-            max="600"
+            max={MAX_MINUTES}
             step="any"
+            placeholder="min"
             aria-label="Minutes"
             bind:value={minutes}
             onkeydown={onKey}
           />
         </div>
         <div class="actions">
-          <button type="button" class="link" onclick={() => (adding = false)}>Cancel</button>
-          <button type="submit" class="go">Start</button>
+          {#if !explain}<button type="button" class="link" onclick={() => (adding = false)}>Cancel</button>{/if}
+          <button type="submit" class="go" disabled={!usableMinutes(minutes)}>Start</button>
         </div>
       </form>
     {/if}
-  </Card>
-{:else if explain}
-  <Card title="Timers">
-    <p class="explain">
-      Countdowns for anything you keep time on: a buff, a boss, a quest you can take again later. Each counts down here while
-      Leafline is open.
-    </p>
-    <button class="btn ghost sm" onclick={() => (adding = true)}><Timer size={12} /> Start a timer</button>
   </Card>
 {:else}
   <div class="add-row"><button class="btn ghost sm" onclick={() => (adding = true)}><Timer size={12} /> Start a timer</button></div>
@@ -263,11 +218,6 @@
     cursor: pointer;
   }
 
-  .presets button[aria-pressed="true"] {
-    border-color: var(--accent);
-    color: var(--text);
-  }
-
   .minutes {
     width: 56px;
     margin-left: auto;
@@ -306,5 +256,10 @@
   .link:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 1px;
+  }
+
+  .go:disabled {
+    opacity: 0.5;
+    cursor: default;
   }
 </style>

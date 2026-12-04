@@ -50,7 +50,7 @@
           <li>
             <span class="pic"><Pic kind="item" id={item.ids[0]} size={18} /></span>
             <span class="name"><Ref kind="item" id={item.ids[0]} name={item.name} icon={false} /></span>
-            <span class="muted tabular">×{formatNumber(item.count)}</span>
+            <span class="muted tabular">×{item.countUnsure ? "?" : formatNumber(item.count)}</span>
           </li>
         {/each}
       </ul>

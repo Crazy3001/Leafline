@@ -1,14 +1,16 @@
 <script lang="ts">
-  // Sell or keep: the inventory tab checked last, each item marked to keep (with why) or to sell
-  // to an NPC, and what the bag fetches at NPC prices. Items are named by their pictures.
+  // Sell or keep: the inventory tab checked last, each item marked to sell to an NPC, to look at
+  // first or to keep (with why), and what the tab read fetches at NPC prices. Items are named by
+  // their pictures.
   import { tip } from "$lib/tip.svelte";
   import { LoaderCircle, X } from "@lucide/svelte";
 
   import Card from "../Card.svelte";
   import Ref from "../Ref.svelte";
   import { backend } from "$lib/api";
-  import { bag, keepReasons, shownBag, stackValue, watchBag } from "$lib/bag.svelte";
+  import { advise, bag, shownBag, stackValue, watchBag } from "$lib/bag.svelte";
   import { formatAgo, formatNumber } from "$lib/format";
+  import { watchQuestLog } from "$lib/questlog.svelte";
   import { display, hotkey } from "$lib/settings.svelte";
   import Button from "$lib/ui/Button.svelte";
   import Pic from "$lib/ui/Pic.svelte";
@@ -17,6 +19,7 @@
   let { plain = false }: { plain?: boolean } = $props();
 
   watchBag();
+  watchQuestLog();
 
   const TABS: Record<BagTab, string> = { equip: "Equip", use: "Use", setup: "Set-up", etc: "Etc", cash: "Cash", deco: "Deco" };
 
@@ -24,9 +27,17 @@
   const check = $derived(shown?.check ?? null);
   /** Kept from an earlier run: faded, and said to be as of then. */
   const kept = $derived(shown?.kept ?? false);
-  const rows = $derived((check?.items ?? []).map((item) => ({ item, why: keepReasons(item), value: stackValue(item) })));
-  const keep = $derived(rows.filter((r) => r.why.length));
-  const sell = $derived(rows.filter((r) => !r.why.length));
+  const rows = $derived(
+    (check?.items ?? []).map((item) => ({ item, ...advise(item, check?.tab ?? null), value: stackValue(item) })),
+  );
+  const sell = $derived(rows.filter((r) => r.verdict === "sell"));
+  const groups = $derived(
+    [
+      { title: "Sell to an NPC", verdict: "sell", list: sell },
+      { title: "Check first", verdict: "check", list: rows.filter((r) => r.verdict === "check") },
+      { title: "Keep", verdict: "keep", list: rows.filter((r) => r.verdict === "keep") },
+    ].filter((group) => group.list.length),
+  );
   const total = (list: typeof rows) => list.reduce((a, r) => a + (r.value ?? 0), 0);
   const worth = $derived(total(rows));
   const sellWorth = $derived(total(sell));
@@ -82,45 +93,27 @@
       <p class="warn">{check.problem}</p>
     {:else if rows.length || check.unknown.length}
       <div class="sum">
-        <span><span class="muted">Bag at NPC prices</span> <strong class="tabular">{roughly ? "at least " : ""}{formatNumber(worth)}</strong></span>
-        <span><span class="muted">Selling the rest fetches</span> <strong class="tabular">{formatNumber(sellWorth)}</strong></span>
+        <span><span class="muted">Slots read, at NPC prices</span> <strong class="tabular">{roughly ? "at least " : ""}{formatNumber(worth)}</strong></span>
+        <span><span class="muted">Marked to sell</span> <strong class="tabular">{formatNumber(sellWorth)}</strong></span>
       </div>
 
-      {#if sell.length}
-        <h4>Sell to an NPC</h4>
+      {#each groups as group (group.verdict)}
+        <h4>{group.title}</h4>
         <ul>
-          {#each sell as { item, value } (item.slot)}
+          {#each group.list as { item, why, value } (item.slot)}
             <li>
               <span class="pic"><Pic kind="item" id={item.ids[0]} size={18} /></span>
               <span class="name" use:tip={lookAlikes(item)}
                 ><Ref kind="item" id={item.ids[0]} name={item.name} icon={false} />{#if item.ids.length > 1}<span class="muted">
                     or look-alike</span
-                  >{/if}</span
+                  >{/if}{#if why.length}<span class="why {group.verdict}">{why.join(", ")}</span>{/if}</span
               >
-              <span class="muted tabular">×{formatNumber(item.count)}</span>
-              <span class="tabular value">{value != null ? formatNumber(value) : "—"}</span>
+              <span class="muted tabular">×{item.countUnsure ? "?" : formatNumber(item.count)}</span>
+              <span class="tabular value" class:muted={group.verdict !== "sell"}>{value != null ? formatNumber(value) : "—"}</span>
             </li>
           {/each}
         </ul>
-      {/if}
-
-      {#if keep.length}
-        <h4>Keep</h4>
-        <ul>
-          {#each keep as { item, why, value } (item.slot)}
-            <li>
-              <span class="pic"><Pic kind="item" id={item.ids[0]} size={18} /></span>
-              <span class="name" use:tip={lookAlikes(item)}
-                ><Ref kind="item" id={item.ids[0]} name={item.name} icon={false} />{#if item.ids.length > 1}<span class="muted">
-                    or look-alike</span
-                  >{/if}<span class="why">{why.join(", ")}</span></span
-              >
-              <span class="muted tabular">×{formatNumber(item.count)}</span>
-              <span class="tabular value muted">{value != null ? formatNumber(value) : "—"}</span>
-            </li>
-          {/each}
-        </ul>
-      {/if}
+      {/each}
 
       {#if check.unknown.length}
         <p class="quiet">
@@ -133,8 +126,9 @@
         {/if}
       {/if}
       <p class="caption">
-        Keep: what a quest you're doing or follow asks for, what crafting uses, gear your build will wear, tracked items and
-        scrolls. NPC prices are from the item data and not yet checked in game. Leafline only shows this: selling is up to you.
+        Keep: what a quest you're doing or follow asks for, what crafting uses, gear your build will wear, tracked items,
+        scrolls and supplies. Check first: other gear, set-up items, what another quest asks for and unknown prices. NPC prices
+        are from the item data and not yet checked in game. Leafline only shows this: selling is up to you.
       </p>
     {:else if !check.busy}
       <p class="quiet">That tab is empty.</p>
@@ -253,6 +247,10 @@
   .why {
     font-size: var(--text-xs);
     color: var(--good);
+  }
+
+  .why.check {
+    color: var(--warn);
   }
 
   .value {

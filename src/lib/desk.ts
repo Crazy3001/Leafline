@@ -39,7 +39,7 @@ export function saveTrain(page: DeskTrain) {
 const FOLD_KEY = "leafline.desk.folded";
 
 /** Tool pages the desk view shows as views of their own. */
-export const DESK_TOOL_PAGES: ToolPage[] = ["crafting", "drops", "timers", "sell", "tracked", "potions", "route", "share"];
+export const DESK_TOOL_PAGES: ToolPage[] = ["crafting", "drops", "timers", "sell", "tracked", "potions", "route", "share", "scrolls", "fight", "levelling"];
 
 export function loadView(web = false): DeskView {
   try {

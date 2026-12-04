@@ -29,6 +29,15 @@ pub struct TurnIn {
     pub npc: u32,
 }
 
+/// Who may take a quest and when, as far as the client's file limits it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ClientLimit {
+    pub quest: u32,
+    pub jobs: Vec<u32>,
+    pub opens: Option<String>,
+    pub closes: Option<String>,
+}
+
 /// Downloads the file if there is no copy or it is over a day old, and says whether it did. A
 /// failed download keeps the old copy and, like the drop table's, is not tried again for a day.
 pub fn refresh(store: &mut Store, source: &dyn Source, now: i64) -> Result<bool> {
@@ -40,7 +49,8 @@ pub fn refresh(store: &mut Store, source: &dyn Source, now: i64) -> Result<bool>
         return if fetched_at.is_some() { Ok(false) } else { Err(Error::Download(reason)) };
     }
     match source.get(TURN_INS_URL).and_then(|body| parse(&body)) {
-        Ok(rows) => {
+        Ok((rows, limits)) => {
+            store.replace_quest_limits(&limits)?;
             store.replace_turn_ins(&rows, now)?;
             Ok(true)
         }
@@ -55,8 +65,8 @@ pub fn refresh(store: &mut Store, source: &dyn Source, now: i64) -> Result<bool>
     }
 }
 
-/// The quests that name a turn-in NPC, from the file as written.
-fn parse(body: &[u8]) -> Result<Vec<TurnIn>> {
+/// The quests that name a turn-in NPC, and those limited by job or date, from the file as written.
+fn parse(body: &[u8]) -> Result<(Vec<TurnIn>, Vec<ClientLimit>)> {
     #[derive(Deserialize)]
     struct File {
         schema: u32,
@@ -66,6 +76,10 @@ fn parse(body: &[u8]) -> Result<Vec<TurnIn>> {
     struct Quest {
         id: u32,
         turn_in: Option<u32>,
+        #[serde(default)]
+        jobs: Vec<u32>,
+        opens: Option<String>,
+        closes: Option<String>,
     }
     let file: File = serde_json::from_slice(body)
         .map_err(|err| Error::Download(format!("Leafline's quest file can't be read: {err}")))?;
@@ -75,11 +89,17 @@ fn parse(body: &[u8]) -> Result<Vec<TurnIn>> {
             file.schema
         )));
     }
-    let rows: Vec<TurnIn> = file.quests.into_iter().filter_map(|q| Some(TurnIn { quest: q.id, npc: q.turn_in? })).collect();
+    let rows: Vec<TurnIn> = file.quests.iter().filter_map(|q| Some(TurnIn { quest: q.id, npc: q.turn_in? })).collect();
     if rows.is_empty() {
         return Err(Error::Download("Leafline's quest file names no turn-ins".into()));
     }
-    Ok(rows)
+    let limits = file
+        .quests
+        .into_iter()
+        .filter(|q| !q.jobs.is_empty() || q.opens.is_some() || q.closes.is_some())
+        .map(|q| ClientLimit { quest: q.id, jobs: q.jobs, opens: q.opens, closes: q.closes })
+        .collect();
+    Ok((rows, limits))
 }
 
 /// Each quest's turn-in NPC, for the NPCs the map data knows.

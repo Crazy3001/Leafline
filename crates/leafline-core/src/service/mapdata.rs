@@ -20,7 +20,8 @@ pub use crate::clock::now;
 use crate::mapdata::osms::Dataset;
 use crate::mapdata::pictures::PictureIndex;
 use crate::mapdata::layout::{self, Layouts};
-use crate::mapdata::store::{DROPS_FAILED, LAYOUTS_FAILED, TURN_INS_FAILED};
+use crate::mapdata::prints::{self, Prints};
+use crate::mapdata::store::{DROPS_FAILED, LAYOUTS_FAILED, PRINTS_FAILED, TURN_INS_FAILED};
 use crate::mapdata::{
     Assumptions, Atlas, DataStatus, ItemOrigin, KillSpeed, MapCard, MapMatch, MapPage, MapQuery, MapRef, MeasuredRate,
     MonsterDrops, MonsterFilters, MonsterPage, MonsterQuery, MonsterSheet, NpcPage, NpcQuery, NpcSheet, QuestGuide, QuestPage, QuestQuery, QuestSearch,
@@ -64,6 +65,8 @@ pub struct MapDataState {
     pictures: RwLock<Arc<PictureIndex>>,
     /// Every map's layout, from Leafline's data repository. Empty until downloaded.
     layouts: RwLock<Arc<Layouts>>,
+    /// Every item's picture print, from Leafline's data repository. Empty until downloaded.
+    prints: RwLock<Arc<Prints>>,
     downloading: AtomicBool,
     osms: Box<dyn Source + Send + Sync>,
     /// Shared so every wiki request (travel) keeps to its one-a-second pace.
@@ -93,12 +96,14 @@ impl MapDataState {
             }
         };
         let layouts = Store::open(&path).and_then(|store| store.layouts()).unwrap_or_default();
+        let prints = Store::open(&path).and_then(|store| store.prints()).unwrap_or_default();
         Self {
             path,
             atlas: RwLock::new(atlas),
             catalog: RwLock::new(catalog),
             pictures: RwLock::new(Arc::new(pictures)),
             layouts: RwLock::new(Arc::new(layouts)),
+            prints: RwLock::new(Arc::new(prints)),
             downloading: AtomicBool::new(false),
             osms,
             wiki,
@@ -133,6 +138,20 @@ impl MapDataState {
         let mut store = Store::open(&self.path)?;
         if layout::refresh(&mut store, &*self.osms, now())? {
             *self.layouts.write().expect("layouts lock") = Arc::new(store.layouts()?);
+        }
+        Ok(())
+    }
+
+    pub fn prints(&self) -> Arc<Prints> {
+        self.prints.read().expect("prints lock").clone()
+    }
+
+    /// Renews the picture prints, once a day at most, from Leafline's data repository.
+    pub fn refresh_prints(&self) -> Result<()> {
+        let _turn = self.drops_refresh.lock().expect("drops refresh lock");
+        let mut store = Store::open(&self.path)?;
+        if prints::refresh(&mut store, &*self.osms, now())? {
+            *self.prints.write().expect("prints lock") = Arc::new(store.prints()?);
         }
         Ok(())
     }
@@ -243,6 +262,10 @@ pub fn update_in_background(state: &MapDataState) -> Option<DataStatus> {
     if let Err(err) = state.refresh_layouts() {
         eprintln!("map layout download failed: {err}");
     }
+    // Looking further in the inventory works without prints, only downloading far more.
+    if let Err(err) = state.refresh_prints() {
+        eprintln!("picture print download failed: {err}");
+    }
     // The copy that came with the app keeps working when this fails.
     if let Err(err) = state.refresh_shops() {
         eprintln!("shop file download failed: {err}");
@@ -278,6 +301,10 @@ pub fn download_map_data(h: &dyn Host, force: bool) -> Result<Downloaded> {
     state.retry(LAYOUTS_FAILED)?;
     if let Err(err) = state.refresh_layouts() {
         eprintln!("map layout download failed: {err}");
+    }
+    state.retry(PRINTS_FAILED)?;
+    if let Err(err) = state.refresh_prints() {
+        eprintln!("picture print download failed: {err}");
     }
     if let Err(err) = state.refresh_shops() {
         eprintln!("shop file download failed: {err}");
@@ -355,7 +382,7 @@ pub fn travel_file(files: &dyn Files) -> (Option<TravelFile>, TravelOrigin, Opti
 }
 
 /// The rides and scrolls the player turned on in Settings, found in the map data.
-fn travel(h: &dyn Host, atlas: &Atlas) -> Travel {
+pub(super) fn travel(h: &dyn Host, atlas: &Atlas) -> Travel {
     let choice = h.settings().travel;
     // NPC rides are always in: some maps can't be reached without one. Taxis and scrolls wait
     // for the player's switch, which `choice` checks for each ride.

@@ -12,16 +12,18 @@ use serde::Serialize;
 
 use super::drops::{Drop, Dropper, MonsterDrops};
 use super::osms::{
+    QuestLimits,
     Dataset, Effects, FILES, FileMeta, Height, Ingredient, ItemKind, ItemNeed, ItemRecord, MapPoint, MapRecord, Meta, MobRequirement,
     MonsterDetails, MonsterRecord, NpcRecord, PointKind, Portal, QuestRecord, Records, RecipeRecord, RewardItem, Side, SkillNeed,
     SkillRecord, Spawn,
 };
 use super::layout::{Layouts, MapLayout};
-use super::turnins::TurnIn;
+use super::prints::Prints;
+use super::turnins::{ClientLimit, TurnIn};
 use crate::error::{Error, Result};
 
 /// Bump when the tables change; an older cache is then dropped and downloaded again.
-const CACHE_VERSION: i32 = 18;
+const CACHE_VERSION: i32 = 19;
 
 const SCHEMA: &str = "
 CREATE TABLE source_files (
@@ -51,6 +53,7 @@ CREATE TABLE quests (
     description TEXT, chain TEXT, repeat TEXT, reward_exp INTEGER NOT NULL, reward_mesos INTEGER NOT NULL);
 CREATE TABLE quest_items (quest_id INTEGER NOT NULL, item_id INTEGER NOT NULL, count INTEGER NOT NULL);
 CREATE TABLE quest_follows (quest_id INTEGER NOT NULL, needs_id INTEGER NOT NULL);
+CREATE TABLE quest_needs (quest_id INTEGER NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, amount INTEGER NOT NULL);
 CREATE TABLE quest_mobs (quest_id INTEGER NOT NULL, mob_id INTEGER NOT NULL, count INTEGER NOT NULL);
 CREATE TABLE quest_rewards (quest_id INTEGER NOT NULL, item_id INTEGER NOT NULL, count INTEGER NOT NULL, sure INTEGER NOT NULL);
 CREATE TABLE skills (
@@ -82,11 +85,13 @@ CREATE TABLE drop_fetches (monster TEXT PRIMARY KEY, fetched_at INTEGER NOT NULL
 /// download again.
 const ADDED: &str = "
 CREATE TABLE IF NOT EXISTS quest_turn_in_npcs (quest_id INTEGER PRIMARY KEY, npc_id INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS quest_client_limits (quest_id INTEGER PRIMARY KEY, jobs TEXT NOT NULL, opens TEXT, closes TEXT);
 CREATE TABLE IF NOT EXISTS map_layouts (
     map_id INTEGER PRIMARY KEY, width INTEGER, height INTEGER, walkable INTEGER NOT NULL,
     platforms INTEGER NOT NULL, spawn_points INTEGER NOT NULL, spawn_platforms INTEGER NOT NULL,
     ropes INTEGER NOT NULL, ladders INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS picture_prints (item_id INTEGER PRIMARY KEY, print BLOB NOT NULL);
 ";
 
 /// Tables from when items were asked about one at a time, which the whole drop table replaced,
@@ -114,6 +119,9 @@ pub const TURN_INS_FAILED: &str = "turn_in_npcs_failed";
 /// Likewise for Leafline's file of map layouts.
 const LAYOUTS_FETCHED_AT: &str = "layouts_fetched_at";
 pub const LAYOUTS_FAILED: &str = "layouts_failed";
+/// Likewise for Leafline's file of picture prints.
+const PRINTS_FETCHED_AT: &str = "prints_fetched_at";
+pub const PRINTS_FAILED: &str = "prints_failed";
 
 /// Kept in `source_info` when a new version of Leafline replaces the cache: the player had
 /// downloaded the map data or drop table, so each comes back without asking again.
@@ -129,7 +137,7 @@ fn tables_of(file: &str) -> &'static [&'static str] {
         "maps.json" => &["maps", "map_exits", "portals", "map_points"],
         "monsters.json" => &["monsters", "spawns"],
         "npcs.json" => &["npcs", "npc_maps"],
-        "quests.json" => &["quests", "quest_mobs", "quest_rewards", "quest_items", "quest_follows"],
+        "quests.json" => &["quests", "quest_mobs", "quest_rewards", "quest_items", "quest_follows", "quest_needs"],
         "skills.json" => &["skills", "skill_needs", "skill_levels"],
         "items.json" => &["items"],
         "recipes.json" => &["recipes", "recipe_ingredients"],
@@ -605,6 +613,31 @@ impl Store {
             let (quest, needs) = row?;
             follows.entry(quest).or_default().push(needs);
         }
+        let mut limits: HashMap<u32, QuestLimits> = HashMap::new();
+        let mut stmt = self.conn.prepare("SELECT quest_id, kind, name, amount FROM quest_needs ORDER BY rowid")?;
+        let needed = stmt.query_map([], |row| {
+            Ok((row.get::<_, u32>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?, row.get::<_, u32>(3)?))
+        })?;
+        for row in needed {
+            let (quest, kind, name, amount) = row?;
+            let held = limits.entry(quest).or_default();
+            match (kind.as_str(), name.parse()) {
+                ("citizenship", _) => held.citizenship.push((name, amount)),
+                ("craft", Ok(skill)) => held.crafts.push((skill, amount)),
+                _ => {}
+            }
+        }
+        let mut stmt = self.conn.prepare("SELECT quest_id, jobs, opens, closes FROM quest_client_limits")?;
+        let client = stmt.query_map([], |row| {
+            Ok((row.get::<_, u32>(0)?, row.get::<_, String>(1)?, row.get::<_, Option<String>>(2)?, row.get::<_, Option<String>>(3)?))
+        })?;
+        for row in client {
+            let (quest, jobs, opens, closes) = row?;
+            let held = limits.entry(quest).or_default();
+            held.jobs = jobs.split(',').filter_map(|j| j.parse().ok()).collect();
+            held.opens = opens;
+            held.closes = closes;
+        }
         let mut stmt = self.conn.prepare(
             "SELECT id, name, npc_id, level_min, next_quest_id, region, description, chain, repeat, reward_exp, reward_mesos
              FROM quests ORDER BY id",
@@ -625,6 +658,7 @@ impl Store {
                 repeat: row.get(8)?,
                 items: items.remove(&id).unwrap_or_default(),
                 follows: follows.remove(&id).unwrap_or_default(),
+                limits: limits.remove(&id).unwrap_or_default(),
                 reward_exp: row.get(9)?,
                 reward_mesos: row.get(10)?,
             })
@@ -672,6 +706,21 @@ impl Store {
         let mut stmt = self.conn.prepare("SELECT quest_id, npc_id FROM quest_turn_in_npcs ORDER BY quest_id")?;
         let rows = stmt.query_map([], |row| Ok(TurnIn { quest: row.get(0)?, npc: row.get(1)? }))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Replaces the job and date limits from the same file.
+    pub fn replace_quest_limits(&mut self, rows: &[ClientLimit]) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        tx.execute("DELETE FROM quest_client_limits", [])?;
+        for row in rows {
+            let jobs: Vec<String> = row.jobs.iter().map(u32::to_string).collect();
+            tx.execute(
+                "INSERT OR REPLACE INTO quest_client_limits (quest_id, jobs, opens, closes) VALUES (?1, ?2, ?3, ?4)",
+                params![row.quest, jobs.join(","), row.opens, row.closes],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     /// Replaces the whole turn-in table.
@@ -730,6 +779,37 @@ impl Store {
         }
         tx.execute("INSERT OR REPLACE INTO source_info (key, value) VALUES (?1, ?2)", [LAYOUTS_FETCHED_AT, &now.to_string()])?;
         tx.execute("DELETE FROM source_info WHERE key = ?1", [LAYOUTS_FAILED])?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn prints_fetched_at(&self) -> Result<Option<i64>> {
+        Ok(self.info(PRINTS_FETCHED_AT)?.and_then(|v| v.parse().ok()))
+    }
+
+    /// Every item's picture print, as downloaded.
+    pub fn prints(&self) -> Result<Prints> {
+        let mut stmt = self.conn.prepare("SELECT item_id, print FROM picture_prints")?;
+        let rows = stmt.query_map([], |row| Ok((row.get::<_, u32>(0)?, row.get::<_, Vec<u8>>(1)?)))?;
+        let mut prints = Prints::new();
+        for row in rows {
+            let (id, bytes) = row?;
+            if let Ok(print) = bytes.try_into() {
+                prints.insert(id, print);
+            }
+        }
+        Ok(prints)
+    }
+
+    /// Replaces every item's picture print.
+    pub fn replace_prints(&mut self, prints: &Prints, now: i64) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        tx.execute("DELETE FROM picture_prints", [])?;
+        for (id, print) in prints {
+            tx.execute("INSERT INTO picture_prints (item_id, print) VALUES (?1, ?2)", params![id, print.as_slice()])?;
+        }
+        tx.execute("INSERT OR REPLACE INTO source_info (key, value) VALUES (?1, ?2)", [PRINTS_FETCHED_AT, &now.to_string()])?;
+        tx.execute("DELETE FROM source_info WHERE key = ?1", [PRINTS_FAILED])?;
         tx.commit()?;
         Ok(())
     }
@@ -957,6 +1037,7 @@ fn insert_quests(tx: &Transaction, quests: &[QuestRecord]) -> Result<()> {
     let mut reward = tx.prepare("INSERT INTO quest_rewards (quest_id, item_id, count, sure) VALUES (?1, ?2, ?3, ?4)")?;
     let mut item = tx.prepare("INSERT INTO quest_items (quest_id, item_id, count) VALUES (?1, ?2, ?3)")?;
     let mut follows = tx.prepare("INSERT INTO quest_follows (quest_id, needs_id) VALUES (?1, ?2)")?;
+    let mut limit = tx.prepare("INSERT INTO quest_needs (quest_id, kind, name, amount) VALUES (?1, ?2, ?3, ?4)")?;
     for q in quests {
         quest.execute(params![
             q.id,
@@ -976,6 +1057,12 @@ fn insert_quests(tx: &Transaction, quests: &[QuestRecord]) -> Result<()> {
         }
         for needs in &q.follows {
             follows.execute(params![q.id, needs])?;
+        }
+        for (town, grade) in &q.limits.citizenship {
+            limit.execute(params![q.id, "citizenship", town, grade])?;
+        }
+        for (skill, level) in &q.limits.crafts {
+            limit.execute(params![q.id, "craft", skill.to_string(), level])?;
         }
         for r in &q.requirements {
             need.execute(params![q.id, r.mob_id, r.count])?;
