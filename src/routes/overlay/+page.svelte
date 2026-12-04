@@ -21,6 +21,9 @@
   import Compass from "$lib/components/desk/Compass.svelte";
   import PanelView from "$lib/components/PanelView.svelte";
   import TimersCard from "$lib/components/TimersCard.svelte";
+  import FightPage from "$lib/components/tools/FightPage.svelte";
+  import LevellingPage from "$lib/components/tools/LevellingPage.svelte";
+  import ScrollsPage from "$lib/components/tools/ScrollsPage.svelte";
   import { reportUrl } from "$lib/feedback";
   import { blankQuery, gearView, itemView, lookup, watchItems } from "$lib/items.svelte";
   import { monsterView, watchMonsters } from "$lib/monsters.svelte";
@@ -386,6 +389,12 @@
               <RoutePage />
             {:else if over.page === "share"}
               <SharePage />
+            {:else if over.page === "scrolls"}
+              <ScrollsPage />
+            {:else if over.page === "fight"}
+              <FightPage />
+            {:else if over.page === "levelling"}
+              <LevellingPage />
             {/if}
           </div>
         </Sheet>

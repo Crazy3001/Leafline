@@ -85,8 +85,11 @@
     const sorted = [...(page?.recipes ?? [])].sort(
       (a, b) => a.discipline.localeCompare(b.discipline) || a.skillLevel - b.skillLevel || a.id - b.id,
     );
+    // Told by the recipes in hand: right after a discipline is picked they're still the last list,
+    // and headings that left out the discipline would repeat.
+    const mixed = new Set(sorted.map((r) => r.discipline)).size > 1;
     for (const r of sorted) {
-      const title = discipline ? `Skill Lv ${r.skillLevel}` : `${r.discipline} · Lv ${r.skillLevel}`;
+      const title = discipline && !mixed ? `Skill Lv ${r.skillLevel}` : `${r.discipline} · Lv ${r.skillLevel}`;
       const last = out[out.length - 1];
       if (last?.title === title) last.recipes.push(r);
       else out.push({ title, recipes: [r] });

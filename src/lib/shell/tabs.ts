@@ -4,6 +4,7 @@
 import {
   ChartColumn,
   ChartLine,
+  Dices,
   FlaskConical,
   Gem,
   Hammer,
@@ -16,7 +17,9 @@ import {
   Scale,
   Share2,
   Shirt,
+  Swords,
   Timer,
+  TrendingUp,
   UserRound,
 } from "@lucide/svelte";
 
@@ -67,7 +70,7 @@ export function tabOfPanel(panel: Panel): Tab | "search" {
 }
 
 /** A tool that opens as a page over the tab. */
-export type ToolPage = "crafting" | "sell" | "timers" | "drops" | "tracked" | "potions" | "route" | "share";
+export type ToolPage = "crafting" | "sell" | "timers" | "drops" | "tracked" | "potions" | "route" | "share" | "scrolls" | "fight" | "levelling";
 
 /** What picking a tool does: open its page, jump to where it lives, or open its own window. */
 export type ToolAction =
@@ -76,8 +79,23 @@ export type ToolAction =
   | { search: "items" | "gear" }
   | { window: "training" | "build" };
 
+/** What the player is trying to do: the desk's Tools page lists them under these. */
+export type ToolGroup = "now" | "plan" | "items" | "calc" | "sessions";
+
+export const TOOL_GROUPS: { id: ToolGroup; title: string }[] = [
+  { id: "now", title: "Right now" },
+  { id: "plan", title: "Plan" },
+  { id: "items", title: "Items" },
+  { id: "calc", title: "Calculators" },
+  { id: "sessions", title: "Sessions" },
+];
+
 export interface ToolInfo {
   id: string;
+  group: ToolGroup;
+  /** It has a place of its own on the website, so the website's Tools page leaves it out; search
+   *  still finds it. */
+  homeOnWeb?: boolean;
   title: string;
   /** One short line under the title. */
   line: string;
@@ -86,17 +104,20 @@ export interface ToolInfo {
 }
 
 export const TOOLS: ToolInfo[] = [
-  { id: "crafting", title: "Crafting", line: "Recipes and levelling", icon: Hammer, action: { page: "crafting" } },
-  { id: "sell", title: "Sell or keep", line: "Sort your open bag", icon: Scale, action: { page: "sell" } },
-  { id: "timers", title: "Timers", line: "Ones you start yourself", icon: Timer, action: { page: "timers" } },
-  { id: "drops", title: "Drop log", line: "Drops you've logged", icon: Gem, action: { page: "drops" } },
-  { id: "tracked", title: "Tracked items", line: "Items you're after", icon: PackageSearch, action: { page: "tracked" } },
-  { id: "potions", title: "Potion costs", line: "What this session's potions cost", icon: FlaskConical, action: { page: "potions" } },
-  { id: "gear", title: "Gear finder", line: "Best gear for your level", icon: Shirt, action: { search: "gear" } },
-  { id: "log", title: "Training log", line: "Past sessions, records", icon: ChartColumn, action: { window: "training" } },
-  { id: "build", title: "Build planner", line: "Skills, stats and gear", icon: ListTree, action: { window: "build" } },
-  { id: "share", title: "Share card", line: "A session's card to post", icon: Share2, action: { page: "share" } },
-  { id: "route", title: "Route planner", line: "Any map to any map", icon: Route, action: { page: "route" } },
+  { id: "timers", group: "now", title: "Timers", line: "Ones you start yourself", icon: Timer, action: { page: "timers" } },
+  { id: "potions", group: "now", title: "Potion costs", line: "What this session's potions cost", icon: FlaskConical, action: { page: "potions" } },
+  { id: "route", group: "plan", title: "Route planner", line: "Any map to any map", icon: Route, action: { page: "route" } },
+  { id: "build", group: "plan", title: "Build planner", line: "Skills, stats and gear", icon: ListTree, action: { window: "build" } },
+  { id: "gear", group: "plan", title: "Gear finder", line: "Best gear for your level", icon: Shirt, action: { search: "gear" } },
+  { id: "tracked", group: "items", title: "Tracked items", line: "Items you're after", icon: PackageSearch, action: { page: "tracked" } },
+  { id: "crafting", group: "items", title: "Crafting", line: "Every recipe", icon: Hammer, action: { page: "crafting" } },
+  { id: "drops", group: "items", title: "Drop log", line: "Drops you've logged", icon: Gem, action: { page: "drops" } },
+  { id: "sell", group: "items", homeOnWeb: true, title: "Sell or keep", line: "Sort your open bag", icon: Scale, action: { page: "sell" } },
+  { id: "scrolls", group: "calc", title: "Scroll odds", line: "Chances and cost of scrolling gear", icon: Dices, action: { page: "scrolls" } },
+  { id: "fight", group: "calc", title: "Your fight", line: "Attacks to kill a monster", icon: Swords, action: { page: "fight" } },
+  { id: "levelling", group: "calc", title: "Craft levelling", line: "Cheapest way to your next level", icon: TrendingUp, action: { page: "levelling" } },
+  { id: "log", group: "sessions", homeOnWeb: true, title: "Training log", line: "Past sessions, records", icon: ChartColumn, action: { window: "training" } },
+  { id: "share", group: "sessions", homeOnWeb: true, title: "Share card", line: "A session's card to post", icon: Share2, action: { page: "share" } },
 ];
 
 export function toolPageTitle(page: ToolPage): string {

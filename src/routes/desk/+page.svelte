@@ -36,6 +36,10 @@
   import TrackedItems from "$lib/components/item/TrackedItems.svelte";
   import PanelView from "$lib/components/PanelView.svelte";
   import TimersCard from "$lib/components/TimersCard.svelte";
+  import FightPage from "$lib/components/tools/FightPage.svelte";
+  import LevellingPage from "$lib/components/tools/LevellingPage.svelte";
+  import ScrollsPage from "$lib/components/tools/ScrollsPage.svelte";
+  import { timers } from "$lib/timers.svelte";
   import TrainingLog from "$lib/components/TrainingLog.svelte";
   import TrainPanel from "$lib/components/TrainPanel.svelte";
   import TrainTabs from "$lib/components/desk/TrainTabs.svelte";
@@ -130,7 +134,7 @@
   watchProfile();
   watchQuestLog();
   /** The website with nothing read and nothing remembered: Now says so once, not in six empty cards. */
-  const idle = $derived(isWeb && !live.analysis && !live.session && !deskTooltips.length && !shownCharacter().lastMap && !questLog.log?.quests.length);
+  const idle = $derived(isWeb && !live.analysis && !live.session && !deskTooltips.length && !shownCharacter().lastMap && !questLog.log?.quests.length && !timers.list.length);
 
   $effect(() => {
     if (isWeb && live.analysis?.tooltips.length) deskTooltips = live.analysis.tooltips;
@@ -374,7 +378,7 @@
   /** Train's pages go by the level last seen when none is read now, as the player bar does. */
   const trainLevel = $derived(level ?? shownCharacter().level.value);
   /** Views that are one page wide and read better not stretched across a big screen. */
-  const narrowViews: DeskView[] = ["lookup", "tools", "crafting", "drops", "timers", "sell", "tracked", "potions", "route", "share"];
+  const narrowViews: DeskView[] = ["lookup", "tools", "crafting", "drops", "timers", "sell", "tracked", "potions", "route", "share", "scrolls", "fight", "levelling"];
 </script>
 
 <svelte:head><title>{isWeb ? "Leafline" : "Leafline — Desk view"}</title></svelte:head>
@@ -440,7 +444,7 @@
       <DeskBar slim={view === "lookup"} />
       <!-- The way back sits under the strip, where the page it leads away from begins. -->
       {#if from}<div class="back-row">{@render backButton()}</div>{/if}
-      <ShareBanner slim={view === "lookup"} />
+      <ShareBanner slim={view === "lookup" || view === "tools"} />
       <SessionTurnNotice />
       <!-- The strip and the map card already name the map, so the GPS shows only on a trip. -->
       {#if nav.destination || trip.arrived}<div class="compass-slot"><Compass bar onpick={() => go("map")} /></div>{/if}
@@ -462,6 +466,7 @@
                the right. -->
           <div class="now">
             <div class="now-left">
+              {#if timers.list.length}<div class="now-timers"><TimersCard /></div>{/if}
               <div class="now-next"><NextUp onme={() => go("me")} onquests={() => go("quests")} /></div>
               <div class="now-quests"><DeskQuests ongo={() => go("quests")} /></div>
               {#if !webDesk || (live.session?.activeSeconds ?? 0) > 0}<div class="now-session"><TrainPanel {level} map={live.analysis?.map ?? null} session={live.session} only="chart" /></div>{/if}
@@ -511,13 +516,27 @@
         {:else if view === "sell"}
           <BagCheck />
         {:else if view === "tracked"}
-          <TrackedItems map={live.analysis?.map ?? null} explain />
+          <TrackedItems
+            map={live.analysis?.map ?? null}
+            explain
+            onfind={() => {
+              lookup.mode = "items";
+              itemView.id = null;
+              land();
+            }}
+          />
         {:else if view === "potions"}
           <PotionPage />
         {:else if view === "route"}
           <RoutePage />
         {:else if view === "share"}
           <SharePage />
+        {:else if view === "scrolls"}
+          <ScrollsPage />
+        {:else if view === "fight"}
+          <FightPage />
+        {:else if view === "levelling"}
+          <LevellingPage />
         {/if}
       {/key}
     </div>
@@ -831,6 +850,7 @@
       grid-template-columns: minmax(0, 1fr);
     }
     .now-left, .now-right { display: contents; }
+    .now-timers { order: 0; }
     .now-next { order: 1; }
     .now-quests { order: 2; }
     .now-map { order: 3; }
