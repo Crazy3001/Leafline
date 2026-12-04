@@ -138,6 +138,19 @@ pub fn same_tab(a: &Inventory, b: &Inventory) -> bool {
     a.tab == b.tab && a.scroll == b.scroll && a.slots.len() == b.slots.len() && a.slots.iter().zip(&b.slots).all(|(x, y)| alike(x, y))
 }
 
+/// Whether `b` is the same view of the same tab as `a` with the pictures left out: the cursor over a
+/// slot, or the tooltip fading, changes a picture without changing what the slots hold. The same
+/// tab, the same slots filled, the window where it was, and the same scroll where both read it.
+pub fn same_view(a: &Inventory, b: &Inventory) -> bool {
+    let near = |p: f32, q: f32| (p - q).abs() <= 8.0;
+    a.tab == b.tab
+        && a.scroll.zip(b.scroll).is_none_or(|(p, q)| p.abs_diff(q) <= 3)
+        && a.slots.len() == b.slots.len()
+        && a.slots.iter().zip(&b.slots).all(|(x, y)| x.index == y.index)
+        && near(a.window.x, b.window.x)
+        && near(a.window.y, b.window.y)
+}
+
 /// Follows the inventory across live reads, for sell or keep: a tab is to be checked once it
 /// reads the same twice in a row, and again only when what it shows changes.
 #[derive(Debug, Default)]
@@ -513,12 +526,15 @@ pub fn hovered_equip_slot(frame: &Frame, inventory: &Inventory, name: &super::to
             .filter(|&x| is_near_white(frame, x, y)).count() >= (TOP_LINE * cell / 10 * 9 / 10) as usize
             && open_tab(frame, start, y, cell) == Some(Tab::Equip)
     });
-    if !visible || inventory.scroll.is_none() || scroll_position(frame, start, top, cell) != inventory.scroll {
+    // The tooltip covers the scrollbar more often than not: a thumb that can't be seen is taken to
+    // be where it was when the tab was read, and the kept tab is let go once one is seen elsewhere.
+    let scrolled = scroll_position(frame, start, top, cell).zip(inventory.scroll).is_some_and(|(now, then)| now.abs_diff(then) > 3);
+    if !visible || scrolled {
         return None;
     }
 
-    // In a normally placed tooltip the name bullet is offset from the cursor. The margins
-    // exclude slot borders and reject tooltips clamped against a frame edge.
+    // In a normally placed tooltip the name bullet is offset from the cursor. Tooltips clamped
+    // against a frame edge are left out.
     let scale = cell as f32;
     if name.bullet.x + 239.0 * scale >= frame.width() as f32
         || super::tooltip::stat_lines(frame, name).last().is_some_and(|line| line.bottom() + 18.0 * scale >= frame.height() as f32)
@@ -527,14 +543,14 @@ pub fn hovered_equip_slot(frame: &Frame, inventory: &Inventory, name: &super::to
     }
     let x = ((name.bullet.x + name.bullet.w / 2.0) - start as f32) / scale - (FIRST_SLOT.0 as f32 + 18.0);
     let y = (name.bullet.center_y() - top as f32) / scale - (FIRST_SLOT.1 as f32 + 40.0);
-    if x < 0.0 || y < 0.0 {
-        return None;
-    }
-    let (column, row) = ((x / SLOT_STEP.0 as f32) as u32, (y / SLOT_STEP.1 as f32) as u32);
-    let inside = |offset: f32, step: u32| (4.0..SLOT_SIZE as f32 - 4.0).contains(&(offset % step as f32));
-    if column >= COLUMNS || row >= ROWS || !inside(x, SLOT_STEP.0) || !inside(y, SLOT_STEP.1) {
-        return None;
-    }
+    // A tooltip shows only with the cursor on an item: the slot nearest the cursor, which may
+    // sit a few pixels off where the offset puts it.
+    let nearest = |offset: f32, step: u32, count: u32| {
+        let index = ((offset - SLOT_SIZE as f32 / 2.0) / step as f32).round();
+        let off = offset - (index * step as f32 + SLOT_SIZE as f32 / 2.0);
+        (index >= 0.0 && index < count as f32 && off.abs() <= SLOT_SIZE as f32 / 2.0 + 4.0).then_some(index as u32)
+    };
+    let (column, row) = (nearest(x, SLOT_STEP.0, COLUMNS)?, nearest(y, SLOT_STEP.1, ROWS)?);
     let index = row * COLUMNS + column;
     inventory.slots.iter().any(|slot| slot.index == index).then_some(index)
 }
@@ -666,8 +682,31 @@ pub(crate) mod tests {
         assert_eq!(hovered_equip_slot(&frame, &inventory, &name_at(0, 15)), Some(1));
         assert_eq!(hovered_equip_slot(&frame, &inventory, &name_at(1, 15)), Some(6));
         assert_eq!(hovered_equip_slot(&frame, &inventory, &name_at(2, 15)), None);
-        assert_eq!(hovered_equip_slot(&frame, &inventory, &name_at(0, 2)), None);
         assert_eq!(hovered_equip_slot(&other, &inventory, &name_at(0, 15)), None);
+        // On the slot's edge, or a little past it: still that slot.
+        assert_eq!(hovered_equip_slot(&frame, &inventory, &name_at(0, 2)), Some(1));
+        assert_eq!(hovered_equip_slot(&frame, &inventory, &name_at(1, 32)), Some(6));
+        // The tooltip over the scrollbar: the thumb is taken to be where it was.
+        let (covered, _) = window(1, 0, &[(1, [201, 65, 50], None), (6, [201, 65, 50], None)]);
+        assert_eq!(hovered_equip_slot(&covered, &inventory, &name_at(1, 15)), Some(6));
+    }
+
+    #[test]
+    fn the_cursor_over_a_slot_leaves_the_view_the_same() {
+        let (mut frame, (start, top)) = window(1, 0, &[(1, [201, 65, 50], None), (6, [40, 160, 60], None)]);
+        let mut scrolled = frame.clone();
+        thumb(&mut frame, start, top, 0);
+        thumb(&mut scrolled, start, top, 40);
+        let before = read_video(&frame).unwrap();
+        for y in 0..12 {
+            for x in 0..8 {
+                frame.put_pixel(start + FIRST_SLOT.0 + SLOT_STEP.0 + 10 + x, top + FIRST_SLOT.1 + 10 + y, Rgba([255, 255, 255, 255]));
+            }
+        }
+        let after = read_video(&frame).unwrap();
+        assert!(!same_tab(&before, &after));
+        assert!(same_view(&before, &after));
+        assert!(!same_view(&before, &read_video(&scrolled).unwrap()));
     }
 
     #[test]

@@ -35,11 +35,22 @@ const SAME_SCROLL = 3;
 
 export const positionKey = (view: BagCheck) => `${view.tab}:${view.scroll ?? "unknown"}`;
 
+/** A name without the `(F)`, `(M)` or `(+N)` the tooltip adds, for comparing. */
+const bareName = (name: string) => name.replace(/\((?:[FM]|\+\d+)\)/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+
+/**
+ * Whether a hovered copy can be the item a slot's picture was matched to: the same name, or one
+ * of the items drawn alike (the picture can't tell them apart; the tooltip can).
+ */
+export function copyFits(item: BagItem, copy: { item: { name: string }; id?: number }): boolean {
+  return bareName(copy.item.name) === bareName(item.name) || (copy.id != null && item.ids.includes(copy.id));
+}
+
 function cellOf(view: BagCheck, slot: number): BagCell | null {
   const item = view.items.find((found) => found.slot === slot) ?? null;
   if (!item && !view.unknown.includes(slot)) return null;
   const copy = view.reads?.[slot] ?? null;
-  return { view, slot, item, copy: copy && (!item || copy.item.name === item.name) ? copy : null };
+  return { view, slot, item, copy: copy && (!item || copyFits(item, copy)) ? copy : null };
 }
 
 const rowsOf = (view: BagCheck) =>
@@ -154,7 +165,7 @@ export function carryReads(previous: BagCheck, next: BagCheck): Record<number, S
   const still = previous.readId === next.readId || sameLayout(previous, next);
   for (const [key, copy] of Object.entries(previous.reads ?? {})) {
     const slot = Number(key);
-    const named = (view: BagCheck) => view.items.filter((item) => item.name === copy.item.name);
+    const named = (view: BagCheck) => view.items.filter((item) => copyFits(item, copy));
     const [before, after] = [named(previous), named(next)];
     if (still || (before.length === 1 && after.length === 1 && before[0].slot === slot && after[0].slot === slot)) out[slot] = copy;
   }

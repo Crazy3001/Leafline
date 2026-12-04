@@ -130,25 +130,29 @@
       (block?.views.some((view) => view.readId === latest.readId && view.at === latest.at && view.tab === latest.tab) ?? false),
   );
 
+  // The character's name, not the reads behind it: `characters.active` is worked out from every
+  // live read, and an effect on it would undo a pick a second after it was made.
+  const who = $derived(characters.active?.trim().toLowerCase() ?? null);
+
   $effect(() => {
-    void characters.active;
+    void who;
     pin = null;
   });
 
   // Another tab or character: nothing picked there carries over.
   $effect(() => {
     void tab;
-    void characters.active;
+    void who;
     picked = null;
     hovered = null;
     furtherError = null;
   });
 
-  // The rows in view in game are brought into view as they are read.
+  // The rows in view in game are brought into view as they are read, while the page follows the game.
   $effect(() => {
     const row = block?.liveRow;
     void newest?.readId;
-    if (row == null || !scroller) return;
+    if (pin || row == null || !scroller) return;
     const cell = scroller.querySelector<HTMLElement>(`[data-row="${row}"]`);
     if (cell) scroller.scrollTop = Math.max(0, cell.offsetTop - cell.parentElement!.offsetTop);
   });
@@ -161,7 +165,9 @@
     pin = pin ? null : { tab, position: newest ? positionKey(newest) : null };
   }
 
+  // A slot picked stays in view until Follow game: newer reads don't move the page away from it.
   function pick(slot: Slot) {
+    pin ??= { tab, position: newest ? positionKey(newest) : null };
     picked = { row: slot.row, col: slot.col, mark: signature(slot.cell) };
   }
 
@@ -276,6 +282,14 @@
             <p class="hint">
               {block.rows.length} rows read. To add more, scroll in game, then move the cursor off the slots.
             </p>
+            <p class="hint">
+              {#if tab === "equip"}
+                <ScanLine size={12} /> marks gear whose stats were read: rest the cursor on it in game. A tooltip pushed
+                against the edge of the screen can’t be tied to its slot; it still shows on the item card.
+              {:else}
+                Only gear in the Equip tab is read onto its slot. Hovering other items shows them on the item card.
+              {/if}
+            </p>
           </Card>
 
           <Card title="Selected slot">
@@ -297,9 +311,15 @@
                   {active.advice.why.length ? ` · ${active.advice.why.join(", ")}` : ""}
                 </p>
               {/if}
-              {#if item.ids.length > 1}<p class="hint">{item.ids.length} items share this picture. Hover it in game to tell which.</p>{/if}
+              {#if item.ids.length > 1 && !active.cell.copy}
+                <p class="hint">
+                  {item.ids.length} items share this picture{tab === "equip" ? ". Hover it in game to tell which." : ", so the first match is shown."}
+                </p>
+              {/if}
               {#if item.untradable}<p class="hint">Can’t be traded.</p>{/if}
-              {#if tab === "equip" && !active.cell.copy}<p class="hint">Hover this copy in game to read its stats and upgrades.</p>{/if}
+              {#if tab === "equip" && !active.cell.copy}
+                <p class="hint">Rest the cursor on this item in game to read its stats and upgrades onto this slot.</p>
+              {/if}
             {:else if active}
               <p class="hint">{priced ? "Leafline hasn’t identified this item yet." : "This tab shows the captured icons. Item names aren’t available here."}</p>
             {:else}

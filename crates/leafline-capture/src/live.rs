@@ -171,6 +171,9 @@ pub struct SlotTooltip {
     pub read_id: u64,
     pub slot: u32,
     pub item: ItemTooltip,
+    /// The item the name means in the data: the slot's picture may stand for several.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<u32>,
 }
 
 /// One read of the Quest window, and whose.
@@ -544,7 +547,8 @@ impl LiveReader {
             && (!item.stats.is_empty() || item.remaining_enhancements.is_some())
             && let Some(slot) = inventory::hovered_equip_slot(frame, bag, drawn)
         {
-            self.windows.reads.equip = Some(SlotTooltip { read_id: *read_id, slot, item: item.clone() });
+            let id = catalog.item_like(&item.name, None).map(|found| found.id);
+            self.windows.reads.equip = Some(SlotTooltip { read_id: *read_id, slot, item: item.clone(), id });
         }
         if self.choice.worn
             && let Some(window) = &self.windows.worn.last
@@ -639,9 +643,12 @@ impl LiveReader {
         }
         if self.choice.bag && !tooltip_shown {
             let view = inventory::read_video(frame);
+            // The kept Equip view stays while the cursor moves over its slots (a picture changed,
+            // the slots and scroll as they were); hovers between two items would lose it otherwise.
             if let Some((_, kept)) = self.windows.equip.as_mut() {
-                if let Some(view) = view.as_ref().filter(|view| inventory::same_tab(kept, view)) {
+                if let Some(view) = view.as_ref().filter(|view| inventory::same_view(kept, view)) {
                     kept.window = view.window;
+                    kept.scroll = view.scroll.or(kept.scroll);
                 } else {
                     self.windows.equip = None;
                     self.windows.bag = inventory::TabWatch::default();

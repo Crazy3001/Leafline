@@ -1491,12 +1491,15 @@ export interface WornCheck {
 export interface SlotCopy {
   item: ItemTooltip;
   at: number;
+  /** The item the tooltip's name means in the data. */
+  id?: number;
 }
 
 export interface BagSlotRead {
   readId: number;
   slot: number;
   item: ItemTooltip;
+  id?: number;
 }
 
 /** One item and how many of it the Pickup Log showed picked up. */

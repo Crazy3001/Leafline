@@ -3,7 +3,7 @@
 // tracked items and the quests they are doing are added.
 
 import { backend } from "./api";
-import { carryReads, positionKey } from "./bagViews";
+import { carryReads, copyFits, positionKey } from "./bagViews";
 import { characters } from "./characters.svelte";
 import { live } from "./readings.svelte";
 import { questLog } from "./questlog.svelte";
@@ -172,8 +172,8 @@ const WAITING = 32;
 /** Puts a hovered copy on its slot of `view`, if the slot can be that item. */
 function putCopy(view: BagCheck, read: BagSlotRead & { at: number }): boolean {
   const item = view.items.find((found) => found.slot === read.slot);
-  if (item ? item.name !== read.item.name : !view.unknown.includes(read.slot)) return false;
-  view.reads = { ...view.reads, [read.slot]: { item: read.item, at: read.at } };
+  if (item ? !copyFits(item, read) : !view.unknown.includes(read.slot)) return false;
+  view.reads = { ...view.reads, [read.slot]: { item: read.item, at: read.at, ...(read.id != null ? { id: read.id } : {}) } };
   return true;
 }
 
