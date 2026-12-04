@@ -208,7 +208,13 @@ function keepSlotRead(payload: BagSlotRead) {
   if (waiting.length > WAITING) waiting.shift();
   // The view it was placed by, else the newest of its place (the views are kept newest first).
   const view = (read.readId != null && bag.recent.find((view) => view.readId === read.readId)) || bag.recent.find((view) => atPlace(view, read));
-  if (view && putCopy(view, read)) storeViews();
+  const put = !!view && putCopy(view, read);
+  if (put) storeViews();
+  // For finding a hover that never gets its mark: localStorage "leafline.debugHovers" = "1".
+  if (localStorage.getItem("leafline.debugHovers") === "1") {
+    const { tab, scroll, slot, character, readId } = read;
+    console.info("[leafline] hover read", read.item.name, { tab, scroll, slot, character, readId, view: view ? (view.readId ?? "no id") : "none yet", put, items: view?.items.find((found) => found.slot === slot)?.name ?? null, facts: !!read.facts });
+  }
   bag.lastCopy = { tab: read.tab, scroll: read.scroll, character: read.character, slot: read.slot };
 }
 

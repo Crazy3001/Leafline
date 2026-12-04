@@ -11,6 +11,13 @@ use leafline_core::vision::Frame;
 
 fn load(path: &str) -> Frame {
     let frame = image::open(path).expect("a frame").to_rgba8();
+    if let Some(pad) = std::env::var("WORNHOVER_PAD").ok().and_then(|n| n.parse::<u32>().ok()) {
+        // WORNHOVER_PAD=n: the game n pixels from the left of a wider picture, as sharing a whole
+        // screen with another monitor to its left gives.
+        let mut wide = Frame::from_pixel(frame.width() + pad, frame.height(), image::Rgba([24, 26, 30, 255]));
+        image::imageops::overlay(&mut wide, &frame, i64::from(pad), 0);
+        return wide;
+    }
     if frame.width() >= 2560 {
         return frame;
     }
