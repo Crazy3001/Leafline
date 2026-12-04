@@ -1424,6 +1424,8 @@ export type BagKeep = { kind: "recipe" } | { kind: "plan" } | { kind: "quest" } 
 export interface BagItem {
   slot: number;
   count: number;
+  /** How many wasn't read: `count` is then at least one, not the number held. */
+  countUnsure?: boolean;
   /** Every item drawn the same, best first. More than one when the picture can't tell them apart. */
   ids: number[];
   name: string;

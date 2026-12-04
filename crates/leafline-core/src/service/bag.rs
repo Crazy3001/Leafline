@@ -83,6 +83,9 @@ impl BagCheck {
 pub struct BagItem {
     pub slot: u32,
     pub count: u32,
+    /// How many wasn't read: `count` is then at least one, not the number held.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub count_unsure: bool,
     /// Every item drawn the same, best first. More than one when the picture can't tell them apart.
     pub ids: Vec<u32>,
     pub name: String,
@@ -188,10 +191,8 @@ pub fn name_items(h: &dyn Host, pictures: &dyn Pictures, read: &BagRead, wide: b
     let facts = bag::KeepFacts::new(&atlas, &catalog, planned);
     let mut check = BagCheck { at: now(), tab: Some(tab), character: read.character.clone(), wide, more, ..BagCheck::default() };
     for slot in &read.inventory.slots {
-        // How many there are must be known too, or the slot's worth would be wrong.
-        let named = if slot.count_unsure {
-            None
-        } else if read.video {
+        // Named even when how many isn't read: the count then shows as unknown.
+        let named = if read.video {
             bag::name_video(&slot.picture, &candidates)
         } else {
             bag::name(&slot.picture, &candidates)
@@ -221,6 +222,7 @@ pub fn name_items(h: &dyn Host, pictures: &dyn Pictures, read: &BagRead, wide: b
         check.items.push(BagItem {
             slot: slot.index,
             count: slot.count.unwrap_or(1),
+            count_unsure: slot.count_unsure,
             ids: named.ids.clone(),
             name: first.name.clone(),
             price: (low == high).then_some(low).flatten(),

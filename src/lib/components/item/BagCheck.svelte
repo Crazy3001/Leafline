@@ -108,7 +108,7 @@
                     or look-alike</span
                   >{/if}{#if why.length}<span class="why {group.verdict}">{why.join(", ")}</span>{/if}</span
               >
-              <span class="muted tabular">×{formatNumber(item.count)}</span>
+              <span class="muted tabular">×{item.countUnsure ? "?" : formatNumber(item.count)}</span>
               <span class="tabular value" class:muted={group.verdict !== "sell"}>{value != null ? formatNumber(value) : "—"}</span>
             </li>
           {/each}

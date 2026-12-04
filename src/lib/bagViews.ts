@@ -69,7 +69,7 @@ function told(found: BagItem, copy: SlotCopy): BagItem | null {
   const keep: BagItem["keep"] = [];
   if (facts.quest) keep.push({ kind: "quest" });
   if (facts.scroll) keep.push({ kind: "scroll" });
-  return { slot: found.slot, count: found.count, ids: [copy.id], name: facts.name, price: facts.price, priceRange: null, untradable: facts.untradable, keep, wantedBy: [] };
+  return { slot: found.slot, count: found.count, ...(found.countUnsure ? { countUnsure: true } : {}), ids: [copy.id], name: facts.name, price: facts.price, priceRange: null, untradable: facts.untradable, keep, wantedBy: [] };
 }
 
 function cellOf(view: BagCheck, slot: number): BagCell | null {

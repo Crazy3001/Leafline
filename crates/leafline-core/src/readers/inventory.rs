@@ -426,9 +426,45 @@ fn read_found(frame: &Frame, counted: &Frame, (start, top, cell): (u32, u32, u32
             slots.push(BagSlot { index: row * COLUMNS + column, count: count.map(|c| c.value), count_unsure, picture });
         }
     }
+    for slot in &mut slots {
+        if tab == Some(Tab::Equip) {
+            one_of_gear(slot);
+        } else if slot.count_unsure {
+            // How many is unknown, but the item can still be named from the rest of its picture.
+            hide_corner(slot, STACK_CORNER);
+        }
+    }
     let left = start.saturating_sub(CORNER * cell) as f32;
     let window = Rect::new(left, top as f32, ((TOP_LINE + 2 * CORNER) * cell) as f32, ((MESO_BOX.1 + 15) * cell) as f32);
     Some(Inventory { tab, slots, window, scroll: None })
+}
+
+/// Where an Equip slot's "1" stands, with its outline and a font pixel round it: from the slot's
+/// left, and up from its bottom.
+const GEAR_ONE: (u32, u32) = (7, 13);
+
+/// Gear never stacks, so an Equip slot holds one, whatever was read of the "1" drawn on it: one a
+/// picture drawn under it hid or blurred is left out of the picture all the same.
+fn one_of_gear(slot: &mut BagSlot) {
+    if slot.count == Some(1) && !slot.count_unsure {
+        return;
+    }
+    slot.count = Some(1);
+    slot.count_unsure = false;
+    hide_corner(slot, GEAR_ONE);
+}
+
+/// Where a count of up to three digits stands, as [`GEAR_ONE`]: left out of the picture of a slot
+/// whose count couldn't be read.
+const STACK_CORNER: (u32, u32) = (20, 13);
+
+/// Leaves the bottom-left corner, `size` font pixels across and up, out of a slot's picture.
+fn hide_corner(slot: &mut BagSlot, (wide, high): (u32, u32)) {
+    for y in SLOT_SIZE - high..SLOT_SIZE {
+        for x in 0..wide {
+            slot.picture.hidden[(y * SLOT_SIZE + x) as usize] = true;
+        }
+    }
 }
 
 /// Font pixels of a count's fill, keyed pure white, standing against its keyed black outline and

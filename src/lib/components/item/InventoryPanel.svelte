@@ -277,7 +277,7 @@
                       <button
                         class={slot.advice?.verdict}
                         class:active={active?.key === slot.key}
-                        aria-label={`Row ${slot.row + 1}, slot ${slot.col + 1}: ${slot.name ?? "Unrecognized item"}${cell.item ? `, quantity ${cell.item.count}` : ""}${slot.advice ? `, ${GROUPS.find((g) => g.id === slot.advice!.verdict)!.title}` : ""}`}
+                        aria-label={`Row ${slot.row + 1}, slot ${slot.col + 1}: ${slot.name ?? "Unrecognized item"}${cell.item ? `, quantity ${cell.item.countUnsure ? "unknown" : cell.item.count}` : ""}${slot.advice ? `, ${GROUPS.find((g) => g.id === slot.advice!.verdict)!.title}` : ""}`}
                         aria-pressed={pickedSlot?.key === slot.key}
                         onpointerenter={() => (hovered = slot.key)}
                         onfocus={() => (hovered = slot.key)}
@@ -288,7 +288,7 @@
                           <Pic kind="item" id={cell.item.ids[0]} size={32}>
                             {#snippet fallback()}<Package size={21} />{/snippet}
                           </Pic>
-                          <span class="stack-count">{formatNumber(cell.item.count)}</span>
+                          <span class="stack-count">{cell.item.countUnsure ? "?" : formatNumber(cell.item.count)}</span>
                         {:else if cell.view.unknownIcons?.[cell.slot] && display.showPictures}
                           <img src={`data:image/png;base64,${cell.view.unknownIcons[cell.slot]}`} alt="" width="32" height="32" />
                         {:else}
@@ -323,7 +323,7 @@
               {@const item = active.cell.item}
               <div class="selected">
                 <Ref kind="item" id={item.ids[0]} name={item.name} />
-                <span>×{formatNumber(item.count)}</span>
+                <span>×{item.countUnsure ? "?" : formatNumber(item.count)}</span>
               </div>
               {#if priced}
                 <dl>
@@ -383,7 +383,7 @@
                             <span><Ref kind="item" id={item.ids[0]} name={item.name} icon={false} />{#if item.ids.length > 1 && !slot.cell!.copy}<span class="muted"> or look-alike</span>{/if}</span>
                             {#if group.id !== "sell"}<span class="why">{slot.advice!.why.join(", ")}</span>{/if}
                           </div>
-                          <span class="count">×{formatNumber(item.count)}{#if eachPrice(slot)}<span class="each">{eachPrice(slot)} each</span>{/if}</span>
+                          <span class="count">×{item.countUnsure ? "?" : formatNumber(item.count)}{#if eachPrice(slot)}<span class="each">{eachPrice(slot)} each</span>{/if}</span>
                           <span class="value">{slot.value == null ? "—" : `${item.priceRange ? "≥" : ""}${formatNumber(slot.value)}`}</span>
                         </li>
                       {/each}
