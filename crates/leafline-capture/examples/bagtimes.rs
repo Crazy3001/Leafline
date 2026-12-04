@@ -3,6 +3,8 @@
 //! Frames stay on this PC; nothing is written but standard output.
 //!
 //!     cargo run --release -p leafline-capture --example bagtimes -- <data folder> <pictures folder> <onnx> <frame>...
+//!
+//! With `BAGTIMES_PRINTS=<print file>` it also times look further with picture prints.
 
 use std::collections::BTreeSet;
 use std::time::Instant;
@@ -13,7 +15,9 @@ use leafline_core::mapdata::atlas::Atlas;
 use leafline_core::mapdata::bag;
 use leafline_core::mapdata::osms::{Dataset, Records};
 use leafline_core::mapdata::pictures::{PictureCache, PictureHttp, PictureIndex};
+use leafline_core::mapdata::prints;
 use leafline_core::readers::{inventory, tooltip};
+use leafline_core::service::bag::PRINT_KEEP;
 use leafline_core::vision::Frame;
 
 fn ms(t: Instant) -> f64 {
@@ -47,6 +51,7 @@ fn main() {
     }
     live.set_item_tooltips(true);
     live.set_windows(false, true, false, false, false);
+    let prints = std::env::var("BAGTIMES_PRINTS").ok().map(|f| prints::parse(&std::fs::read(f).expect("print file")).expect("prints"));
     let mut at = 1000.0;
     // BAGTIMES_WHERE=1: read each later frame's window where the first frame found it.
     if std::env::var("BAGTIMES_WHERE").is_ok() {
@@ -120,5 +125,41 @@ fn main() {
                 println!();
             }
         }
+        // BAGTIMES_PRINTS=<print file>: look further as it runs with prints. The slots the likely
+        // items leave unnamed are cut to their nearest prints (`service::bag::PRINT_KEEP`), and
+        // only those pictures are loaded and compared.
+        let Some(prints) = &prints else { continue };
+        let likely_pictures: Vec<(u32, image::RgbaImage)> = likely
+            .iter()
+            .filter_map(|&id| Some((id, image::load_from_memory(&cache.get(&url(id)?).ok()?.bytes).ok()?.to_rgba8())))
+            .collect();
+        let likely_refs: Vec<(u32, &image::RgbaImage)> = likely_pictures.iter().map(|(id, i)| (*id, i)).collect();
+        let t = Instant::now();
+        let tab_prints: Vec<(u32, &[u8])> = every.iter().filter_map(|id| Some((*id, prints.get(id)?.as_slice()))).collect();
+        let unknown: Vec<_> = view.slots.iter().filter(|s| bag::name_video(&s.picture, &likely_refs).is_none()).collect();
+        let mut wanted = BTreeSet::new();
+        for slot in &unknown {
+            wanted.extend(bag::nearest(&slot.picture, &tab_prints, PRINT_KEEP));
+        }
+        wanted.extend(every.iter().filter(|id| !prints.contains_key(id)));
+        let pick = ms(t);
+        let images: Vec<(u32, image::RgbaImage)> = wanted
+            .iter()
+            .filter_map(|&id| Some((id, image::load_from_memory(&cache.get(&url(id)?).ok()?.bytes).ok()?.to_rgba8())))
+            .collect();
+        let t = Instant::now();
+        let mut named = 0;
+        for slot in &unknown {
+            let near: BTreeSet<u32> = bag::nearest(&slot.picture, &tab_prints, PRINT_KEEP).into_iter().collect();
+            let few: Vec<(u32, &image::RgbaImage)> = images.iter().filter(|(id, _)| near.contains(id) || !prints.contains_key(id)).map(|(id, i)| (*id, i)).collect();
+            named += usize::from(bag::name_video(&slot.picture, &few).is_some());
+        }
+        println!(
+            "  prints: {} unknown slots, {} pictures wanted ({:.1} a slot), picked in {pick:.0} ms, named {named} of them in {:.0} ms",
+            unknown.len(),
+            wanted.len(),
+            wanted.len() as f64 / unknown.len().max(1) as f64,
+            ms(t)
+        );
     }
 }
