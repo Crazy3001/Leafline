@@ -242,6 +242,9 @@ struct Windows {
     /// `shown` was let go because the tab was scrolled: the next clean read is handed over at
     /// once, since the player hovers on straight after and it would rarely read the same twice.
     scrolled: bool,
+    /// `shown` was read under a tooltip right after a scroll, so a hover held on straight away
+    /// has a view to land on; not handed over until a clean read, which then keeps its read id.
+    provisional: bool,
     quest_log: questlog::Watch,
     quest_closed: u32,
     quest_fresh: bool,
@@ -702,6 +705,23 @@ impl LiveReader {
                 self.sight.saw(Reader::CharacterWindows, at);
             }
         }
+        // Scrolled with the cursor resting on an item: no read is free of its tooltip until it
+        // moves, so the tab is read under the tooltip for the hover alone.
+        if self.choice.bag
+            && tooltip_shown
+            && (self.windows.scrolled && self.windows.shown.is_none() || self.windows.shown.is_some())
+            && let Some(view) = inventory::read_video(frame).filter(|view| view.tab.is_some() && view.scroll.is_some())
+        {
+            let moved = |kept: &inventory::Inventory| {
+                kept.tab == view.tab && view.scroll.zip(kept.scroll).is_some_and(|(now, then)| now.abs_diff(then) > 3)
+            };
+            if self.windows.shown.as_ref().is_none_or(|(_, kept)| moved(kept)) {
+                self.windows.shown = Some(((at * 1000.0) as u64, view));
+                self.windows.provisional = true;
+                self.windows.scrolled = false;
+                self.windows.bag = inventory::TabWatch::default();
+            }
+        }
         if self.choice.bag && !tooltip_shown {
             let view = inventory::read_video(frame);
             // The kept view stays while the cursor moves over its slots (a picture changed, the
@@ -721,6 +741,7 @@ impl LiveReader {
                             view.tab == kept.tab && view.scroll.zip(kept.scroll).is_some_and(|(now, then)| now.abs_diff(then) > 3)
                         });
                         self.windows.shown = None;
+                        self.windows.provisional = false;
                         self.windows.shown_missed = 0;
                         self.windows.bag = inventory::TabWatch::default();
                     }
@@ -742,7 +763,12 @@ impl LiveReader {
             let seen = settled.or_else(|| view.filter(|view| at_once && view.tab.is_some() && view.scroll.is_some()));
             if let Some(seen) = seen {
                 self.windows.scrolled = false;
-                let read_id = (at * 1000.0) as u64;
+                // The view a hover already landed on keeps its id, so the hover goes on it.
+                let read_id = match &self.windows.shown {
+                    Some((id, kept)) if self.windows.provisional && inventory::same_view(kept, &seen) => *id,
+                    _ => (at * 1000.0) as u64,
+                };
+                self.windows.provisional = false;
                 let mut bag = SeenBag::new(&seen, name.clone(), level);
                 bag.read_id = Some(read_id);
                 self.windows.reads.bag = Some(bag);
