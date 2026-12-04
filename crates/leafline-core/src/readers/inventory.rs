@@ -309,7 +309,11 @@ fn frame_whiteness(grid: &Frame) -> u32 {
 /// picture beside it, and any dark grey outline, as a compressed still gives them.
 fn keyed_count([r, g, b, a]: [u8; 4], key: Key) -> [u8; 4] {
     if key == Key::Rough {
-        return if r.min(g).min(b) >= ROUGH_FILL {
+        let pale_blue = b >= ROUGH_BLUE.2 && g >= ROUGH_BLUE.1 && r >= ROUGH_BLUE.0 && b >= r;
+        let ground = [r, g, b].iter().zip(SLOT_GROUND).all(|(&c, s)| c.abs_diff(s) <= ROUGH_GROUND);
+        return if ground {
+            [128, 128, 128, a]
+        } else if r.min(g).min(b) >= ROUGH_FILL || pale_blue {
             [255, 255, 255, a]
         } else if r.max(g).max(b) <= ROUGH_DARK {
             [0, 0, 0, a]
@@ -342,6 +346,13 @@ const ROUGH_FILL: u8 = 185;
 /// at 1440p (2026-12-04): fill beside a yellow picture came out (234, 230, 205), the outline up
 /// to 165 where it met the fill.
 const ROUGH_DARK: u8 = 170;
+/// The pale blue the fill fades to on a count's bottom row: at least this red, green and blue,
+/// with blue over red. Measured on the same screenshots: about (165, 205, 240).
+const ROUGH_BLUE: (u8, u8, u8) = (140, 180, 205);
+/// An empty slot's ground, which the rough fill would otherwise take for a count's fill, and
+/// how far a compressed still strays from it in any channel (2026-12-04: up to 7).
+const SLOT_GROUND: [u8; 3] = [225, 223, 213];
+const ROUGH_GROUND: u8 = 7;
 /// A roughly read count must stand within this many font pixels of the slot's bottom-left
 /// corner, where the game draws counts.
 const ROUGH_CORNER: u32 = 2;

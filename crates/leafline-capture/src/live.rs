@@ -239,6 +239,9 @@ struct Windows {
     shown_missed: u32,
     /// The views last handed over, newest first, with their read ids: kept after `shown` is let go.
     handed: Vec<(u64, inventory::Inventory)>,
+    /// `shown` was let go because the tab was scrolled: the next clean read is handed over at
+    /// once, since the player hovers on straight after and it would rarely read the same twice.
+    scrolled: bool,
     quest_log: questlog::Watch,
     quest_closed: u32,
     quest_fresh: bool,
@@ -713,7 +716,10 @@ impl LiveReader {
                         self.windows.shown_missed = 0;
                     }
                     None if self.windows.shown_missed < SHOWN_MISSES => self.windows.shown_missed += 1,
-                    _ => {
+                    seen => {
+                        self.windows.scrolled = seen.is_some_and(|view| {
+                            view.tab == kept.tab && view.scroll.zip(kept.scroll).is_some_and(|(now, then)| now.abs_diff(then) > 3)
+                        });
                         self.windows.shown = None;
                         self.windows.shown_missed = 0;
                         self.windows.bag = inventory::TabWatch::default();
@@ -729,8 +735,13 @@ impl LiveReader {
                 let mut kept = last.clone();
                 kept.window = view.window;
                 self.windows.shown = Some((*read_id, kept));
+                self.windows.scrolled = false;
             }
-            if let Some(seen) = self.windows.bag.settled(view) {
+            let at_once = self.windows.scrolled && self.windows.shown.is_none();
+            let settled = self.windows.bag.settled(view.clone());
+            let seen = settled.or_else(|| view.filter(|view| at_once && view.tab.is_some() && view.scroll.is_some()));
+            if let Some(seen) = seen {
+                self.windows.scrolled = false;
                 let read_id = (at * 1000.0) as u64;
                 let mut bag = SeenBag::new(&seen, name.clone(), level);
                 bag.read_id = Some(read_id);
