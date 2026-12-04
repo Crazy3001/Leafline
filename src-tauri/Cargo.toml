@@ -21,7 +21,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri-plugin-global-shortcut = "2.4.1"
 tauri-plugin-window-state = "2.5.0"
-tauri-plugin-dialog = "2.8.4"
+tauri-plugin-dialog = "2.9.0"
 tauri-plugin-single-instance = "2.5.5"
 leafline-core = { path = "../crates/leafline-core", features = ["tauri"] }
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp"] }
