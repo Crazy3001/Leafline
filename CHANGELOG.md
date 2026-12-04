@@ -8,6 +8,9 @@ wrong for you, [report it](https://github.com/Crazy3001/Leafline/issues/new?temp
 - **Quests has two views.** On now shows what's ready to hand in and to whom, what the Quest Helper
   tracks, what you follow and the rest of your quest log. All quests is the full list, with the
   region nearest you first, and Can take sorted by distance, EXP or level.
+- **Can take is stricter.** It now holds back quests for other jobs, ended or unopened events, the
+  starting island once you've left, and citizenship or crafting quests your quest log doesn't show
+  you've reached. Each says why under Not yet. The map data downloads again once for this.
 - Fixed on Quests: a followed quest didn't show on the page, filtered questlines named the wrong
   step, Forget this log asked nothing first, the open quest could show older counts than the list,
   and typing in search closed it.

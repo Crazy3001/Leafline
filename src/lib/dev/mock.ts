@@ -1501,12 +1501,12 @@ export const mockBackend: Backend = {
     const fern = [
       row(byId(71), "ready", { counters: [{ name: "Moss Slime", have: 5, need: 5 }] }),
       row(byId(85), "inProgress", { counters: [{ name: "Moss Slime", have: 3, need: 10 }] }),
-      row(byId(86), "notYet", { notYet: { level: null, after: after(85), notOfferedAt: null } }),
+      row(byId(86), "notYet", { notYet: { level: null, after: after(85), notOfferedAt: null, why: [] } }),
       ...[87, 88, 89].map((id) => row(byId(id), "done", { series: "Tide Pool Survey" })),
     ];
     const cove = mockQuests
       .filter((q) => q.region === "Driftwood Cove")
-      .map((q, i) => row(q, i < 9 ? "done" : q.levelMin! <= at ? "canTake" : "notYet", q.levelMin! > at ? { notYet: { level: q.levelMin, after: [], notOfferedAt: null } } : {}));
+      .map((q, i) => row(q, i < 9 ? "done" : q.levelMin! <= at ? "canTake" : "notYet", q.levelMin! > at ? { notYet: { level: q.levelMin, after: [], notOfferedAt: null, why: [] } } : {}));
     const moss = [
       row(byId(70), "done", { inferred: true }),
       row(byId(80), "done"),
@@ -1517,14 +1517,15 @@ export const mockBackend: Backend = {
           { name: "Wick Thread", have: 20, need: 20 },
         ],
       }),
-      row(byId(82), "notYet", { notYet: { level: null, after: after(81), notOfferedAt: null } }),
-      row(byId(83), "notYet", { notYet: { level: at < 40 ? 40 : null, after: after(82), notOfferedAt: null } }),
-      row(byId(90), at >= 30 ? "canTake" : "notYet", { seenAt: null, notYet: at >= 30 ? null : { level: 30, after: [], notOfferedAt: null } }),
+      row(byId(82), "notYet", { notYet: { level: null, after: after(81), notOfferedAt: null, why: [] } }),
+      row(byId(83), "notYet", { notYet: { level: at < 40 ? 40 : null, after: after(82), notOfferedAt: null, why: [] } }),
+      row(byId(90), at >= 30 ? "canTake" : "notYet", { seenAt: null, notYet: at >= 30 ? null : { level: 30, after: [], notOfferedAt: null, why: [] } }),
       row(byId(91), "canTake", { seenAt: null }),
     ];
     return {
       seen: true,
       level,
+      jobKnown: true,
       regions: [
         { region: "Fern Isle", done: 3, total: fern.length, completedTab: 1, quests: fern },
         { region: "Driftwood Cove", done: 9, total: cove.length, completedTab: 9, quests: cove },

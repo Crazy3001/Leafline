@@ -287,7 +287,7 @@
   const countLine = (list: Count[]) => list.map((c) => `${c.name} ${c.have}/${c.need}`).join(" · ");
 
   const HEDGE =
-    "The quest data knows levels and earlier quests but not jobs or events, so \"Can take\" may be wrong until you look through your Available tab.";
+    "\"Can take\" goes by your level, job and earlier quests, and each quest's dates. Citizenship and crafting levels can't be read, so those quests show only once your quest log proves you have them. Your Available tab, scrolled to the end, settles the rest.";
 
   /** Forgetting the log can't be undone, so it asks first. */
   let forgetting = $state(false);
@@ -320,6 +320,7 @@
         {#if shown.length}<span class="counts tabular">{countLine(shown)}</span>{/if}
         {#if q.series && !inLine}<span>Listed as {q.series}</span>{/if}
         {#if q.notYet?.level != null}<span class="warn">Lv {q.notYet.level}</span>{/if}
+        {#each q.notYet?.why ?? [] as why (why)}<span class="warn">{why}</span>{/each}
         {#if q.notYet?.after.length && !inLine}<span>After {q.notYet.after.map((b) => b.name).join(", ")}</span>{/if}
         {#if q.notYet?.notOfferedAt != null}<span>Not on your Available tab {ago(q.notYet.notOfferedAt)}</span>{/if}
         {#if q.inferred}<span>Probably done: a later quest is</span>{/if}

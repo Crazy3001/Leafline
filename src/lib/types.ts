@@ -2233,7 +2233,7 @@ export interface WholeQuest {
   inferred: boolean;
   /** The game listed it under this series' name; this is the step the player is likely on. */
   series: string | null;
-  notYet: { level: number | null; after: QuestRef[]; notOfferedAt: number | null } | null;
+  notYet: { level: number | null; after: QuestRef[]; notOfferedAt: number | null; why: string[] } | null;
   levelMin: number | null;
   giver: string | null;
   repeat: string | null;
@@ -2274,6 +2274,8 @@ export interface WholeLog {
   /** The Quest window has been read; without it everything is from the data. */
   seen: boolean;
   level: number | null;
+  /** The character's job is known, so quests for other jobs are held back. */
+  jobKnown: boolean;
 }
 
 export interface QuestRow {

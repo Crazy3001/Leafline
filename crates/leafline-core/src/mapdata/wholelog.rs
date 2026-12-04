@@ -6,6 +6,10 @@
 //! condition (jobs, events), so "can take" from the data alone is a guess, and the Available tab,
 //! once looked through, says which of those the game doesn't offer.
 //!
+//! "Can take" from the data alone also asks for the character's job, the quest's dates, and any
+//! citizenship or crafting level, which Leafline can't read: those count as held only when the
+//! quest log shows a quest that asks as much taken, offered or done.
+//!
 //! Quests the data chains together are put in questlines: a series' steps, with a quest that leads
 //! into it alone. Two series the data names apart stay apart, as the game's Quest window lists them.
 
@@ -13,7 +17,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde::Serialize;
 
-use super::atlas::{Atlas, QuestRef, fold};
+use super::atlas::{Atlas, QuestRef, STARTING_REGION, fold};
 use super::osms::QuestRecord;
 use super::travel::Travel;
 use crate::readers::questlog::{DetailCounter, QuestTab, RowIcon};
@@ -46,6 +50,104 @@ pub struct NotYet {
     /// When the Available tab was last looked through without it, though the data says it could
     /// be taken.
     pub not_offered_at: Option<i64>,
+    /// Anything else in the way, each said in a few words: job, dates, citizenship, crafting.
+    pub why: Vec<String>,
+}
+
+/// What is known of the character besides their quest log.
+#[derive(Debug, Clone, Default)]
+pub struct Hero {
+    pub level: Option<u32>,
+    /// The client's job code, once the job was read.
+    pub job: Option<u32>,
+    /// Their map is known and isn't on the starting island.
+    pub off_island: bool,
+    /// Today as `YYYY-MM-DDThh:mm`; empty leaves dates unchecked.
+    pub now: String,
+}
+
+/// `unix` seconds as `YYYY-MM-DDThh:mm` UTC, to set against the quest file's dates (which don't
+/// state a time zone, so a quest may open or close a few hours off).
+pub fn stamp(unix: i64) -> String {
+    let (days, secs) = (unix.div_euclid(86_400), unix.rem_euclid(86_400));
+    // Days since 1970-01-01 to a civil date, counting years from March.
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!("{year:04}-{month:02}-{day:02}T{:02}:{:02}", secs / 3600, secs % 3600 / 60)
+}
+
+/// A job code in words, by its class: the file limits quests to a class's first job or to all.
+fn class_name(job: u32) -> &'static str {
+    match job / 100 {
+        0 => "Beginners",
+        1 => "Warriors",
+        2 => "Magicians",
+        3 => "Bowmen",
+        4 => "Thieves",
+        5 => "Pirates",
+        _ => "another job",
+    }
+}
+
+/// `2026-12-09T00:00` as `2026-12-09`.
+fn date(stamp: &str) -> &str {
+    stamp.split('T').next().unwrap_or(stamp)
+}
+
+/// The quest's dates standing in the way today.
+fn out_of_date(quest: &QuestRecord, now: &str) -> Option<String> {
+    if now.is_empty() {
+        return None;
+    }
+    let limits = &quest.limits;
+    if let Some(end) = limits.closes.as_deref().filter(|end| *end < now) {
+        return Some(format!("Ended {}", date(end)));
+    }
+    limits.opens.as_deref().filter(|start| *start > now).map(|start| format!("Opens {}", date(start)))
+}
+
+/// The citizenship and crafting levels the quest log proves: the most any quest the game showed
+/// taken, offered or done asked for.
+#[derive(Default)]
+struct Proven {
+    citizenship: HashMap<String, u32>,
+    crafts: HashMap<u32, u32>,
+}
+
+/// Everything besides level and earlier quests that keeps `hero` from taking `quest`.
+fn barred(quest: &QuestRecord, hero: &Hero, proven: &Proven) -> Vec<String> {
+    let limits = &quest.limits;
+    let mut why: Vec<String> = out_of_date(quest, &hero.now).into_iter().collect();
+    if !limits.jobs.is_empty() && !hero.job.is_some_and(|job| limits.jobs.contains(&job)) {
+        let who = match limits.jobs[..] {
+            [0] => "Beginners only".to_string(),
+            [one] if one % 100 == 0 => format!("Only for {} before 2nd job", class_name(one)),
+            _ => "Not for your job".to_string(),
+        };
+        why.push(if hero.job.is_none() { format!("{who} (your job isn't read yet)") } else { who });
+    }
+    let left = hero.off_island || hero.job.is_some_and(|job| job != 0);
+    if left && quest.region.as_deref() == Some(STARTING_REGION) {
+        why.push(format!("You've left {STARTING_REGION}"));
+    }
+    for (town, grade) in &limits.citizenship {
+        if proven.citizenship.get(town).is_none_or(|held| held < grade) {
+            why.push(format!("Needs {town} citizenship grade {grade}"));
+        }
+    }
+    for (skill, level) in &limits.crafts {
+        if proven.crafts.get(skill).is_none_or(|held| held < level) {
+            why.push(format!("Needs a crafting skill at Lv {level}"));
+        }
+    }
+    why
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -146,6 +248,8 @@ pub struct WholeLog {
     pub seen: bool,
     /// The level "not yet" went by, when it was known.
     pub level: Option<u32>,
+    /// The character's job is known, so quests for other jobs are held back with certainty.
+    pub job_known: bool,
 }
 
 /// A chain longer than this is cut short: no real one is, so a loop in the data stops here.
@@ -169,6 +273,12 @@ impl Atlas {
     /// Every quest in the data and every one the log has that the data lacks, by region, with
     /// where each stands for a character at `level` whose Quest Helper shows `helper`.
     pub fn whole_quest_log(&self, log: &QuestLog, level: Option<u32>, helper: &[String]) -> WholeLog {
+        self.whole_quest_log_for(log, &Hero { level, ..Hero::default() }, helper)
+    }
+
+    /// [`Atlas::whole_quest_log`] with all that is known of the character.
+    pub fn whole_quest_log_for(&self, log: &QuestLog, hero: &Hero, helper: &[String]) -> WholeLog {
+        let level = hero.level;
         let mut placed: HashMap<u32, Placed> = HashMap::new();
         let mut extras: Vec<&LoggedQuest> = Vec::new();
         let mut series_rows: Vec<&LoggedQuest> = Vec::new();
@@ -249,6 +359,20 @@ impl Atlas {
         let available_whole = log.looks.iter().find(|l| l.tab == QuestTab::Available).and_then(|l| l.whole_at);
         let available_at = |q: &LoggedQuest| q.state == LogState::Available;
 
+        let mut proven = Proven::default();
+        for (id, p) in &placed {
+            let shown = p.logged.done || matches!(p.logged.state, LogState::InProgress | LogState::Available | LogState::Gone);
+            let Some(quest) = self.quests.get(id).filter(|_| shown) else { continue };
+            for (town, grade) in &quest.limits.citizenship {
+                let held = proven.citizenship.entry(town.clone()).or_default();
+                *held = (*held).max(*grade);
+            }
+            for (skill, level) in &quest.limits.crafts {
+                let held = proven.crafts.entry(*skill).or_default();
+                *held = (*held).max(*level);
+            }
+        }
+
         let lines = self.questlines();
         // A row the game listed by a line's name, that no step could stand for, still goes with it.
         let named_lines: HashMap<String, &LineStep> = lines.values().filter(|l| l.step == 1).map(|l| (fold(&l.name), l)).collect();
@@ -263,9 +387,13 @@ impl Atlas {
                 }
                 Some(q) if q.done => (Stand::Done, false, None),
                 Some(q) if q.state == LogState::Gone => (Stand::Gone, false, None),
-                Some(q) if available_at(q) => (Stand::CanTake, false, None),
+                // The game offered it; only its dates can have passed since.
+                Some(q) if available_at(q) => match out_of_date(quest, &hero.now) {
+                    None => (Stand::CanTake, false, None),
+                    Some(why) => (Stand::NotYet, false, Some(NotYet { why: vec![why], ..NotYet::default() })),
+                },
                 _ if done.contains(&quest.id) => (Stand::Done, true, None),
-                _ => self.can_take(quest, level, &done, available_whole),
+                _ => self.can_take(quest, level, &done, available_whole, barred(quest, hero, &proven)),
             };
             let row = WholeQuest {
                 quest_id: Some(quest.id),
@@ -328,7 +456,7 @@ impl Atlas {
                 WholeRegion { total: quests.len(), done, completed_tab, region, quests }
             })
             .collect();
-        WholeLog { regions, seen: !log.looks.is_empty(), level }
+        WholeLog { regions, seen: !log.looks.is_empty(), level, job_known: hero.job.is_some() }
     }
 
     /// Says on every quest how many maps lie between `from` and the nearest place its giver
@@ -450,14 +578,22 @@ impl Atlas {
     }
 
     /// Whether a quest not in the log can be taken, as far as the data and the Available tab say.
-    fn can_take(&self, quest: &QuestRecord, level: Option<u32>, done: &HashSet<u32>, available_whole: Option<i64>) -> (Stand, bool, Option<NotYet>) {
+    fn can_take(
+        &self,
+        quest: &QuestRecord,
+        level: Option<u32>,
+        done: &HashSet<u32>,
+        available_whole: Option<i64>,
+        why: Vec<String>,
+    ) -> (Stand, bool, Option<NotYet>) {
         let low = level.zip(quest.level_min).and_then(|(at, min)| (at < min).then_some(min));
         let after: Vec<QuestRef> = quest.follows.iter().filter(|id| !done.contains(id)).filter_map(|id| self.quest_ref(*id)).collect();
-        let not_offered_at = (low.is_none() && after.is_empty()).then_some(available_whole).flatten();
-        if low.is_none() && after.is_empty() && not_offered_at.is_none() {
+        let clear = low.is_none() && after.is_empty() && why.is_empty();
+        let not_offered_at = clear.then_some(available_whole).flatten();
+        if clear && not_offered_at.is_none() {
             return (Stand::CanTake, false, None);
         }
-        (Stand::NotYet, false, Some(NotYet { level: low, after, not_offered_at }))
+        (Stand::NotYet, false, Some(NotYet { level: low, after, not_offered_at, why }))
     }
 
     /// The quests of the series named `name` (as the data names it), in the order they're done,
@@ -490,12 +626,49 @@ impl Atlas {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mapdata::osms::Dataset;
+    use crate::mapdata::osms::{Dataset, QuestLimits};
     use crate::readers::questlog::DetailCounter;
     use crate::userdata::questlog::{RegionCount, TabLook};
 
     fn quest(id: u32, name: &str, region: &str, level: u32) -> QuestRecord {
         QuestRecord { id, name: name.into(), region: Some(region.into()), level_min: Some(level), ..QuestRecord::default() }
+    }
+
+    #[test]
+    fn can_take_asks_for_the_job_the_dates_and_citizenship() {
+        let limited = |id, name: &str, limits: QuestLimits| QuestRecord { limits, ..quest(id, name, "Fern Isle", 1) };
+        let atlas = Atlas::new(Dataset {
+            quests: vec![
+                limited(1, "Bow Lesson", QuestLimits { jobs: vec![300], ..QuestLimits::default() }),
+                limited(2, "Old Feast", QuestLimits { closes: Some("2026-08-12T23:59".into()), ..QuestLimits::default() }),
+                limited(3, "Next Feast", QuestLimits { opens: Some("2027-01-01T00:00".into()), ..QuestLimits::default() }),
+                limited(4, "Town Errand", QuestLimits { citizenship: vec![("Fernby".into(), 1)], ..QuestLimits::default() }),
+                limited(5, "Town Welcome", QuestLimits { citizenship: vec![("Fernby".into(), 2)], ..QuestLimits::default() }),
+            ],
+            ..Dataset::default()
+        });
+        let archer = Hero { level: Some(30), job: Some(300), now: stamp(1_796_400_000), ..Hero::default() };
+        let whole = atlas.whole_quest_log_for(&QuestLog::default(), &archer, &[]);
+        assert_eq!(of(&whole, "Bow Lesson").stand, Stand::CanTake);
+        let why = |whole: &WholeLog, title: &str| of(whole, title).not_yet.clone().unwrap().why;
+        assert_eq!(why(&whole, "Old Feast"), ["Ended 2026-08-12"]);
+        assert_eq!(why(&whole, "Next Feast"), ["Opens 2027-01-01"]);
+        assert_eq!(why(&whole, "Town Errand"), ["Needs Fernby citizenship grade 1"]);
+
+        let hunter = Hero { job: Some(310), ..archer.clone() };
+        let whole = atlas.whole_quest_log_for(&QuestLog::default(), &hunter, &[]);
+        assert_eq!(why(&whole, "Bow Lesson"), ["Only for Bowmen before 2nd job"]);
+
+        // A grade 2 quest done proves grade 1.
+        let log = QuestLog { quests: vec![logged(Some(5), "Town Welcome", "Fern Isle", LogState::None, true)], ..QuestLog::default() };
+        let whole = atlas.whole_quest_log_for(&log, &archer, &[]);
+        assert_eq!(of(&whole, "Town Errand").stand, Stand::CanTake);
+    }
+
+    #[test]
+    fn a_stamp_is_the_civil_date() {
+        assert_eq!(stamp(0), "1970-01-01T00:00");
+        assert_eq!(stamp(1_796_400_000), "2026-12-04T16:00");
     }
 
     fn atlas() -> Atlas {
