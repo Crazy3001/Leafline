@@ -509,11 +509,14 @@ fn scroll_position(frame: &Frame, start: u32, top: u32, cell: u32) -> Option<u32
     Some(if offset <= 3 { 0 } else { offset })
 }
 
-/// The occupied slot a normally placed equipment tooltip points to. When the window, tab,
-/// scrollbar or position can't be checked, the tooltip can still be shown on its own.
-pub fn hovered_equip_slot(frame: &Frame, inventory: &Inventory, name: &super::tooltip::NameLines) -> Option<u32> {
+/// The occupied slot of the tab read that a normally placed item tooltip points to, on any tab.
+/// When the window, tab, scrollbar or position can't be checked, the tooltip can still be shown
+/// on its own.
+/// `plain`: an item with no stats (a scroll, a potion, an etc. item), whose tooltip is wider and
+/// whose bottom isn't found, so more room is wanted around it.
+pub fn hovered_slot(frame: &Frame, inventory: &Inventory, name: &super::tooltip::NameLines, plain: bool) -> Option<u32> {
     let cell = (inventory.window.w / (TOP_LINE + 2 * CORNER) as f32).round() as u32;
-    if inventory.tab != Some(Tab::Equip) || cell == 0 || (name.unit - cell as f32).abs() > 0.45 {
+    if inventory.tab.is_none() || cell == 0 || (name.unit - cell as f32).abs() > 0.45 {
         return None;
     }
     let start = inventory.window.x as u32 + CORNER * cell;
@@ -524,7 +527,7 @@ pub fn hovered_equip_slot(frame: &Frame, inventory: &Inventory, name: &super::to
     let visible = (top.saturating_sub(1)..=top + 1).any(|y| {
         (start + 2..start + TOP_LINE * cell - 2).step_by(10)
             .filter(|&x| is_near_white(frame, x, y)).count() >= (TOP_LINE * cell / 10 * 9 / 10) as usize
-            && open_tab(frame, start, y, cell) == Some(Tab::Equip)
+            && open_tab(frame, start, y, cell) == inventory.tab
     });
     // The tooltip covers the scrollbar more often than not: a thumb that can't be seen is taken to
     // be where it was when the tab was read, and the kept tab is let go once one is seen elsewhere.
@@ -533,12 +536,18 @@ pub fn hovered_equip_slot(frame: &Frame, inventory: &Inventory, name: &super::to
         return None;
     }
 
-    // In a normally placed tooltip the name bullet is offset from the cursor. Tooltips clamped
-    // against a frame edge are left out.
+    // In a normally placed tooltip the name bullet is offset from the cursor, for gear and plain
+    // items alike (checked on five scroll hovers in the Use tab). Tooltips clamped against a frame
+    // edge are left out: a plain one is up to about 300 game pixels wide, and its few lines of
+    // description are taken to end within 150 below the name.
     let scale = cell as f32;
-    if name.bullet.x + 239.0 * scale >= frame.width() as f32
-        || super::tooltip::stat_lines(frame, name).last().is_some_and(|line| line.bottom() + 18.0 * scale >= frame.height() as f32)
-    {
+    let clamped = if plain {
+        name.bullet.x + 300.0 * scale >= frame.width() as f32 || name.bullet.y + 150.0 * scale >= frame.height() as f32
+    } else {
+        name.bullet.x + 239.0 * scale >= frame.width() as f32
+            || super::tooltip::stat_lines(frame, name).last().is_some_and(|line| line.bottom() + 18.0 * scale >= frame.height() as f32)
+    };
+    if clamped {
         return None;
     }
     let x = ((name.bullet.x + name.bullet.w / 2.0) - start as f32) / scale - (FIRST_SLOT.0 as f32 + 18.0);
@@ -679,16 +688,40 @@ pub(crate) mod tests {
             lines: Vec::new(),
             amber: false,
         };
-        assert_eq!(hovered_equip_slot(&frame, &inventory, &name_at(0, 15)), Some(1));
-        assert_eq!(hovered_equip_slot(&frame, &inventory, &name_at(1, 15)), Some(6));
-        assert_eq!(hovered_equip_slot(&frame, &inventory, &name_at(2, 15)), None);
-        assert_eq!(hovered_equip_slot(&other, &inventory, &name_at(0, 15)), None);
+        assert_eq!(hovered_slot(&frame, &inventory, &name_at(0, 15), false), Some(1));
+        assert_eq!(hovered_slot(&frame, &inventory, &name_at(1, 15), false), Some(6));
+        assert_eq!(hovered_slot(&frame, &inventory, &name_at(2, 15), false), None);
+        assert_eq!(hovered_slot(&other, &inventory, &name_at(0, 15), false), None);
         // On the slot's edge, or a little past it: still that slot.
-        assert_eq!(hovered_equip_slot(&frame, &inventory, &name_at(0, 2)), Some(1));
-        assert_eq!(hovered_equip_slot(&frame, &inventory, &name_at(1, 32)), Some(6));
+        assert_eq!(hovered_slot(&frame, &inventory, &name_at(0, 2), false), Some(1));
+        assert_eq!(hovered_slot(&frame, &inventory, &name_at(1, 32), false), Some(6));
         // The tooltip over the scrollbar: the thumb is taken to be where it was.
         let (covered, _) = window(1, 0, &[(1, [201, 65, 50], None), (6, [201, 65, 50], None)]);
-        assert_eq!(hovered_equip_slot(&covered, &inventory, &name_at(1, 15)), Some(6));
+        assert_eq!(hovered_slot(&covered, &inventory, &name_at(1, 15), false), Some(6));
+    }
+
+    #[test]
+    fn a_scroll_tooltip_points_into_its_slot_on_the_use_tab() {
+        let (mut frame, (start, top)) = window(1, 1, &[(1, [220, 180, 60], Some("1")), (6, [220, 180, 60], Some("3"))]);
+        thumb(&mut frame, start, top, 0);
+        let inventory = read_video(&frame).unwrap();
+        assert_eq!(inventory.tab, Some(Tab::Use));
+        let name_at = |row: u32| super::super::tooltip::NameLines {
+            bullet: Rect::new(
+                (start + FIRST_SLOT.0 + SLOT_STEP.0 + 15 + 18) as f32 - 2.5,
+                (top + FIRST_SLOT.1 + row * SLOT_STEP.1 + 15 + 40) as f32 - 2.5,
+                5.0, 5.0,
+            ),
+            unit: 1.0,
+            lines: Vec::new(),
+            amber: false,
+        };
+        assert_eq!(hovered_slot(&frame, &inventory, &name_at(0), true), Some(1));
+        assert_eq!(hovered_slot(&frame, &inventory, &name_at(1), true), Some(6));
+        // With the Etc tab open, the Use tab read is not the one pointed into.
+        let (mut etc, _) = window(1, 3, &[(1, [220, 180, 60], Some("1")), (6, [220, 180, 60], Some("3"))]);
+        thumb(&mut etc, start, top, 0);
+        assert_eq!(hovered_slot(&etc, &inventory, &name_at(0), true), None);
     }
 
     #[test]
@@ -750,5 +783,39 @@ pub(crate) mod tests {
         watch.settled(tab(200, "27"));
         assert!(watch.settled(None).is_none());
         assert!(watch.settled(tab(200, "27")).is_none(), "opened again: seen once");
+    }
+
+    /// Hovered items in saved frames beside the repository (`test-screenshots`, never committed):
+    /// prints, for each, the tab read and where its tooltip puts the cursor, in slots.
+    #[test]
+    #[ignore = "needs local frames"]
+    fn local_hover_frames() {
+        let root = std::env::var("LEAFLINE_FRAMES").unwrap_or_else(|_| "../../test-screenshots".into());
+        let list = std::env::var("LEAFLINE_FRAME_LIST").unwrap_or_default();
+        for path in list.split(';').filter(|p| !p.is_empty()) {
+            let Ok(image) = image::open(std::path::Path::new(&root).join(path)) else {
+                println!("{path}: can't open");
+                continue;
+            };
+            let frame = image.to_rgba8();
+            for name in super::super::tooltip::name_lines(&frame) {
+                println!("{path}: bullet centre ({:.1}, {:.1}) unit {:.2}", name.bullet.x + name.bullet.w / 2.0, name.bullet.center_y(), name.unit);
+            }
+            let bag = read(&frame).or_else(|| read_video(&frame));
+            let Some(bag) = bag else {
+                println!("{path}: no window");
+                continue;
+            };
+            let cell = (bag.window.w / (TOP_LINE + 2 * CORNER) as f32).round();
+            let (start, top) = (bag.window.x + CORNER as f32 * cell, bag.window.y);
+            for name in super::super::tooltip::name_lines(&frame) {
+                let x = ((name.bullet.x + name.bullet.w / 2.0) - start) / cell - FIRST_SLOT.0 as f32;
+                let y = (name.bullet.center_y() - top) / cell - FIRST_SLOT.1 as f32;
+                println!(
+                    "{path}: tab {:?} scroll {:?} cell {cell} unit {:.2} bullet-from-first-slot ({x:.1}, {y:.1}) units -> slot {:?}",
+                    bag.tab, bag.scroll, name.unit, hovered_slot(&frame, &bag, &name, true)
+                );
+            }
+        }
     }
 }

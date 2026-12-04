@@ -97,6 +97,18 @@ pub struct BagItem {
     pub keep: Vec<Keep>,
     /// Quests that ask for it, for the window to check against the ones being done.
     pub wanted_by: Vec<QuestAsk>,
+    /// Each item drawn the same, when there are several: a hovered copy names which it is.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub alike: Vec<Alike>,
+}
+
+/// One of the items a slot's picture may be, with what an NPC pays for one.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Alike {
+    pub id: u32,
+    pub name: String,
+    pub price: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -221,6 +233,11 @@ pub fn name_items(h: &dyn Host, pictures: &dyn Pictures, read: &BagRead, wide: b
                 .flat_map(|id| facts.wanted_by.get(id).into_iter().flatten())
                 .map(|(id, name)| QuestAsk { id: *id, name: name.clone() })
                 .collect(),
+            alike: if records.len() > 1 {
+                records.iter().map(|r| Alike { id: r.id, name: r.name.clone(), price: r.price }).collect()
+            } else {
+                Vec::new()
+            },
         });
     }
     Ok(check)

@@ -1435,6 +1435,8 @@ export interface BagItem {
   keep: BagKeep[];
   /** Quests that ask for it. */
   wantedBy: { id: number; name: string }[];
+  /** Each item drawn the same, when there are several: a hovered copy names which it is. */
+  alike?: { id: number; name: string; price: number | null }[];
 }
 
 export interface BagCheck {

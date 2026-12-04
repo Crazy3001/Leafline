@@ -266,7 +266,7 @@
                         {:else}
                           <CircleHelp size={21} />
                         {/if}
-                        {#if cell.copy}<span class="read-dot" title="Stats read in game"><ScanLine size={11} /></span>{/if}
+                        {#if cell.copy}<span class="read-dot" title="Read in game"><ScanLine size={11} /></span>{/if}
                         {#if slot.advice && slot.advice.verdict !== "sell"}<span class="mark"></span>{/if}
                       </button>
                     {:else}
@@ -283,12 +283,8 @@
               {block.rows.length} rows read. To add more, scroll in game, then move the cursor off the slots.
             </p>
             <p class="hint">
-              {#if tab === "equip"}
-                <ScanLine size={12} /> marks gear whose stats were read: rest the cursor on it in game. A tooltip pushed
-                against the edge of the screen can’t be tied to its slot; it still shows on the item card.
-              {:else}
-                Only gear in the Equip tab is read onto its slot. Hovering other items shows them on the item card.
-              {/if}
+              <ScanLine size={12} /> marks {tab === "equip" ? "gear whose stats were read" : "an item read from its tooltip"}: rest the cursor on it
+              in game. A tooltip pushed against the edge of the screen can’t be tied to its slot; it still shows on the item card.
             </p>
           </Card>
 
@@ -313,7 +309,7 @@
               {/if}
               {#if item.ids.length > 1 && !active.cell.copy}
                 <p class="hint">
-                  {item.ids.length} items share this picture{tab === "equip" ? ". Hover it in game to tell which." : ", so the first match is shown."}
+                  {item.ids.length} items share this picture. Hover it in game to tell which.
                 </p>
               {/if}
               {#if item.untradable}<p class="hint">Can’t be traded.</p>{/if}
@@ -354,7 +350,7 @@
                             onfocus={() => (hovered = slot.key)} onblur={() => (hovered = null)} onclick={() => pick(slot)}></button>
                           <span class="icon"><Pic kind="item" id={item.ids[0]} size={24} /></span>
                           <div class="what">
-                            <span><Ref kind="item" id={item.ids[0]} name={item.name} icon={false} />{#if item.ids.length > 1}<span class="muted"> or look-alike</span>{/if}</span>
+                            <span><Ref kind="item" id={item.ids[0]} name={item.name} icon={false} />{#if item.ids.length > 1 && !slot.cell!.copy}<span class="muted"> or look-alike</span>{/if}</span>
                             {#if group.id !== "sell"}<span class="why">{slot.advice!.why.join(", ")}</span>{/if}
                           </div>
                           <span class="count">×{formatNumber(item.count)}{#if eachPrice(slot)}<span class="each">{eachPrice(slot)} each</span>{/if}</span>

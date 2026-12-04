@@ -435,7 +435,7 @@ async function keepWindows(reads: WindowReads) {
   const desk = page.route.id === "/desk";
   const readBag = async (bag: NonNullable<WindowReads["bag"]>) =>
     run("bag check", "check_bag", { bag, ...(await fetchBagPictures({ bag })) });
-  if (desk && reads.equip) void emit("inventory-slot", reads.equip);
+  if (desk && reads.slot) void emit("inventory-slot", reads.slot);
   if (desk && reads.bag) {
     const bag = reads.bag;
     bagChecks = bagChecks.then(() => readBag(bag));

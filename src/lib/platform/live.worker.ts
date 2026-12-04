@@ -67,7 +67,8 @@ export interface ReadingChoice {
 export interface WindowReads {
   character?: unknown;
   bag?: { readId?: number; scroll?: number };
-  equip?: BagSlotRead;
+  /** An item hovered in the bag, tied to its slot: gear with its stats, or a plain item by name. */
+  slot?: BagSlotRead;
   questLog?: { name: string; reading: unknown; fresh: boolean };
   /** The character's look, only ever their own (the window's name matched the HUD's). */
   look?: { name: string; png: string; width: number; height: number };

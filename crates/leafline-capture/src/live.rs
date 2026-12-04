@@ -80,8 +80,9 @@ pub struct WindowReads {
     /// The Item Inventory's open tab, for sell or keep.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bag: Option<SeenBag>,
+    /// An item hovered in the inventory tab last read: this very copy, on its slot.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub equip: Option<SlotTooltip>,
+    pub slot: Option<SlotTooltip>,
     /// The Quest window, for the character's quest log.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub quest_log: Option<QuestLogSeen>,
@@ -101,7 +102,7 @@ impl WindowReads {
     pub fn is_empty(&self) -> bool {
         self.character.is_none()
             && self.bag.is_none()
-            && self.equip.is_none()
+            && self.slot.is_none()
             && self.quest_log.is_none()
             && self.look.is_none()
             && self.worn.is_none()
@@ -202,7 +203,8 @@ struct Windows {
     character: character::Watch,
     /// The inventory tab last seen, and the one last handed over.
     bag: inventory::TabWatch,
-    equip: Option<(u64, inventory::Inventory)>,
+    /// The tab last read, with its read id: a hovered item is put on its slot.
+    shown: Option<(u64, inventory::Inventory)>,
     quest_log: questlog::Watch,
     quest_closed: u32,
     quest_fresh: bool,
@@ -351,7 +353,7 @@ impl LiveReader {
     pub fn reset(&mut self) {
         self.quests = QuestTitles::default();
         self.pickups.reset();
-        self.windows.equip = None;
+        self.windows.shown = None;
         self.windows.bag = inventory::TabWatch::default();
         self.tracker = SessionTracker::new(config(self.idle_after));
         self.tracker.set_held(self.held);
@@ -525,6 +527,15 @@ impl LiveReader {
             }
             // A new copy of the same item may differ, so its card starts again from the name.
             let items: Vec<ItemTooltip> = named.iter().map(|(item, _)| item.clone()).collect();
+            // An item with no stats (a scroll, a potion) is read whole by its name: the hovered one
+            // goes on its slot now, which tells apart items drawn alike.
+            if let Some((read_id, bag)) = &self.windows.shown
+                && let Some((item, drawn)) = named.first().filter(|(item, _)| item.plain)
+                && let Some(found) = catalog.item_like(&item.name, None)
+                && let Some(slot) = inventory::hovered_slot(frame, bag, drawn, true)
+            {
+                self.windows.reads.slot = Some(SlotTooltip { read_id: *read_id, slot, item: item.clone(), id: Some(found.id) });
+            }
             hover.stats_for = named.into_iter().filter(|(item, _)| !item.plain).map(|(_, drawn)| drawn).collect();
             self.items_changed |= !same_items(&items, &self.items);
             self.items = items;
@@ -541,14 +552,14 @@ impl LiveReader {
             .filter_map(|drawn| Some((self.items.iter().find(|t| (t.panel.x - at(&drawn)).abs() < 1.0)?.clone(), drawn)))
             .collect();
         self.tooltips.fill_stats(recogniser, catalog, frame, &mut pairs);
-        if let Some((read_id, bag)) = &self.windows.equip
+        if let Some((read_id, bag)) = &self.windows.shown
             && let Some((item, drawn)) = pairs.first()
             && self.items.first().is_some_and(|first| first.panel.x == item.panel.x)
             && (!item.stats.is_empty() || item.remaining_enhancements.is_some())
-            && let Some(slot) = inventory::hovered_equip_slot(frame, bag, drawn)
+            && let Some(slot) = inventory::hovered_slot(frame, bag, drawn, false)
         {
             let id = catalog.item_like(&item.name, None).map(|found| found.id);
-            self.windows.reads.equip = Some(SlotTooltip { read_id: *read_id, slot, item: item.clone(), id });
+            self.windows.reads.slot = Some(SlotTooltip { read_id: *read_id, slot, item: item.clone(), id });
         }
         if self.choice.worn
             && let Some(window) = &self.windows.worn.last
@@ -597,7 +608,7 @@ impl LiveReader {
         }
         if !bag {
             self.windows.bag = inventory::TabWatch::default();
-            self.windows.equip = None;
+            self.windows.shown = None;
         }
         if !look {
             self.windows.look = charinfo::LookWatch::default();
@@ -643,14 +654,14 @@ impl LiveReader {
         }
         if self.choice.bag && !tooltip_shown {
             let view = inventory::read_video(frame);
-            // The kept Equip view stays while the cursor moves over its slots (a picture changed,
-            // the slots and scroll as they were); hovers between two items would lose it otherwise.
-            if let Some((_, kept)) = self.windows.equip.as_mut() {
+            // The kept view stays while the cursor moves over its slots (a picture changed, the
+            // slots and scroll as they were); hovers between two items would lose it otherwise.
+            if let Some((_, kept)) = self.windows.shown.as_mut() {
                 if let Some(view) = view.as_ref().filter(|view| inventory::same_view(kept, view)) {
                     kept.window = view.window;
                     kept.scroll = view.scroll.or(kept.scroll);
                 } else {
-                    self.windows.equip = None;
+                    self.windows.shown = None;
                     self.windows.bag = inventory::TabWatch::default();
                 }
             }
@@ -660,8 +671,8 @@ impl LiveReader {
                 bag.read_id = Some(read_id);
                 self.windows.reads.bag = Some(bag);
                 self.sight.saw(Reader::Inventory, at);
-                if seen.tab == Some(inventory::Tab::Equip) {
-                    self.windows.equip = Some((read_id, seen.clone()));
+                if seen.tab.is_some() {
+                    self.windows.shown = Some((read_id, seen.clone()));
                 }
                 self.windows.bag.checked(seen);
             }

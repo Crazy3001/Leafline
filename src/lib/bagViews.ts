@@ -46,11 +46,22 @@ export function copyFits(item: BagItem, copy: { item: { name: string }; id?: num
   return bareName(copy.item.name) === bareName(item.name) || (copy.id != null && item.ids.includes(copy.id));
 }
 
+/**
+ * The item a hovered copy says a slot holds, among those drawn alike: its own name and NPC price
+ * in place of the first match's and the range. What says to keep any of them still holds.
+ */
+export function narrowed(item: BagItem, copy: SlotCopy | null): BagItem {
+  if (!copy || !item.alike?.length) return item;
+  const one = item.alike.find((alike) => alike.id === copy.id) ?? item.alike.find((alike) => bareName(alike.name) === bareName(copy.item.name));
+  return one ? { ...item, name: one.name, price: one.price, priceRange: null } : item;
+}
+
 function cellOf(view: BagCheck, slot: number): BagCell | null {
-  const item = view.items.find((found) => found.slot === slot) ?? null;
-  if (!item && !view.unknown.includes(slot)) return null;
-  const copy = view.reads?.[slot] ?? null;
-  return { view, slot, item, copy: copy && (!item || copyFits(item, copy)) ? copy : null };
+  const found = view.items.find((found) => found.slot === slot) ?? null;
+  if (!found && !view.unknown.includes(slot)) return null;
+  const read = view.reads?.[slot] ?? null;
+  const copy = read && (!found || copyFits(found, read)) ? read : null;
+  return { view, slot, item: found && narrowed(found, copy), copy };
 }
 
 const rowsOf = (view: BagCheck) =>
@@ -105,7 +116,9 @@ function fit(rows: BagBlock["rows"], anchors: Anchor[], view: BagCheck): number 
 function merged(newer: BagCell | null, older: BagCell | null): BagCell | null {
   if (!newer || !older) return newer;
   if (!newer.item && older.item) return older;
-  if (!newer.copy && older.copy && newer.item && older.item?.name === newer.item.name) return { ...newer, copy: older.copy };
+  if (!newer.copy && older.copy && newer.item && older.item?.ids[0] === newer.item.ids[0]) {
+    return { ...newer, item: narrowed(newer.item, older.copy), copy: older.copy };
+  }
   return newer;
 }
 
