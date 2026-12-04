@@ -33,7 +33,7 @@
 
   const GROUPS: { id: Verdict; title: string; about: string }[] = [
     { id: "sell", title: "Sell", about: "Nothing here says to keep these." },
-    { id: "check", title: "Check first", about: "May be worth more than an NPC pays, or the price isn't known." },
+    { id: "check", title: "Check first", about: "Each says why: gear to compare, wanted by a quest, or the NPC price varies." },
     { id: "keep", title: "Keep", about: "Quests, crafting, your build, tracked items, scrolls and supplies." },
   ];
 
@@ -621,7 +621,11 @@
   .totals div { display: grid; gap: 2px; }
   .totals strong { font-size: 1.35rem; font-variant-numeric: tabular-nums; }
 
-  section { margin-top: var(--space-3); }
+  /* Capped so a wide window doesn't push the price far from the name. */
+  section {
+    margin-top: var(--space-3);
+    max-width: 34rem;
+  }
 
   h4 {
     display: flex;
