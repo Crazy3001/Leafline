@@ -3,7 +3,7 @@
 // tracked items and the quests they are doing are added.
 
 import { backend } from "./api";
-import { carryReads, copyFits, positionKey } from "./bagViews";
+import { SAME_SCROLL, carryReads, copyFits, positionKey } from "./bagViews";
 import { characters } from "./characters.svelte";
 import { live } from "./readings.svelte";
 import { questLog } from "./questlog.svelte";
@@ -23,9 +23,24 @@ export const bag = $state<{
   knownTab: BagTab | null;
   /** The player closed the kept one. */
   knownClosed: boolean;
-  /** The slot whose hovered copy arrived last. */
-  lastCopy: { readId: number; slot: number } | null;
+  /** The slot whose hovered copy arrived last, and where it is. */
+  lastCopy: CopyPlace | null;
 }>({ check: null, seq: 0, known: [], recent: [], knownTab: null, knownClosed: false, lastCopy: null });
+
+/** Where a hovered copy was read: the character's tab, how far it was scrolled, and the slot. */
+export type CopyPlace = Pick<BagSlotRead, "tab" | "scroll" | "character" | "slot">;
+
+/**
+ * Whether `view` shows the place a hovered copy was read at: the same tab of the same character,
+ * scrolled as far (thumb offsets this close are one position, as the reader takes them).
+ */
+export function atPlace(view: BagCheck, place: Omit<CopyPlace, "slot">): boolean {
+  return (
+    view.tab === place.tab &&
+    (place.character == null || characterKey(view.character) === characterKey(place.character)) &&
+    Math.abs((view.scroll ?? 0) - (place.scroll ?? 0)) <= SAME_SCROLL
+  );
+}
 
 const same = (a: string | null | undefined, b: string | null | undefined) =>
   a != null && b != null && a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -145,9 +160,11 @@ const sameTabOf = (a: BagCheck, b: BagCheck) => a.tab === b.tab && characterKey(
 
 function rememberCheck(check: BagCheck) {
   if (!check.tab || check.busy || check.problem) return;
-  const before = bag.recent.find((view) => sameTabOf(view, check) && view.scroll === check.scroll);
+  const before = bag.recent.find((view) => sameTabOf(view, check) && Math.abs((view.scroll ?? 0) - (check.scroll ?? 0)) <= SAME_SCROLL);
   const next: BagCheck = { ...check, reads: before ? carryReads(before, check) : check.reads };
-  for (const read of waiting.filter((read) => read.readId === next.readId)) putCopy(next, read);
+  // Copies hovered here a moment ago, whichever read they were placed by; the oldest first, so the newest stands.
+  const now = Math.floor(Date.now() / 1000);
+  for (const read of waiting.filter((read) => (read.readId != null && read.readId === next.readId) || (now - read.at <= WAIT_SECONDS && atPlace(next, read)))) putCopy(next, read);
   // A tab read empty from its top has nothing further down either.
   const empty = !next.items.length && !next.unknown.length && !next.scroll;
   let ofTab = 0;
@@ -165,9 +182,11 @@ export function forgetViews(views: BagCheck[]) {
   storeViews();
 }
 
-/** Hovered copies that arrived before the check of their view was done. */
+/** Hovered copies lately, for the checks of their place still under way. */
 const waiting: (BagSlotRead & { at: number })[] = [];
 const WAITING = 32;
+/** A check of a place takes the copies hovered there this many seconds before it arrived. */
+const WAIT_SECONDS = 30;
 
 /**
  * Puts a hovered copy on its slot of `view`. The tooltip outranks the picture: a copy that isn't
@@ -187,9 +206,10 @@ function keepSlotRead(payload: BagSlotRead) {
   const read = { ...payload, at: Math.floor(Date.now() / 1000) };
   waiting.push(read);
   if (waiting.length > WAITING) waiting.shift();
-  const view = bag.recent.find((view) => view.readId === read.readId);
+  // The view it was placed by, else the newest of its place (the views are kept newest first).
+  const view = (read.readId != null && bag.recent.find((view) => view.readId === read.readId)) || bag.recent.find((view) => atPlace(view, read));
   if (view && putCopy(view, read)) storeViews();
-  bag.lastCopy = { readId: read.readId, slot: read.slot };
+  bag.lastCopy = { tab: read.tab, scroll: read.scroll, character: read.character, slot: read.slot };
 }
 
 export type Verdict = "sell" | "check" | "keep";

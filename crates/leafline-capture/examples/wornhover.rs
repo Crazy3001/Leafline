@@ -39,7 +39,9 @@ fn main() {
             println!("{what}: windows {}", serde_json::to_string(&reads).unwrap_or_default().chars().take(600).collect::<String>());
         }
     };
-    for _ in 0..3 {
+    // WORNHOVER_CLEAR=n: how many clear reads come before the hover (0: none).
+    let clears: u32 = std::env::var("WORNHOVER_CLEAR").ok().and_then(|n| n.parse().ok()).unwrap_or(3);
+    for _ in 0..clears {
         live.read(&clear, at);
         report(&mut live, "clear read");
         at += 1.0;

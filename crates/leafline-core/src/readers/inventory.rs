@@ -107,6 +107,20 @@ pub struct SlotPicture {
 }
 
 impl SlotPicture {
+    /// Whether `other` is this picture through a video's noise, leaving out what either's count
+    /// covers: the same item, whatever its count.
+    pub fn alike(&self, other: &SlotPicture) -> bool {
+        let (mut total, mut seen) = (0u32, 0u32);
+        for (i, (p, q)) in self.pixels.iter().zip(&other.pixels).enumerate() {
+            if self.hidden.get(i).copied().unwrap_or(false) || other.hidden.get(i).copied().unwrap_or(false) {
+                continue;
+            }
+            total += p.iter().zip(q).map(|(a, b)| u32::from(a.abs_diff(*b))).sum::<u32>();
+            seen += 3;
+        }
+        self.pixels.len() == other.pixels.len() && seen > 0 && total as f32 / seen as f32 <= SAME_SLOT
+    }
+
     pub fn get(&self, x: u32, y: u32) -> [u8; 3] {
         self.pixels[(y * SLOT_SIZE + x) as usize]
     }
@@ -185,6 +199,11 @@ impl TabWatch {
         self.settled(read(frame))
     }
 
+    /// The tab as the last read found it, settled or not.
+    pub fn seen(&self) -> Option<&Inventory> {
+        self.seen.as_ref()
+    }
+
     /// The tab [`TabWatch::settled`] gave is being checked. One not marked (a check was under way)
     /// is given again at the next read.
     pub fn checked(&mut self, tab: Inventory) {
@@ -214,6 +233,26 @@ pub fn read_video(frame: &Frame) -> Option<Inventory> {
         .into_iter()
         .filter_map(|found| read_video_at(frame, found))
         .find(|inventory| inventory.tab.is_some())
+}
+
+/// [`read_video`] for a window known to stand at `window` (as an earlier read found it), when
+/// something drawn over it hides what finding it needs: an item tooltip over the meso box, as
+/// hovering the bottom rows gives. Only its top line has to show where it was, and a tab open.
+pub fn read_video_where(frame: &Frame, window: Rect) -> Option<Inventory> {
+    if window.x < 0.0 || window.y < 0.0 {
+        return None;
+    }
+    let cell = ((window.w / (TOP_LINE + 2 * CORNER) as f32).round() as u32).clamp(1, MAX_CELL);
+    let (start, top) = (window.x.round() as u32 + CORNER * cell, window.y.round() as u32);
+    let line = TOP_LINE * cell;
+    let whole = (top.saturating_sub(1)..=top + cell).any(|y| {
+        let white = (start..start + line).filter(|&x| is_near_white(frame, x, y)).count() as u32;
+        white * 10 >= line * 9
+    });
+    if !whole {
+        return None;
+    }
+    read_video_at(frame, (start, top, cell)).filter(|inventory| inventory.tab.is_some())
 }
 
 fn read_video_at(frame: &Frame, (start, top, cell): (u32, u32, u32)) -> Option<Inventory> {

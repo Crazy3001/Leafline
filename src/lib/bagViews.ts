@@ -33,7 +33,7 @@ const LEAST_ALIKE = 3;
 /** One slot may differ (a new pickup, a stack used up) for each this many that agree. */
 const ALIKE_PER_CHANGE = 8;
 /** Scroll thumb offsets this close are the same position. */
-const SAME_SCROLL = 3;
+export const SAME_SCROLL = 3;
 
 export const positionKey = (view: BagCheck) => `${view.tab}:${view.scroll ?? "unknown"}`;
 

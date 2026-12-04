@@ -1510,7 +1510,12 @@ export interface SlotFacts {
 }
 
 export interface BagSlotRead {
-  readId: number;
+  /** The view handed over that placed it, when one did. */
+  readId?: number;
+  /** Where the slot is: the tab, how far it was scrolled, and whose it is. */
+  tab: BagTab | null;
+  scroll?: number;
+  character?: string;
   slot: number;
   item: ItemTooltip;
   id?: number;

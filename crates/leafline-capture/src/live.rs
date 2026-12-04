@@ -173,7 +173,16 @@ fn same_worn(a: &EquipWindow, b: &EquipWindow) -> bool {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SlotTooltip {
-    pub read_id: u64,
+    /// The view handed over that the slot is in, when it is one of them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub read_id: Option<u64>,
+    /// Where the slot is: the page puts the copy on its view of this tab and scroll, whichever
+    /// read it came from, or on the next one there.
+    pub tab: Option<inventory::Tab>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scroll: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub character: Option<String>,
     pub slot: u32,
     pub item: ItemTooltip,
     /// The item the name means in the data: the slot's picture may stand for several.
@@ -245,6 +254,8 @@ struct Windows {
     /// `shown` was read under a tooltip right after a scroll, so a hover held on straight away
     /// has a view to land on; not handed over until a clean read, which then keeps its read id.
     provisional: bool,
+    /// When the tab was last followed (a full read or a look).
+    followed_at: f64,
     quest_log: questlog::Watch,
     quest_closed: u32,
     quest_fresh: bool,
@@ -259,8 +270,86 @@ struct Windows {
 /// newest of those handed over that is still where it was, scrolled as it was. The kept one is let
 /// go now and then (a read that came out otherwise) and comes back only once the tab reads the
 /// same twice clear of tooltips, which hovering from item to item rarely gives.
-fn hovered_in(windows: &Windows, frame: &Frame, drawn: &NameLines, plain: bool) -> Option<(u64, u32)> {
-    windows.shown.iter().chain(&windows.handed).find_map(|(id, bag)| Some((*id, inventory::hovered_slot(frame, bag, drawn, plain)?)))
+///
+/// With none of them where the window stands now (the tab not settled yet, the cursor never still
+/// long enough), the window is read as it shows under the tooltip: its tab, and its scroll from the
+/// thumb or, with the tooltip over the thumb, from a kept view of the tab at the same place.
+fn hovered_in(windows: &Windows, frame: &Frame, drawn: &NameLines, plain: bool) -> Option<Placed> {
+    let kept = || windows.shown.iter().chain(&windows.handed);
+    kept()
+        .find_map(|(id, bag)| {
+            Some(Placed { read_id: Some(*id), slot: inventory::hovered_slot(frame, bag, drawn, plain)?, tab: bag.tab, scroll: bag.scroll })
+        })
+        .or_else(|| {
+            // Every view of the window known, the last read first even if it hasn't settled.
+            let known = || windows.bag.seen().into_iter().chain(kept().map(|(_, bag)| bag));
+            let mut now = inventory::read_video(frame)
+                .filter(|view| view.tab.is_some())
+                .or_else(|| known().find_map(|bag| inventory::read_video_where(frame, bag.window)))?;
+            if now.scroll.is_none() {
+                let near = |a: f32, b: f32| (a - b).abs() <= 8.0;
+                now.scroll = known()
+                    .filter(|bag| bag.scroll.is_some())
+                    .find(|bag| bag.tab == now.tab && near(bag.window.x, now.window.x) && near(bag.window.y, now.window.y))?
+                    .scroll;
+            }
+            now.scroll?;
+            Some(Placed { read_id: None, slot: inventory::hovered_slot(frame, &now, drawn, plain)?, tab: now.tab, scroll: now.scroll })
+        })
+}
+
+/// Where a hovered item stands: its slot, in which tab at which scroll, and the view handed over
+/// it was found in, if any.
+struct Placed {
+    read_id: Option<u64>,
+    slot: u32,
+    tab: Option<inventory::Tab>,
+    scroll: Option<u32>,
+}
+
+/// A hovered item read but not yet put on a slot: no view of the window could be found when it
+/// was read. Tried again at each look while the tooltip stays.
+struct Unplaced {
+    item: ItemTooltip,
+    id: Option<u32>,
+    facts: Option<SlotFacts>,
+    drawn: NameLines,
+    plain: bool,
+}
+
+/// Seconds between following the bag on looks.
+const FOLLOW_BAG_EVERY: f64 = 0.45;
+
+/// Looks given to placing a hover before it is left as read only: an item tooltip over another
+/// window (the Equipment window, a shop) never stands over a bag slot.
+const PLACE_TRIES: u32 = 8;
+
+/// Puts the first of the hover's items still to place that stands over a bag slot on it.
+fn place(hover: &mut Hover, windows: &mut Windows, frame: &Frame) {
+    if hover.unplaced.is_empty() || hover.place_tries >= PLACE_TRIES {
+        return;
+    }
+    hover.place_tries += 1;
+    let found = hover.unplaced.iter().enumerate().find_map(|(i, item)| Some((i, hovered_in(windows, frame, &item.drawn, item.plain)?)));
+    if let Some((i, placed)) = found {
+        windows.reads.slot = Some(hover.unplaced[i].on(placed, windows.who.0.clone()));
+        hover.unplaced.clear();
+    }
+}
+
+impl Unplaced {
+    fn on(&self, placed: Placed, character: Option<String>) -> SlotTooltip {
+        SlotTooltip {
+            read_id: placed.read_id,
+            tab: placed.tab,
+            scroll: placed.scroll,
+            character,
+            slot: placed.slot,
+            item: self.item.clone(),
+            id: self.id,
+            facts: self.facts.clone(),
+        }
+    }
 }
 
 pub struct LiveReader {
@@ -505,7 +594,13 @@ impl LiveReader {
     /// Returns whether a line arrived. The website has no OCR for the lines its font can't finish;
     /// their unknown glyphs stand as gaps that item names fill in.
     pub fn look(&mut self, frame: &Frame, at: f64) -> bool {
-        self.hover(frame, at);
+        let tooltips = self.hover(frame, at);
+        // The open tab is followed between full reads too, so it settles in half a second, not
+        // four: reading the window is cheap next to a full read.
+        if self.choice.bag && at - self.windows.followed_at >= FOLLOW_BAG_EVERY {
+            let shown = tooltips.unwrap_or_else(|| !tooltip::name_lines(frame).is_empty());
+            self.follow_bag(frame, at, shown);
+        }
         if !self.pickup_log {
             return false;
         }
@@ -547,21 +642,27 @@ impl LiveReader {
     /// what it names stays until another is read: a tooltip that doesn't settle on an item
     /// leaves the last card as it was. The names go out first; the stats, slower to read, at the
     /// next look while the tooltips are still there.
-    fn hover(&mut self, frame: &Frame, at: f64) {
+    /// Gives back whether tooltips showed, when it looked.
+    fn hover(&mut self, frame: &Frame, at: f64) -> Option<bool> {
         if !self.item_tooltips || self.recogniser.is_none() || self.catalog.is_none() {
-            return;
+            return None;
         }
         let found = tooltip::name_lines(frame);
         if found.is_empty() {
             self.hover = None;
-            return;
+            return Some(false);
         }
+        self.hover_more(frame, at, found);
+        Some(true)
+    }
+
+    fn hover_more(&mut self, frame: &Frame, at: f64, found: Vec<NameLines>) {
         let places: Vec<Rect> = found.iter().map(|n| n.bullet).collect();
         let (Some(recogniser), Some(catalog)) = (self.recogniser.as_deref(), self.catalog.as_ref()) else { return };
         let hover = match &mut self.hover {
             Some(hover) if same_places(&hover.places, &places) => hover,
             _ => {
-                self.hover = Some(Hover { places, since: at, read: false, stats_for: Vec::new() });
+                self.hover = Some(Hover { places, since: at, read: false, stats_for: Vec::new(), unplaced: Vec::new(), place_tries: 0 });
                 return;
             }
         };
@@ -579,18 +680,23 @@ impl LiveReader {
             // An item with no stats (a scroll, a potion) is read whole by its name: the hovered one
             // goes on its slot now, which tells apart items drawn alike.
             // Any of the tooltips may be the hovered one: the one standing over a bag slot is.
-            if let Some((item, found, (read_id, slot))) = named.iter().filter(|(item, _)| item.plain).find_map(|(item, drawn)| {
-                let found = catalog.item_like(&item.name, None)?;
-                Some((item, found, hovered_in(&self.windows, frame, drawn, true)?))
-            }) {
-                self.windows.reads.slot =
-                    Some(SlotTooltip { read_id, slot, item: item.clone(), id: Some(found.id), facts: Some(SlotFacts::of(found)) });
-            }
+            let plain: Vec<Unplaced> = named
+                .iter()
+                .filter(|(item, _)| item.plain)
+                .filter_map(|(item, drawn)| {
+                    let found = catalog.item_like(&item.name, None)?;
+                    Some(Unplaced { item: item.clone(), id: Some(found.id), facts: Some(SlotFacts::of(found)), drawn: drawn.clone(), plain: true })
+                })
+                .collect();
+            hover.unplaced = plain;
+            hover.place_tries = 0;
+            place(hover, &mut self.windows, frame);
             hover.stats_for = named.into_iter().filter(|(item, _)| !item.plain).map(|(_, drawn)| drawn).collect();
             self.items_changed |= !same_items(&items, &self.items);
             self.items = items;
             return;
         }
+        place(hover, &mut self.windows, frame);
         if hover.stats_for.is_empty() {
             return;
         }
@@ -604,19 +710,18 @@ impl LiveReader {
         self.tooltips.fill_stats(recogniser, catalog, frame, &mut pairs);
         // Gear shows the worn piece beside the hovered one, often with its name at the same
         // height, so the hovered one is whichever stands over a bag slot, not the first read.
-        if let Some((item, (read_id, slot))) = pairs
+        let gear: Vec<Unplaced> = pairs
             .iter()
             .filter(|(item, _)| !item.stats.is_empty() || item.remaining_enhancements.is_some())
-            .find_map(|(item, drawn)| Some((item, hovered_in(&self.windows, frame, drawn, false)?)))
-        {
-            let found = catalog.item_like(&item.name, None);
-            self.windows.reads.slot = Some(SlotTooltip {
-                read_id,
-                slot,
-                item: item.clone(),
-                id: found.map(|found| found.id),
-                facts: found.map(SlotFacts::of),
-            });
+            .map(|(item, drawn)| {
+                let found = catalog.item_like(&item.name, None);
+                Unplaced { item: item.clone(), id: found.map(|found| found.id), facts: found.map(SlotFacts::of), drawn: drawn.clone(), plain: false }
+            })
+            .collect();
+        if let Some(hover) = self.hover.as_mut() {
+            hover.unplaced = gear;
+            hover.place_tries = 0;
+            place(hover, &mut self.windows, frame);
         }
         if self.choice.worn
             && let Some(window) = &self.windows.worn.last
@@ -710,6 +815,45 @@ impl LiveReader {
                 self.sight.saw(Reader::CharacterWindows, at);
             }
         }
+        if self.choice.bag {
+            self.follow_bag(frame, at, tooltip_shown);
+        }
+        if self.choice.look {
+            // Only the player's own window is cut out (the name under the picture must be the
+            // HUD's); another player's gives nothing, and nothing of it is kept.
+            let portrait = name.as_deref().and_then(|own| charinfo::read(frame, analysis.hud_layout.as_ref(), own, self.text.as_ref()));
+            if let Some(kept) = self.windows.look.follow(portrait)
+                && let Some(seen) = name.as_deref().and_then(|own| kept.seen(own))
+            {
+                self.windows.reads.look = Some(seen);
+                self.sight.saw(Reader::CharacterLook, at);
+            }
+        }
+        if self.choice.quest_log && self.text.is_some() {
+            let glance = questlog::glance(frame, scale);
+            if glance.is_none() {
+                self.windows.quest_closed += 1;
+                if self.windows.quest_closed >= QUEST_WINDOW_CLOSED_AFTER {
+                    self.windows.quest_fresh = true;
+                }
+            } else {
+                self.windows.quest_closed = 0;
+            }
+            if self.windows.quest_log.settled(glance)
+                && let Some(name) = name
+                && let Some(reading) = self.read_quest_window(frame, scale)
+            {
+                let fresh = std::mem::take(&mut self.windows.quest_fresh);
+                self.windows.reads.quest_log = Some(QuestLogSeen { name, reading, fresh });
+                self.sight.saw(Reader::QuestWindow, at);
+            }
+        }
+    }
+
+    /// Follows the open inventory tab: hands it over once it has read the same twice in a row
+    /// clear of tooltips, and keeps the view a hovered item is placed on.
+    fn follow_bag(&mut self, frame: &Frame, at: f64, tooltip_shown: bool) {
+        self.windows.followed_at = at;
         // Scrolled with the cursor resting on an item: no read is free of its tooltip until it
         // moves, so the tab is read under the tooltip for the hover alone.
         if self.choice.bag
@@ -774,7 +918,7 @@ impl LiveReader {
                     _ => (at * 1000.0) as u64,
                 };
                 self.windows.provisional = false;
-                let mut bag = SeenBag::new(&seen, name.clone(), level);
+                let mut bag = SeenBag::new(&seen, self.windows.who.0.clone(), self.windows.who.1);
                 bag.read_id = Some(read_id);
                 self.windows.reads.bag = Some(bag);
                 self.sight.saw(Reader::Inventory, at);
@@ -785,36 +929,6 @@ impl LiveReader {
                     self.windows.handed.truncate(HANDED_KEPT);
                 }
                 self.windows.bag.checked(seen);
-            }
-        }
-        if self.choice.look {
-            // Only the player's own window is cut out (the name under the picture must be the
-            // HUD's); another player's gives nothing, and nothing of it is kept.
-            let portrait = name.as_deref().and_then(|own| charinfo::read(frame, analysis.hud_layout.as_ref(), own, self.text.as_ref()));
-            if let Some(kept) = self.windows.look.follow(portrait)
-                && let Some(seen) = name.as_deref().and_then(|own| kept.seen(own))
-            {
-                self.windows.reads.look = Some(seen);
-                self.sight.saw(Reader::CharacterLook, at);
-            }
-        }
-        if self.choice.quest_log && self.text.is_some() {
-            let glance = questlog::glance(frame, scale);
-            if glance.is_none() {
-                self.windows.quest_closed += 1;
-                if self.windows.quest_closed >= QUEST_WINDOW_CLOSED_AFTER {
-                    self.windows.quest_fresh = true;
-                }
-            } else {
-                self.windows.quest_closed = 0;
-            }
-            if self.windows.quest_log.settled(glance)
-                && let Some(name) = name
-                && let Some(reading) = self.read_quest_window(frame, scale)
-            {
-                let fresh = std::mem::take(&mut self.windows.quest_fresh);
-                self.windows.reads.quest_log = Some(QuestLogSeen { name, reading, fresh });
-                self.sight.saw(Reader::QuestWindow, at);
             }
         }
     }
@@ -859,6 +973,9 @@ struct Hover {
     read: bool,
     /// The equipment names read whose stats are still to be read.
     stats_for: Vec<NameLines>,
+    /// Items read that no view could place yet, and the looks spent trying.
+    unplaced: Vec<Unplaced>,
+    place_tries: u32,
 }
 
 /// A settled log line as the session counts it, as the program's live loop takes it

@@ -5,7 +5,7 @@
   import EquipmentPanel from "./EquipmentPanel.svelte";
   import Ref from "../Ref.svelte";
   import { backend } from "$lib/api";
-  import { advise, bag, forgetViews, inventoryChecks, stackValue, type Advice, type Verdict } from "$lib/bag.svelte";
+  import { advise, atPlace, bag, forgetViews, inventoryChecks, stackValue, type Advice, type Verdict } from "$lib/bag.svelte";
   import { COLUMNS, ROWS, joinViews, positionKey, signature, type BagBlock, type BagCell } from "$lib/bagViews";
   import { characters } from "$lib/characters.svelte";
   import { formatNumber } from "$lib/format";
@@ -120,7 +120,7 @@
     return same.find((s) => s.row === row && s.col === col) ?? same.find((s) => s.col === col) ?? same[0] ?? null;
   });
   const lastHovered = $derived(
-    pin ? null : (filled.find((s) => s.cell!.copy && s.cell!.view.readId === bag.lastCopy?.readId && s.cell!.slot === bag.lastCopy?.slot) ?? null),
+    pin || !bag.lastCopy ? null : (filled.find((s) => s.cell!.copy && s.cell!.slot === bag.lastCopy!.slot && atPlace(s.cell!.view, bag.lastCopy!)) ?? null),
   );
   // A slot clicked holds the card; with none, the slot the mouse is on, then the last read in game.
   const active = $derived(pickedSlot ?? filled.find((s) => s.key === hovered) ?? lastHovered);
