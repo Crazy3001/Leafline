@@ -666,7 +666,8 @@ impl LiveReader {
                 return;
             }
         };
-        if !hover.read {
+        let fresh = !hover.read;
+        if fresh {
             if at - hover.since < HOLD {
                 return;
             }
@@ -694,13 +695,17 @@ impl LiveReader {
             hover.stats_for = named.into_iter().filter(|(item, _)| !item.plain).map(|(_, drawn)| drawn).collect();
             self.items_changed |= !same_items(&items, &self.items);
             self.items = items;
-            return;
+        } else {
+            place(hover, &mut self.windows, frame);
         }
-        place(hover, &mut self.windows, frame);
+        // Gear's stats are read in the same look as its name, so its slot gets its mark a look
+        // sooner; with none read yet (the tooltip still being drawn), the next look tries again.
+        let Some(hover) = self.hover.as_mut() else { return };
         if hover.stats_for.is_empty() {
             return;
         }
         let pending = std::mem::take(&mut hover.stats_for);
+        let retry = fresh.then(|| pending.clone());
         // Each pending name with its item, as shown now (they are matched by where they stand).
         let at = |drawn: &NameLines| drawn.bullet.x - 4.0 * drawn.unit;
         let mut pairs: Vec<(ItemTooltip, NameLines)> = pending
@@ -719,6 +724,11 @@ impl LiveReader {
             })
             .collect();
         if let Some(hover) = self.hover.as_mut() {
+            if gear.is_empty()
+                && let Some(retry) = retry
+            {
+                hover.stats_for = retry;
+            }
             hover.unplaced = gear;
             hover.place_tries = 0;
             place(hover, &mut self.windows, frame);
