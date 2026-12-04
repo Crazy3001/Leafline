@@ -2,15 +2,14 @@
   // The Maps half of the Lookup tab: the map the player is on, and a search of every map in the
   // data by name, area, monster or NPC, down to a map's full card.
   import GoButton from "$lib/components/GoButton.svelte";
-  import { FilterBoxState } from "$lib/filterbox.svelte";
   import SaveSpot from "$lib/components/SaveSpot.svelte";
   import { mapPlace } from "$lib/destination.svelte";
   import { LoaderCircle } from "@lucide/svelte";
   import { untrack } from "svelte";
 
-  import Chips from "./Chips.svelte";
-  import FilterBox from "./FilterBox.svelte";
-  import KindTabs from "./KindTabs.svelte";
+  import FilterLine from "./FilterLine.svelte";
+  import LevelRange from "./LevelRange.svelte";
+  import Pick from "./Pick.svelte";
   import LookupRow from "./LookupRow.svelte";
   import LookupSplit from "./LookupSplit.svelte";
   import MobChips from "./MobChips.svelte";
@@ -27,17 +26,20 @@
   import { longEnough } from "$lib/training";
   import { mapData, watchMapData } from "$lib/mapdata.svelte";
   import { blankMapQuery, mapView } from "$lib/places.svelte";
+  import { regionGroup, whereChange, whereValue } from "$lib/where";
   import type { MapDetails, MapMatch, MapPage, MapQuery, MapRow } from "$lib/types";
 
-  let { here = null, pinned = false }: { here?: MapMatch | null; pinned?: boolean } = $props();
+  let { here = null, level = null, pinned = false }: { here?: MapMatch | null; level?: number | null; pinned?: boolean } = $props();
 
-  const KINDS: { id: string | null; label: string }[] = [
-    { id: null, label: "All" },
+  const KINDS: { id: string; label: string }[] = [
     { id: "field", label: "Hunting" },
     { id: "town", label: "Towns" },
   ];
   /** Long enough to skip the keys between letters, short enough to feel immediate. */
   const SEARCH_DELAY = 120;
+  /** Hunting maps with monsters this many levels from the character count as near it. */
+  const NEAR_LEVELS = 5;
+  const NEAR_SHOWN = 6;
 
   watchMapData();
 
@@ -46,7 +48,6 @@
 
   let regions = $state<string[]>([]);
   let areas = $state<string[]>([]);
-  const filterBox = new FilterBoxState("maps");
   let page = $state<MapPage | null>(null);
   let searching = $state(false);
   let details = $state<MapDetails | null>(null);
@@ -71,7 +72,7 @@
     }
     searching = true;
     const timer = setTimeout(() => {
-      untrack(() => backend.browseMaps({ ...query, offset: 0 }))
+      untrack(() => backend.browseMaps({ ...sorted(), offset: 0 }))
         .then((result) => {
           if (key === asked) page = result;
         })
@@ -80,6 +81,21 @@
         });
     }, SEARCH_DELAY);
     return () => clearTimeout(timer);
+  });
+
+  /** With nothing typed and no sort picked, hunting comes first: the lowest monsters, not A to Z. */
+  const sorted = (): MapQuery => ({ ...query, sort: query.sort ?? (query.text.trim() ? null : "level") });
+
+  let near = $state<MapRow[]>([]);
+  $effect(() => {
+    const at = level;
+    void mapData.status?.dataUpdatedAt;
+    near = [];
+    if (at == null || !ready) return;
+    const around = { levelMin: Math.max(1, at - NEAR_LEVELS), levelMax: at + NEAR_LEVELS, kind: "field", sort: "density" };
+    backend.browseMaps({ ...blankMapQuery(), ...around }).then((result) => {
+      if (level === at) near = result.maps.slice(0, NEAR_SHOWN);
+    });
   });
 
   $effect(() => {
@@ -128,7 +144,7 @@
   async function more() {
     if (!page) return;
     const key = asked;
-    const next = await backend.browseMaps({ ...query, offset: page.maps.length });
+    const next = await backend.browseMaps({ ...sorted(), offset: page.maps.length });
     if (key === asked && page) page.maps.push(...next.maps);
   }
 
@@ -153,7 +169,6 @@
     mapView.id = mapView.trail.pop() ?? null;
     follow(mapView.id);
   }
-  const number = (value: string) => (value === "" ? null : Math.max(0, Math.floor(Number(value) || 0)));
   const levels = (range: [number, number] | null) => (range ? (range[0] === range[1] ? `Lv ${range[0]}` : `Lv ${range[0]}–${range[1]}`) : null);
 
   function line(row: MapRow) {
@@ -172,48 +187,33 @@
     <MapDataPanel compact />
   </Card>
 {:else}
-  <div class="controls" class:pinned>
-    <SearchBar
-      value={query.text}
-      placeholder="Map, area, monster or NPC"
-      label="Search maps"
-      {narrowed}
-      bind:filters={filterBox.open}
-      clearable={browsing || mapView.id != null}
-      oninput={(text) => setQuery({ text })}
-      onclear={clear}
+  <SearchBar
+    value={query.text}
+    placeholder="Map, area, monster or NPC"
+    label="Search maps"
+    {pinned}
+    clearable={browsing || mapView.id != null}
+    oninput={(text) => setQuery({ text })}
+    onclear={clear}
+  />
+  <FilterLine {pinned} narrowed={narrowed > 0 || query.kind != null || query.area != null || query.sort != null} onreset={() => setQuery({ ...blankMapQuery(), text: query.text })}>
+    <Pick label="Type" any="All" options={KINDS} value={query.kind} onchange={(kind) => setQuery({ kind })} />
+    <Pick label="Where" any="Anywhere" options={areas} groups={regionGroup(areas, regions)} value={whereValue(query)} onchange={(v) => setQuery(whereChange(v))} />
+    <LevelRange label="Monster Lv" min={query.levelMin} max={query.levelMax} onmin={(levelMin) => setQuery({ levelMin })} onmax={(levelMax) => setQuery({ levelMax })} />
+    <Pick
+      label="Sort"
+      quiet
+      any={query.text.trim() ? "Best match" : "Lowest monsters"}
+      options={[
+        ...(query.text.trim() ? [{ id: "level", label: "Lowest monsters" }] : []),
+        { id: "name", label: "Name" },
+        { id: "density", label: "Most spawns per floor" },
+        { id: "spawns", label: "Most spawns" },
+      ]}
+      value={query.sort}
+      onchange={(sort) => setQuery({ sort })}
     />
-    {#if mapView.id == null}
-      <KindTabs label="Kind of map" options={KINDS} value={query.kind} onselect={(kind) => setQuery({ kind })} />
-      <Chips label="Area" options={areas} value={query.area} onselect={(area) => setQuery({ area })} />
-    {/if}
-    {#if filterBox.open}
-      <FilterBox>
-        <label>
-          <span>Region</span>
-          <select value={query.region ?? ""} onchange={(e) => setQuery({ region: e.currentTarget.value || null })}>
-            <option value="">Any</option>
-            {#each regions as region (region)}<option value={region}>{region}</option>{/each}
-          </select>
-        </label>
-        <div class="levels">
-          <span>Monsters</span>
-          <input class="tabular" type="number" min="0" placeholder="any" aria-label="Lowest monster level" value={query.levelMin ?? ""} oninput={(e) => setQuery({ levelMin: number(e.currentTarget.value) })} />
-          <span class="to">to</span>
-          <input class="tabular" type="number" min="0" placeholder="any" aria-label="Highest monster level" value={query.levelMax ?? ""} oninput={(e) => setQuery({ levelMax: number(e.currentTarget.value) })} />
-        </div>
-        <label>
-          <span>Sort</span>
-          <select value={query.sort ?? ""} onchange={(e) => setQuery({ sort: e.currentTarget.value || null })}>
-            <option value="">Name</option>
-            <option value="level">Lowest monsters</option>
-            <option value="density">Most spawns per floor</option>
-            <option value="spawns">Most spawns</option>
-          </select>
-        </label>
-      </FilterBox>
-    {/if}
-  </div>
+  </FilterLine>
 
   {#if isWeb && !pinned && mapView.id == null}<div class="goto"><GoTo /></div>{/if}
 
@@ -256,6 +256,18 @@
             <LookupRow name={here.card.map.name} picture={{ kind: "mark", id: here.card.map.id }} line={here.card.map.street} aside={levels(here.card.levelRange)} selected={mapView.id === here.card.map.id} onclick={() => open(here!.card.map.id)} />
           </li>
         </ul>
+      {/if}
+      {#if !browsing && near.length}
+        <p class="heading">Hunting near Lv {level}</p>
+        <ul class="rows">
+          {#each near as row (row.map.id)}
+            <li>
+              <LookupRow name={row.map.name} picture={{ kind: "mark", id: row.map.id }} line={line(row)} aside={levels(row.levelRange)} selected={mapView.id === row.map.id} onclick={() => open(row.map.id)} />
+            </li>
+          {/each}
+        </ul>
+      {/if}
+      {#if !browsing && (here || near.length)}
         <p class="heading">Every map</p>
       {/if}
       {#if page}
@@ -327,16 +339,11 @@
     font-size: var(--text-md);
   }
 
-  /* A card pads itself; these sit beside cards, so they match it. A pinned window pads its body. */
-  .controls {
-    padding: var(--space-2) var(--space-3) 0;
-  }
 
   .list {
     padding: 0 var(--space-3) var(--space-2);
   }
 
-  .controls.pinned,
   .list.pinned {
     padding: 0;
   }

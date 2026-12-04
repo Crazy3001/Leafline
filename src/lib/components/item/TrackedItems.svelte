@@ -2,7 +2,7 @@
   // The items the player starred: each with the monster that drops it and the best map to hunt
   // it, opening to every dropper and map with a route, and a shop when an NPC sells it.
   import { tip } from "$lib/tip.svelte";
-  import { Star, X } from "@lucide/svelte";
+  import { Search, Star, X } from "@lucide/svelte";
   import { untrack as quietly } from "svelte";
 
   import Card from "../Card.svelte";
@@ -17,11 +17,14 @@
     map = null,
     plain = false,
     explain = false,
+    onfind,
   }: {
     map?: MapReading | null;
     plain?: boolean;
     /** Shown on its own (a tool page), so an empty list says how to fill it instead of showing nothing. */
     explain?: boolean;
+    /** Goes to where an item can be found to track. */
+    onfind?: () => void;
   } = $props();
 
   /** Droppers and maps shown per item before the item's own page. */
@@ -96,6 +99,7 @@
       Nothing tracked yet. On an item's card, press <strong>Track it</strong>: it stays here with who drops it, the nearest
       maps to hunt it from where you are, and who sells it.
     </p>
+    {#if onfind}<button class="btn ghost sm" onclick={onfind}><Search size={12} /> Find an item to track</button>{/if}
   </Card>
 {/if}
 

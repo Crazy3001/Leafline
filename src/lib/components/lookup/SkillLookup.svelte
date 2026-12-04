@@ -1,17 +1,22 @@
 <script lang="ts">
   // Lookup → Skills: every skill in the map data, by job, searchable by name or what it does.
   // A row opens the skill here; skill names elsewhere open its card.
-  import Chips from "./Chips.svelte";
+  import FilterLine from "./FilterLine.svelte";
+  import Pick from "./Pick.svelte";
   import LookupRow from "./LookupRow.svelte";
   import LookupSplit from "./LookupSplit.svelte";
   import SearchBar from "./SearchBar.svelte";
   import SkillCard from "../SkillCard.svelte";
   import { loadSkills, skillById, skillData, skillView } from "$lib/skills.svelte";
 
-  let { pinned = false }: { pinned?: boolean } = $props();
-
-  let text = $state("");
-  let job = $state<string | null>(null);
+  let {
+    own = null,
+    pinned = false,
+  }: {
+    /** The character's job, as the HUD names it. */
+    own?: string | null;
+    pinned?: boolean;
+  } = $props();
 
   $effect(() => {
     loadSkills();
@@ -19,8 +24,11 @@
 
   /** Jobs in the data's own order of skill ids, Beginner first. */
   const jobs = $derived([...new Set([...skillData.skills].sort((a, b) => a.jobId - b.jobId).map((s) => s.className))]);
+  /** The character's job where the data has skills under that name. */
+  const mine = $derived(jobs.find((j) => j.toLowerCase() === own?.trim().toLowerCase()) ?? null);
+  const job = $derived(skillView.job === undefined ? mine : skillView.job);
   const shown = $derived.by(() => {
-    const words = text.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const words = skillView.text.trim().toLowerCase().split(/\s+/).filter(Boolean);
     return skillData.skills
       .filter((s) => !job || s.className === job)
       .filter((s) => words.every((w) => s.name.toLowerCase().includes(w) || (s.description ?? "").toLowerCase().includes(w)))
@@ -29,25 +37,35 @@
   const open = $derived(skillById(skillView.id));
 </script>
 
-<div class="controls" class:pinned>
-  <SearchBar
-    value={text}
-    placeholder="Skill, or what it does"
-    label="Search skills"
-    filterable={false}
-    clearable={text !== "" || job != null || open != null}
-    oninput={(t) => {
-      text = t;
-      skillView.id = null;
-    }}
-    onclear={() => {
-      text = "";
-      job = null;
+<SearchBar
+  value={skillView.text}
+  placeholder="Skill, or what it does"
+  label="Search skills"
+  {pinned}
+  clearable={skillView.text !== "" || job != null || open != null}
+  oninput={(t) => {
+    skillView.text = t;
+    if (t) skillView.job = null;
+    skillView.id = null;
+  }}
+  onclear={() => {
+    skillView.text = "";
+    skillView.job = null;
+    skillView.id = null;
+  }}
+/>
+<FilterLine {pinned}>
+  <Pick
+    label="Job"
+    any="Every job"
+    options={jobs}
+    value={job}
+    onchange={(next) => {
+      skillView.job = next;
       skillView.id = null;
     }}
   />
-  <Chips label="Job" options={jobs} value={job} onselect={(j) => (job = j)} />
-</div>
+</FilterLine>
 
 <LookupSplit open={open != null} onback={() => (skillView.id = null)} {pinned}>
   {#snippet detail()}
@@ -84,15 +102,10 @@
 </LookupSplit>
 
 <style>
-  .controls {
-    padding: var(--space-2) var(--space-3) 0;
-  }
-
   .list {
     padding: 0 var(--space-3) var(--space-2);
   }
 
-  .controls.pinned,
   .list.pinned {
     padding: 0;
   }

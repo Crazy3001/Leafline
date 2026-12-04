@@ -21,7 +21,10 @@
   import DeskSidebar from "$lib/components/desk/DeskSidebar.svelte";
   import DeskTools from "$lib/components/desk/DeskTools.svelte";
   import DeskMap from "$lib/components/desk/DeskMap.svelte";
-  import DeskSearch, { type Kind as FoundKind } from "$lib/components/desk/DeskSearch.svelte";
+  import DeskSearch from "$lib/components/desk/DeskSearch.svelte";
+  import { followDeskTrail } from "$lib/deskTrail.svelte";
+  import { openResult, showKind, showSearch } from "$lib/lookupNav.svelte";
+  import type { FoundKind } from "$lib/search";
   import ShareBanner from "$lib/components/desk/ShareBanner.svelte";
   import DeskQuests from "$lib/components/desk/DeskQuests.svelte";
   import NextUp from "$lib/components/desk/NextUp.svelte";
@@ -33,6 +36,10 @@
   import TrackedItems from "$lib/components/item/TrackedItems.svelte";
   import PanelView from "$lib/components/PanelView.svelte";
   import TimersCard from "$lib/components/TimersCard.svelte";
+  import FightPage from "$lib/components/tools/FightPage.svelte";
+  import LevellingPage from "$lib/components/tools/LevellingPage.svelte";
+  import ScrollsPage from "$lib/components/tools/ScrollsPage.svelte";
+  import { timers } from "$lib/timers.svelte";
   import TrainingLog from "$lib/components/TrainingLog.svelte";
   import TrainPanel from "$lib/components/TrainPanel.svelte";
   import TrainTabs from "$lib/components/desk/TrainTabs.svelte";
@@ -41,7 +48,7 @@
   import RoutePage from "$lib/shell/RoutePage.svelte";
   import SearchSheet from "$lib/shell/SearchSheet.svelte";
   import SharePage from "$lib/shell/SharePage.svelte";
-  import { toolPageTitle, type ToolInfo } from "$lib/shell/tabs";
+  import { TOOLS, toolPageTitle, type ToolInfo } from "$lib/shell/tabs";
   import {
     DESK_TOOL_PAGES,
     loadFolded,
@@ -112,15 +119,22 @@
   const from = $derived(history.at(-1) ?? null);
   let onTop = $state(false);
   let pins = $state<PinStatus>({ pinned: [], hidden: false });
-  /** Counts up when something outside opens a page in Look up, so it shows the page. */
-  let landed = $state(0);
   /** Counts up to put the cursor in Look up's box. */
   let searchFocus = $state(0);
+  if (isWeb)
+    followDeskTrail(
+      () => view,
+      (to) => {
+        history = [];
+        view = to;
+        saveView(to);
+      },
+    );
   let deskTooltips = $state<ItemTooltip[]>([]);
   watchProfile();
   watchQuestLog();
   /** The website with nothing read and nothing remembered: Now says so once, not in six empty cards. */
-  const idle = $derived(isWeb && !live.analysis && !live.session && !deskTooltips.length && !shownCharacter().lastMap && !questLog.log?.quests.length);
+  const idle = $derived(isWeb && !live.analysis && !live.session && !deskTooltips.length && !shownCharacter().lastMap && !questLog.log?.quests.length && !timers.list.length);
 
   $effect(() => {
     if (isWeb && live.analysis?.tooltips.length) deskTooltips = live.analysis.tooltips;
@@ -176,7 +190,6 @@
 
   /** Shows a view picked in the sidebar. */
   function pick(next: DeskView) {
-    if (isWeb && next === "lookup" && view !== "lookup" && deskTooltips.length) prepareLastItem();
     smallExpanded = false;
     history = [];
     view = next;
@@ -221,26 +234,16 @@
   }
 
   let deskSearch = $state<DeskSearch>();
-  /** Words the top row's search hands to Look up when nothing in its list was picked. */
-  let seedWords = $state("");
-
-  /** A match picked in the top row's search: its page in Look up, or a quest on Quests. */
-  function openFound(kind: FoundKind, id: number) {
+  /** A match picked in the top row's search: its page in Look up, a quest on Quests, or a tool. */
+  function openFound(kind: FoundKind, id: number, words: string) {
     if (kind === "quests") {
       questView.id = id;
       go("quests");
-      return;
+    } else if (kind === "tools") openTool(TOOLS[id]);
+    else {
+      openResult(kind, id, words);
+      go("lookup");
     }
-    lookup.mode = kind;
-    if (kind === "items") itemView.id = id;
-    else if (kind === "monsters") {
-      monsterView.trail = [];
-      monsterView.id = id;
-    } else if (kind === "maps") {
-      mapView.trail = [];
-      mapView.id = id;
-    } else npcView.id = id;
-    land();
   }
 
   /** On Quests the top row's search filters the page's list: one search box, not two. */
@@ -254,8 +257,7 @@
   });
 
   async function searchWords(words: string) {
-    seedWords = words;
-    if (isWeb) landed = 0;
+    showSearch(words);
     await openSearch();
   }
 
@@ -287,7 +289,7 @@
 
   /** A page opened in Look up from a link, an item check or a bag check. */
   function land() {
-    landed += 1;
+    showKind();
     go("lookup");
   }
 
@@ -295,27 +297,19 @@
   function openHereMap(shown?: number) {
     untrack(() => {
       showHereMap(shown ?? trip.here?.id ?? null);
-      seedWords = "";
-      land();
+        land();
     });
   }
 
   /** Look up's list of the maps on a street or in a region. */
   function openMapsIn(name: string) {
     showMapsIn(name);
-    seedWords = "";
     land();
   }
 
-  function prepareLastItem() {
-    showItemRead();
-    seedWords = "";
-    landed += 1;
-  }
-
   function openLastItem() {
-    prepareLastItem();
-    go("lookup");
+    showItemRead();
+    land();
   }
 
   // A link to an item, monster, map, NPC or quest, from this window or another, shows here.
@@ -384,7 +378,7 @@
   /** Train's pages go by the level last seen when none is read now, as the player bar does. */
   const trainLevel = $derived(level ?? shownCharacter().level.value);
   /** Views that are one page wide and read better not stretched across a big screen. */
-  const narrowViews: DeskView[] = ["lookup", "tools", "crafting", "drops", "timers", "sell", "tracked", "potions", "route", "share"];
+  const narrowViews: DeskView[] = ["lookup", "tools", "crafting", "drops", "timers", "sell", "tracked", "potions", "route", "share", "scrolls", "fight", "levelling"];
 </script>
 
 <svelte:head><title>{isWeb ? "Leafline" : "Leafline — Desk view"}</title></svelte:head>
@@ -447,10 +441,10 @@
       </div>
     </div>
     {#if webDesk}
-      <DeskBar />
+      <DeskBar slim={view === "lookup"} />
       <!-- The way back sits under the strip, where the page it leads away from begins. -->
       {#if from}<div class="back-row">{@render backButton()}</div>{/if}
-      <ShareBanner />
+      <ShareBanner slim={view === "lookup" || view === "tools"} />
       <SessionTurnNotice />
       <!-- The strip and the map card already name the map, so the GPS shows only on a trip. -->
       {#if nav.destination || trip.arrived}<div class="compass-slot"><Compass bar onpick={() => go("map")} /></div>{/if}
@@ -472,6 +466,7 @@
                the right. -->
           <div class="now">
             <div class="now-left">
+              {#if timers.list.length}<div class="now-timers"><TimersCard /></div>{/if}
               <div class="now-next"><NextUp onme={() => go("me")} onquests={() => go("quests")} /></div>
               <div class="now-quests"><DeskQuests ongo={() => go("quests")} /></div>
               {#if !webDesk || (live.session?.activeSeconds ?? 0) > 0}<div class="now-session"><TrainPanel {level} map={live.analysis?.map ?? null} session={live.session} only="chart" /></div>{/if}
@@ -506,7 +501,7 @@
           <DeskTools ontool={openTool} />
         {:else if view === "lookup"}
           <div class="lookup-view">
-            {#key searchFocus}<SearchSheet focus={searchFocus > 0} {landed} seed={seedWords} deskTooltips={isWeb ? deskTooltips : undefined} ontool={openTool} />{/key}
+            {#key searchFocus}<SearchSheet focus={searchFocus > 0} deskTooltips={isWeb ? deskTooltips : undefined} ontool={openTool} />{/key}
           </div>
         {:else if view === "planner"}
           <div class="pane full-pane"><BuildPlanner embedded /></div>
@@ -521,13 +516,27 @@
         {:else if view === "sell"}
           <BagCheck />
         {:else if view === "tracked"}
-          <TrackedItems map={live.analysis?.map ?? null} explain />
+          <TrackedItems
+            map={live.analysis?.map ?? null}
+            explain
+            onfind={() => {
+              lookup.mode = "items";
+              itemView.id = null;
+              land();
+            }}
+          />
         {:else if view === "potions"}
           <PotionPage />
         {:else if view === "route"}
           <RoutePage />
         {:else if view === "share"}
           <SharePage />
+        {:else if view === "scrolls"}
+          <ScrollsPage />
+        {:else if view === "fight"}
+          <FightPage />
+        {:else if view === "levelling"}
+          <LevellingPage />
         {/if}
       {/key}
     </div>
@@ -841,6 +850,7 @@
       grid-template-columns: minmax(0, 1fr);
     }
     .now-left, .now-right { display: contents; }
+    .now-timers { order: 0; }
     .now-next { order: 1; }
     .now-quests { order: 2; }
     .now-map { order: 3; }

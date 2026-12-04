@@ -11,6 +11,7 @@
   import CraftLevelling from "./CraftLevelling.svelte";
   import { backend } from "$lib/api";
   import { mapData, watchMapData } from "$lib/mapdata.svelte";
+  import { craftingView } from "$lib/skills.svelte";
   import type { CraftingPage, Recipe } from "$lib/types";
   import Pic from "$lib/ui/Pic.svelte";
 
@@ -23,7 +24,6 @@
 
   const ready = $derived(mapData.status?.ready ?? false);
   let discipline = $state(stored(DISCIPLINE_KEY));
-  let search = $state("");
   let maxLevel = $state<number | null>(null);
   let page = $state<CraftingPage | null>(null);
   /** Every recipe, once, for each discipline's picture: the first thing it makes. */
@@ -48,13 +48,13 @@
     }
   }
 
-  const key = $derived(JSON.stringify([discipline, search.trim(), maxLevel]));
+  const key = $derived(JSON.stringify([discipline, craftingView.search.trim(), maxLevel]));
 
   $effect(() => {
     const wanted = key;
     void mapData.status?.dataUpdatedAt;
     if (!ready) return;
-    untrack(() => backend.craftingRecipes({ discipline: discipline || null, search: search.trim() || null, maxLevel }))
+    untrack(() => backend.craftingRecipes({ discipline: discipline || null, search: craftingView.search.trim() || null, maxLevel }))
       .then((result) => {
         if (key === wanted) page = result;
       })
@@ -85,8 +85,11 @@
     const sorted = [...(page?.recipes ?? [])].sort(
       (a, b) => a.discipline.localeCompare(b.discipline) || a.skillLevel - b.skillLevel || a.id - b.id,
     );
+    // Told by the recipes in hand: right after a discipline is picked they're still the last list,
+    // and headings that left out the discipline would repeat.
+    const mixed = new Set(sorted.map((r) => r.discipline)).size > 1;
     for (const r of sorted) {
-      const title = discipline ? `Skill Lv ${r.skillLevel}` : `${r.discipline} · Lv ${r.skillLevel}`;
+      const title = discipline && !mixed ? `Skill Lv ${r.skillLevel}` : `${r.discipline} · Lv ${r.skillLevel}`;
       const last = out[out.length - 1];
       if (last?.title === title) last.recipes.push(r);
       else out.push({ title, recipes: [r] });
@@ -98,20 +101,20 @@
 {#if !ready}
   {#if mapData.status}<MapDataPanel compact />{/if}
 {:else}
+  <SearchBar
+    value={craftingView.search}
+    placeholder="Item or ingredient"
+    label="Search recipes"
+    {pinned}
+    clearable={craftingView.search !== "" || discipline !== "" || maxLevel != null}
+    oninput={(text) => (craftingView.search = text)}
+    onclear={() => {
+      craftingView.search = "";
+      maxLevel = null;
+      pick("");
+    }}
+  />
   <div class="controls" class:pinned>
-    <SearchBar
-      value={search}
-      placeholder="Item or ingredient"
-      label="Search recipes"
-      filterable={false}
-      clearable={search !== "" || discipline !== "" || maxLevel != null}
-      oninput={(text) => (search = text)}
-      onclear={() => {
-        search = "";
-        maxLevel = null;
-        pick("");
-      }}
-    />
     {#if page?.disciplines.length}
       <div class="disciplines" role="radiogroup" aria-label="Discipline">
         <button role="radio" aria-checked={discipline === ""} onclick={() => pick("")}>
@@ -181,14 +184,16 @@
 
   /* A tile per discipline: what it makes, its name and how many recipes. */
   .disciplines {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+    display: flex;
+    flex-wrap: wrap;
     gap: var(--space-1);
     margin-bottom: var(--space-1-5);
   }
 
   .disciplines button {
     display: flex;
+    flex: none;
+    max-width: 100%;
     align-items: center;
     gap: var(--space-1-5);
     min-width: 0;

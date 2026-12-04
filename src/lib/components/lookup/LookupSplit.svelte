@@ -82,6 +82,29 @@
     return () => resized.disconnect();
   });
 
+  let listBox = $state<HTMLElement | null>(null);
+
+  // The open result's row is brought into its list's view, once per pick: a page opened from a
+  // search or a link is often far down the list beside it.
+  $effect(() => {
+    const pane = listBox;
+    if (!pane) return;
+    let last: Element | null = null;
+    const show = () => {
+      const row = pane.querySelector('[aria-current="true"]');
+      if (!row || row === last) return;
+      last = row;
+      if (pane.scrollHeight <= pane.clientHeight) return;
+      const box = pane.getBoundingClientRect();
+      const at = row.getBoundingClientRect();
+      if (at.top < box.top || at.bottom > box.bottom) pane.scrollTop += at.top - box.top - (box.height - at.height) / 2;
+    };
+    show();
+    const seen = new MutationObserver(show);
+    seen.observe(pane, { subtree: true, childList: true, attributeFilter: ["aria-current"] });
+    return () => seen.disconnect();
+  });
+
   // A new pick shows from its top.
   $effect(() => {
     void open;
@@ -92,7 +115,7 @@
 <div class="host" bind:this={host} bind:clientWidth={width}>
   {#if split}
     <div class="split" class:solo class:fill={fill != null} style:height={fill != null ? `${fill}px` : null}>
-      <div class="pane list-side">{@render list()}</div>
+      <div class="pane list-side" bind:this={listBox}>{@render list()}</div>
       {#if !solo}
         <div class="pane detail-side" bind:this={detailBox} style:max-height={fill == null && paneHeight ? `${paneHeight - 16}px` : null}>
           {#if open}

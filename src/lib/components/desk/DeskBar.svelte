@@ -23,6 +23,8 @@
   import { LOOK_TIP, lookOf, watchLooks } from "$lib/looks.svelte";
   import Sparkline from "$lib/ui/Sparkline.svelte";
 
+  let { slim = false }: { /** A shorter bar, for a page whose results need the height. */ slim?: boolean } = $props();
+
   const webDesk = $derived(websiteDesk());
 
   watchRegion();
@@ -104,7 +106,7 @@
   }
 </script>
 
-<section class="bar" class:washed={hue != null} style:--region-hue={hue} aria-label="Your character and this session">
+<section class="bar" class:slim class:washed={hue != null} style:--region-hue={hue} aria-label="Your character and this session">
   <div class="cell ident">
     {#if webDesk}
       <span class="portrait" use:tip={lookTip}>
@@ -734,5 +736,19 @@
     :global(:where(html[data-theme^="website-"])) .points {
       white-space: normal;
     }
+  }
+
+  /* Look up: who and how far on one short strip, without the art, the map or the footnotes. */
+  .bar.slim.slim {
+    min-height: 0;
+    padding-block: var(--space-1);
+  }
+
+  .slim.slim :is(.meadow, .portrait, .ring, .where, .spark, .points, .when, .cell:not(.ident) > .sub, .start .sub) {
+    display: none;
+  }
+
+  .slim.slim .ident {
+    padding-left: var(--space-3);
   }
 </style>
