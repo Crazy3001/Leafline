@@ -63,7 +63,7 @@ export function narrowed(item: BagItem, copy: SlotCopy | null): BagItem {
  * tooltip is right where the two disagree. Only what the item data says of it is known, so quest
  * asks and the build's plans aren't checked for it.
  */
-function told(found: BagItem, copy: SlotCopy): BagItem | null {
+function told(found: Pick<BagItem, "slot" | "count" | "countUnsure">, copy: SlotCopy): BagItem | null {
   const facts = copy.facts;
   if (copy.id == null || !facts) return null;
   const keep: BagItem["keep"] = [];
@@ -76,6 +76,8 @@ function cellOf(view: BagCheck, slot: number): BagCell | null {
   const found = view.items.find((found) => found.slot === slot) ?? null;
   if (!found && !view.unknown.includes(slot)) return null;
   const read = view.reads?.[slot] ?? null;
+  // No picture matched, but the hovered tooltip says what it is. Gear is one; how many of anything else isn't known.
+  if (!found && read) return { view, slot, item: told({ slot, count: 1, countUnsure: view.tab !== "equip" }, read), copy: read };
   if (found && read && !copyFits(found, read)) {
     const item = told(found, read);
     return item ? { view, slot, item, copy: read, drawn: found } : { view, slot, item: found, copy: null };
