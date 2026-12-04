@@ -491,9 +491,9 @@
   /* Wide: the details get a column of their own beside the bag. */
   @container (min-width: 1100px) {
     .fill .columns {
-      grid-template-columns: 344px minmax(0, 1fr) minmax(280px, 360px);
+      grid-template-columns: 344px minmax(280px, 360px) minmax(0, 1fr);
       grid-template-rows: minmax(0, 1fr);
-      grid-template-areas: "bag list details";
+      grid-template-areas: "bag details list";
     }
     .fill .details { max-height: none; }
   }
