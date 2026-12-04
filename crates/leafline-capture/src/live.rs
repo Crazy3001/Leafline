@@ -255,6 +255,14 @@ struct Windows {
     reads: WindowReads,
 }
 
+/// The slot a tooltip stands over, with the read id of the view it is in: the view kept, else the
+/// newest of those handed over that is still where it was, scrolled as it was. The kept one is let
+/// go now and then (a read that came out otherwise) and comes back only once the tab reads the
+/// same twice clear of tooltips, which hovering from item to item rarely gives.
+fn hovered_in(windows: &Windows, frame: &Frame, drawn: &NameLines, plain: bool) -> Option<(u64, u32)> {
+    windows.shown.iter().chain(&windows.handed).find_map(|(id, bag)| Some((*id, inventory::hovered_slot(frame, bag, drawn, plain)?)))
+}
+
 pub struct LiveReader {
     ocr: Ocr,
     /// ocrs as an OCR engine, for the readers that take words from a picture (skill names, the
@@ -571,14 +579,12 @@ impl LiveReader {
             // An item with no stats (a scroll, a potion) is read whole by its name: the hovered one
             // goes on its slot now, which tells apart items drawn alike.
             // Any of the tooltips may be the hovered one: the one standing over a bag slot is.
-            if let Some((read_id, bag)) = &self.windows.shown
-                && let Some((item, found, slot)) = named.iter().filter(|(item, _)| item.plain).find_map(|(item, drawn)| {
-                    let found = catalog.item_like(&item.name, None)?;
-                    Some((item, found, inventory::hovered_slot(frame, bag, drawn, true)?))
-                })
-            {
+            if let Some((item, found, (read_id, slot))) = named.iter().filter(|(item, _)| item.plain).find_map(|(item, drawn)| {
+                let found = catalog.item_like(&item.name, None)?;
+                Some((item, found, hovered_in(&self.windows, frame, drawn, true)?))
+            }) {
                 self.windows.reads.slot =
-                    Some(SlotTooltip { read_id: *read_id, slot, item: item.clone(), id: Some(found.id), facts: Some(SlotFacts::of(found)) });
+                    Some(SlotTooltip { read_id, slot, item: item.clone(), id: Some(found.id), facts: Some(SlotFacts::of(found)) });
             }
             hover.stats_for = named.into_iter().filter(|(item, _)| !item.plain).map(|(_, drawn)| drawn).collect();
             self.items_changed |= !same_items(&items, &self.items);
@@ -598,15 +604,14 @@ impl LiveReader {
         self.tooltips.fill_stats(recogniser, catalog, frame, &mut pairs);
         // Gear shows the worn piece beside the hovered one, often with its name at the same
         // height, so the hovered one is whichever stands over a bag slot, not the first read.
-        if let Some((read_id, bag)) = &self.windows.shown
-            && let Some((item, slot)) = pairs
-                .iter()
-                .filter(|(item, _)| !item.stats.is_empty() || item.remaining_enhancements.is_some())
-                .find_map(|(item, drawn)| Some((item, inventory::hovered_slot(frame, bag, drawn, false)?)))
+        if let Some((item, (read_id, slot))) = pairs
+            .iter()
+            .filter(|(item, _)| !item.stats.is_empty() || item.remaining_enhancements.is_some())
+            .find_map(|(item, drawn)| Some((item, hovered_in(&self.windows, frame, drawn, false)?)))
         {
             let found = catalog.item_like(&item.name, None);
             self.windows.reads.slot = Some(SlotTooltip {
-                read_id: *read_id,
+                read_id,
                 slot,
                 item: item.clone(),
                 id: found.map(|found| found.id),
