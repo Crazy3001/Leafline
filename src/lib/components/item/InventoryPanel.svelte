@@ -148,6 +148,27 @@
     furtherError = null;
   });
 
+  /**
+   * Keeps the left column within the area the page scrolls in (below the desk's header, so not the
+   * window's height): taller, its end would hide below the fold until the list on the right ran out.
+   */
+  function fitScrollArea(node: HTMLElement) {
+    let area = node.parentElement;
+    while (area && !/(auto|scroll)/.test(getComputedStyle(area).overflowY)) area = area.parentElement;
+    if (!area) return;
+    const room = area;
+    // A sticky column stops at the area's padding, so that is taken off too.
+    const fit = () => {
+      const style = getComputedStyle(room);
+      const inner = room.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+      node.style.setProperty("--room", `${inner}px`);
+    };
+    const watch = new ResizeObserver(fit);
+    watch.observe(room);
+    fit();
+    return { destroy: () => watch.disconnect() };
+  }
+
   // The rows in view in game are brought into view as they are read, while the page follows the game.
   $effect(() => {
     const row = block?.liveRow;
@@ -223,7 +244,7 @@
         <p class="hint">Open {tabName} in your in-game inventory and hold it still while Leafline reads the game.</p>
       </Card>
     {:else}
-      <div class="columns">
+      <div class="columns" use:fitScrollArea>
         <div class="side">
           <Card title="{tabName} bag">
             {#snippet aside()}<span class="muted">Read {ago(newest!.at)}</span>{/snippet}
@@ -433,8 +454,14 @@
 
   @container (min-width: 700px) {
     .columns { grid-template-columns: 344px minmax(0, 1fr); align-items: start; }
-    /* Stays beside the list; a tall item card scrolls within it. */
-    .side { position: sticky; top: var(--space-3); max-height: calc(100vh - 9rem); overflow-y: auto; }
+    /* Stays beside the list, never taller than the area the page scrolls in; a tall item card
+       scrolls within it. */
+    .side {
+      position: sticky;
+      top: var(--space-3);
+      max-height: calc(var(--room, 100vh) - 2 * var(--space-3));
+      overflow-y: auto;
+    }
   }
 
   .blocks {
