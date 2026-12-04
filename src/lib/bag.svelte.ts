@@ -169,11 +169,17 @@ export function forgetViews(views: BagCheck[]) {
 const waiting: (BagSlotRead & { at: number })[] = [];
 const WAITING = 32;
 
-/** Puts a hovered copy on its slot of `view`, if the slot can be that item. */
+/**
+ * Puts a hovered copy on its slot of `view`. The tooltip outranks the picture: a copy that isn't
+ * the item the picture was matched to still goes on, when the data knows what it is.
+ */
 function putCopy(view: BagCheck, read: BagSlotRead & { at: number }): boolean {
   const item = view.items.find((found) => found.slot === read.slot);
-  if (item ? !copyFits(item, read) : !view.unknown.includes(read.slot)) return false;
-  view.reads = { ...view.reads, [read.slot]: { item: read.item, at: read.at, ...(read.id != null ? { id: read.id } : {}) } };
+  if (item ? !copyFits(item, read) && !read.facts : !view.unknown.includes(read.slot)) return false;
+  view.reads = {
+    ...view.reads,
+    [read.slot]: { item: read.item, at: read.at, ...(read.id != null ? { id: read.id } : {}), ...(read.facts ? { facts: read.facts } : {}) },
+  };
   return true;
 }
 

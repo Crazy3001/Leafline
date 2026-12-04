@@ -175,6 +175,32 @@ pub struct SlotTooltip {
     /// The item the name means in the data: the slot's picture may stand for several.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub id: Option<u32>,
+    /// What the data says of that item, for when the slot's picture was matched to another.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub facts: Option<SlotFacts>,
+}
+
+/// What the item data says of a hovered item: enough to stand in for a wrong picture match.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SlotFacts {
+    pub name: String,
+    pub price: Option<i64>,
+    pub untradable: bool,
+    pub quest: bool,
+    pub scroll: bool,
+}
+
+impl SlotFacts {
+    fn of(record: &leafline_core::mapdata::osms::ItemRecord) -> Self {
+        Self {
+            name: record.name.clone(),
+            price: record.price,
+            untradable: record.untradable,
+            quest: record.quest_item,
+            scroll: record.kind == leafline_core::mapdata::osms::ItemKind::Scroll,
+        }
+    }
 }
 
 /// One read of the Quest window, and whose.
@@ -529,12 +555,15 @@ impl LiveReader {
             let items: Vec<ItemTooltip> = named.iter().map(|(item, _)| item.clone()).collect();
             // An item with no stats (a scroll, a potion) is read whole by its name: the hovered one
             // goes on its slot now, which tells apart items drawn alike.
+            // Any of the tooltips may be the hovered one: the one standing over a bag slot is.
             if let Some((read_id, bag)) = &self.windows.shown
-                && let Some((item, drawn)) = named.first().filter(|(item, _)| item.plain)
-                && let Some(found) = catalog.item_like(&item.name, None)
-                && let Some(slot) = inventory::hovered_slot(frame, bag, drawn, true)
+                && let Some((item, found, slot)) = named.iter().filter(|(item, _)| item.plain).find_map(|(item, drawn)| {
+                    let found = catalog.item_like(&item.name, None)?;
+                    Some((item, found, inventory::hovered_slot(frame, bag, drawn, true)?))
+                })
             {
-                self.windows.reads.slot = Some(SlotTooltip { read_id: *read_id, slot, item: item.clone(), id: Some(found.id) });
+                self.windows.reads.slot =
+                    Some(SlotTooltip { read_id: *read_id, slot, item: item.clone(), id: Some(found.id), facts: Some(SlotFacts::of(found)) });
             }
             hover.stats_for = named.into_iter().filter(|(item, _)| !item.plain).map(|(_, drawn)| drawn).collect();
             self.items_changed |= !same_items(&items, &self.items);
@@ -552,14 +581,22 @@ impl LiveReader {
             .filter_map(|drawn| Some((self.items.iter().find(|t| (t.panel.x - at(&drawn)).abs() < 1.0)?.clone(), drawn)))
             .collect();
         self.tooltips.fill_stats(recogniser, catalog, frame, &mut pairs);
+        // Gear shows the worn piece beside the hovered one, often with its name at the same
+        // height, so the hovered one is whichever stands over a bag slot, not the first read.
         if let Some((read_id, bag)) = &self.windows.shown
-            && let Some((item, drawn)) = pairs.first()
-            && self.items.first().is_some_and(|first| first.panel.x == item.panel.x)
-            && (!item.stats.is_empty() || item.remaining_enhancements.is_some())
-            && let Some(slot) = inventory::hovered_slot(frame, bag, drawn, false)
+            && let Some((item, slot)) = pairs
+                .iter()
+                .filter(|(item, _)| !item.stats.is_empty() || item.remaining_enhancements.is_some())
+                .find_map(|(item, drawn)| Some((item, inventory::hovered_slot(frame, bag, drawn, false)?)))
         {
-            let id = catalog.item_like(&item.name, None).map(|found| found.id);
-            self.windows.reads.slot = Some(SlotTooltip { read_id: *read_id, slot, item: item.clone(), id });
+            let found = catalog.item_like(&item.name, None);
+            self.windows.reads.slot = Some(SlotTooltip {
+                read_id: *read_id,
+                slot,
+                item: item.clone(),
+                id: found.map(|found| found.id),
+                facts: found.map(SlotFacts::of),
+            });
         }
         if self.choice.worn
             && let Some(window) = &self.windows.worn.last

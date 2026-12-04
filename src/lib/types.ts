@@ -1495,6 +1495,16 @@ export interface SlotCopy {
   at: number;
   /** The item the tooltip's name means in the data. */
   id?: number;
+  /** What the data says of that item, for when the picture was matched to another. */
+  facts?: SlotFacts;
+}
+
+export interface SlotFacts {
+  name: string;
+  price: number | null;
+  untradable: boolean;
+  quest: boolean;
+  scroll: boolean;
 }
 
 export interface BagSlotRead {
@@ -1502,6 +1512,7 @@ export interface BagSlotRead {
   slot: number;
   item: ItemTooltip;
   id?: number;
+  facts?: SlotFacts;
 }
 
 /** One item and how many of it the Pickup Log showed picked up. */

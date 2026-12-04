@@ -16,6 +16,8 @@ export interface BagCell {
   item: BagItem | null;
   /** The copy hovered in game, with its own stats. */
   copy: SlotCopy | null;
+  /** What the picture was matched to, when the hovered copy said otherwise. */
+  drawn?: BagItem;
 }
 
 export interface BagBlock {
@@ -56,18 +58,39 @@ export function narrowed(item: BagItem, copy: SlotCopy | null): BagItem {
   return one ? { ...item, name: one.name, price: one.price, priceRange: null } : item;
 }
 
+/**
+ * The item a hovered copy names when the slot's picture was matched to something else: the
+ * tooltip is right where the two disagree. Only what the item data says of it is known, so quest
+ * asks and the build's plans aren't checked for it.
+ */
+function told(found: BagItem, copy: SlotCopy): BagItem | null {
+  const facts = copy.facts;
+  if (copy.id == null || !facts) return null;
+  const keep: BagItem["keep"] = [];
+  if (facts.quest) keep.push({ kind: "quest" });
+  if (facts.scroll) keep.push({ kind: "scroll" });
+  return { slot: found.slot, count: found.count, ids: [copy.id], name: facts.name, price: facts.price, priceRange: null, untradable: facts.untradable, keep, wantedBy: [] };
+}
+
 function cellOf(view: BagCheck, slot: number): BagCell | null {
   const found = view.items.find((found) => found.slot === slot) ?? null;
   if (!found && !view.unknown.includes(slot)) return null;
   const read = view.reads?.[slot] ?? null;
-  const copy = read && (!found || copyFits(found, read)) ? read : null;
-  return { view, slot, item: found && narrowed(found, copy), copy };
+  if (found && read && !copyFits(found, read)) {
+    const item = told(found, read);
+    return item ? { view, slot, item, copy: read, drawn: found } : { view, slot, item: found, copy: null };
+  }
+  return { view, slot, item: found && narrowed(found, read), copy: read };
 }
 
 const rowsOf = (view: BagCheck) =>
   Array.from({ length: ROWS }, (_, row) => Array.from({ length: COLUMNS }, (_, col) => cellOf(view, row * COLUMNS + col)));
 
-export const signature = (cell: BagCell | null) => (cell == null ? "" : cell.item ? `i${cell.item.ids[0]}` : "?");
+/** Goes by the picture, so reads of one position join whatever was hovered in each. */
+export const signature = (cell: BagCell | null) => {
+  const item = cell?.drawn ?? cell?.item;
+  return cell == null ? "" : item ? `i${item.ids[0]}` : "?";
+};
 
 interface Anchor {
   scroll: number | undefined;
@@ -116,8 +139,10 @@ function fit(rows: BagBlock["rows"], anchors: Anchor[], view: BagCheck): number 
 function merged(newer: BagCell | null, older: BagCell | null): BagCell | null {
   if (!newer || !older) return newer;
   if (!newer.item && older.item) return older;
-  if (!newer.copy && older.copy && newer.item && older.item?.ids[0] === newer.item.ids[0]) {
-    return { ...newer, item: narrowed(newer.item, older.copy), copy: older.copy };
+  if (!newer.copy && older.copy && newer.item && (older.drawn ?? older.item)?.ids[0] === newer.item.ids[0]) {
+    if (copyFits(newer.item, older.copy)) return { ...newer, item: narrowed(newer.item, older.copy), copy: older.copy };
+    const item = told(newer.item, older.copy);
+    if (item) return { ...newer, item, copy: older.copy, drawn: newer.item };
   }
   return newer;
 }

@@ -812,8 +812,8 @@ pub(crate) mod tests {
                 let x = ((name.bullet.x + name.bullet.w / 2.0) - start) / cell - FIRST_SLOT.0 as f32;
                 let y = (name.bullet.center_y() - top) / cell - FIRST_SLOT.1 as f32;
                 println!(
-                    "{path}: tab {:?} scroll {:?} cell {cell} unit {:.2} bullet-from-first-slot ({x:.1}, {y:.1}) units -> slot {:?}",
-                    bag.tab, bag.scroll, name.unit, hovered_slot(&frame, &bag, &name, true)
+                    "{path}: tab {:?} scroll {:?} cell {cell} unit {:.2} bullet-from-first-slot ({x:.1}, {y:.1}) units -> slot plain {:?} gear {:?}",
+                    bag.tab, bag.scroll, name.unit, hovered_slot(&frame, &bag, &name, true), hovered_slot(&frame, &bag, &name, false)
                 );
             }
         }
