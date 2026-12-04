@@ -385,7 +385,7 @@
   /** Train's pages go by the level last seen when none is read now, as the player bar does. */
   const trainLevel = $derived(level ?? shownCharacter().level.value);
   /** Views that are one page wide and read better not stretched across a big screen. */
-  const narrowViews: DeskView[] = ["lookup", "inventory", "tools", "crafting", "drops", "timers", "sell", "tracked", "potions", "route", "share"];
+  const narrowViews: DeskView[] = ["lookup", "tools", "crafting", "drops", "timers", "sell", "tracked", "potions", "route", "share"];
 </script>
 
 <svelte:head><title>{isWeb ? "Leafline" : "Leafline — Desk view"}</title></svelte:head>

@@ -149,8 +149,8 @@
   });
 
   /**
-   * Keeps the left column within the area the page scrolls in (below the desk's header, so not the
-   * window's height): taller, its end would hide below the fold until the list on the right ran out.
+   * The height of the area the page scrolls in (below the desk's header, so not the window's), for
+   * the panel to fill it exactly and leave nothing to scroll the page for.
    */
   function fitScrollArea(node: HTMLElement) {
     let area = node.parentElement;
@@ -212,7 +212,8 @@
   };
 </script>
 
-<div class="inventory-frame">
+<div class="inventory-frame" use:fitScrollArea>
+<div class="body" class:fill={section === "bag" && !!block}>
   <div class="top">
     <Segmented label="What to show" options={SECTIONS} value={section} onchange={(value) => (section = value)} />
     {#if section === "bag"}
@@ -244,8 +245,8 @@
         <p class="hint">Open {tabName} in your in-game inventory and hold it still while Leafline reads the game.</p>
       </Card>
     {:else}
-      <div class="columns" use:fitScrollArea>
-        <div class="side">
+      <div class="columns">
+        <div class="bagcol">
           <Card title="{tabName} bag">
             {#snippet aside()}<span class="muted">Read {ago(newest!.at)}</span>{/snippet}
             {#if blocks.length > 1}
@@ -303,11 +304,13 @@
             <p class="hint">
               {block.rows.length} rows read. To add more, scroll in game, then move the cursor off the slots.
             </p>
-            <p class="hint">
-              <ScanLine size={12} /> marks {tab === "equip" ? "gear whose stats were read" : "an item read from its tooltip"}: rest the cursor on it
-              in game. A tooltip pushed against the edge of the screen can’t be tied to its slot; it still shows on the item card.
+            <p class="hint" use:tip={"A tooltip pushed against the edge of the screen can’t be tied to its slot; it still shows on the item card."}>
+              <ScanLine size={12} /> {tab === "equip" ? "Stats read" : "Read from its tooltip"}: rest the cursor on it in game.
             </p>
           </Card>
+        </div>
+
+        <div class="details">
 
           <Card title="Selected slot">
             {#if active?.cell?.item}
@@ -401,11 +404,14 @@
     {/if}
   {/if}
 </div>
+</div>
 
 <style>
-  .inventory-frame {
-    container-type: inline-size;
-    display: grid;
+  .inventory-frame { container-type: inline-size; }
+
+  .body {
+    display: flex;
+    flex-direction: column;
     gap: var(--space-3);
   }
 
@@ -443,7 +449,8 @@
   }
 
   .columns,
-  .side,
+  .bagcol,
+  .details,
   .main {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -452,16 +459,43 @@
     min-width: 0;
   }
 
+  /* With room, the panel fills the area the page scrolls in, so the tabs stay at the top and the
+     page itself never scrolls: each column scrolls on its own when it has more than fits. */
   @container (min-width: 700px) {
-    .columns { grid-template-columns: 344px minmax(0, 1fr); align-items: start; }
-    /* Stays beside the list, never taller than the area the page scrolls in; a tall item card
-       scrolls within it. */
-    .side {
-      position: sticky;
-      top: var(--space-3);
-      max-height: calc(var(--room, 100vh) - 2 * var(--space-3));
-      overflow-y: auto;
+    .fill { height: var(--room, auto); }
+    .fill .columns {
+      flex: 1;
+      min-height: 0;
+      grid-template-columns: 344px minmax(0, 1fr);
+      /* The details go under the list, so their height changing as slots are pointed at never
+         moves the rows under the cursor. */
+      grid-template-rows: minmax(0, 1fr) auto;
+      grid-template-areas: "bag list" "bag details";
+      align-content: stretch;
     }
+    .fill .details { max-height: 22rem; }
+    .fill .bagcol { grid-area: bag; }
+    .fill .details { grid-area: details; }
+    .fill .main { grid-area: list; }
+    .fill .details { min-height: 0; overflow-y: auto; }
+    /* Sell or keep is a box of a fixed size, its list scrolling within it. */
+    .fill .main { display: flex; flex-direction: column; min-height: 0; }
+    .fill .main :global(.card) { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
+    /* The bag's slots give way first, so its key and notes stay in view. */
+    .fill .bagcol { display: flex; flex-direction: column; min-height: 0; }
+    .fill .bagcol :global(.card) { display: flex; flex-direction: column; min-height: 0; max-height: 100%; }
+    .fill .bagcol :global(.card > :not(.scroller)) { flex: none; }
+    .fill .scroller { flex: 0 1 auto; min-height: 6rem; max-height: none; }
+  }
+
+  /* Wide: the details get a column of their own beside the bag. */
+  @container (min-width: 1100px) {
+    .fill .columns {
+      grid-template-columns: 344px minmax(0, 1fr) minmax(280px, 360px);
+      grid-template-rows: minmax(0, 1fr);
+      grid-template-areas: "bag list details";
+    }
+    .fill .details { max-height: none; }
   }
 
   .blocks {
