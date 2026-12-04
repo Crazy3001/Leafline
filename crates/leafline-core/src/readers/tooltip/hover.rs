@@ -8,7 +8,7 @@ use crate::vision::Rect;
 
 /// How long a tooltip must stay in one place before it is read, in seconds: long enough to pass
 /// over items on the way to another, short enough to feel prompt.
-pub const HOLD: f64 = 0.6;
+pub const HOLD: f64 = 0.4;
 /// How far a tooltip may move, in pixels, and still be the same one held.
 pub const HELD_WITHIN: f32 = 3.0;
 
