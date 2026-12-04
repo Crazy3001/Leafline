@@ -15,6 +15,7 @@ use serde::Serialize;
 
 use super::atlas::{Atlas, QuestRef, fold};
 use super::osms::QuestRecord;
+use super::travel::Travel;
 use crate::readers::questlog::{DetailCounter, QuestTab, RowIcon};
 use crate::userdata::questlog::{LogState, LoggedQuest, QuestLog};
 
@@ -62,6 +63,11 @@ pub struct WholeQuest {
     pub level_min: Option<u32>,
     pub giver: Option<String>,
     pub repeat: Option<String>,
+    /// The EXP the data says it pays.
+    pub exp: u32,
+    /// Maps from the player to whoever gives it, once the player's map is known (see
+    /// [`Atlas::add_giver_hops`]).
+    pub giver_hops: Option<u32>,
     /// When the Quest window last showed where it stands.
     pub seen_at: Option<i64>,
     /// The questline it is a step of, when the data chains it with others.
@@ -271,6 +277,8 @@ impl Atlas {
                 level_min: quest.level_min,
                 giver: quest.npc_id.and_then(|npc| self.npc_names.get(&npc).cloned()),
                 repeat: quest.repeat.clone(),
+                exp: quest.reward_exp,
+                giver_hops: None,
                 seen_at: logged.and_then(|q| if q.done { q.done_seen_at.or(q.state_seen_at) } else { q.state_seen_at }),
                 line: lines.get(&quest.id).cloned(),
                 counters: logged.filter(|q| q.state == LogState::InProgress).map(|q| q.counters.clone()).unwrap_or_default(),
@@ -297,6 +305,8 @@ impl Atlas {
                 level_min: q.level,
                 giver: None,
                 repeat: None,
+                exp: 0,
+                giver_hops: None,
                 seen_at: q.state_seen_at,
                 line: named_lines.get(&fold(&q.title)).map(|l| LineStep { step: 0, ..(*l).clone() }),
                 counters: if q.state == LogState::InProgress { q.counters.clone() } else { Vec::new() },
@@ -319,6 +329,28 @@ impl Atlas {
             })
             .collect();
         WholeLog { regions, seen: !log.looks.is_empty(), level }
+    }
+
+    /// Says on every quest how many maps lie between `from` and the nearest place its giver
+    /// stands, walking or by the rides and scrolls in `travel`.
+    pub fn add_giver_hops(&self, whole: &mut WholeLog, from: u32, travel: &Travel) {
+        let walking = self.hops_from(from);
+        let shorter = self.shortcuts_from(from, travel, &walking);
+        let mut nearest: HashMap<u32, u32> = HashMap::new();
+        for (map, npcs) in &self.npcs_on {
+            let Some(hops) = shorter.get(map).map(|s| s.hops).or_else(|| walking.get(map).copied()) else { continue };
+            for &npc in npcs {
+                let best = nearest.entry(npc).or_insert(hops);
+                *best = (*best).min(hops);
+            }
+        }
+        for row in whole.regions.iter_mut().flat_map(|r| &mut r.quests) {
+            row.giver_hops = row
+                .quest_id
+                .and_then(|id| self.quests.get(&id))
+                .and_then(|q| q.npc_id)
+                .and_then(|npc| nearest.get(&npc).copied());
+        }
     }
 
     /// Every quest in a line of two or more, with its place there. A series' steps make a line;

@@ -18,6 +18,7 @@
     session = null,
     plain = false,
     handIn = null,
+    skip,
   }: {
     /** What the Quest Helper shows now. */
     tracked?: QuestReading | null;
@@ -26,6 +27,8 @@
     plain?: boolean;
     /** Only quests ready to hand in (true), only the rest (false), or all of them. */
     handIn?: boolean | null;
+    /** Quests listed elsewhere on the page. */
+    skip?: Set<number>;
   } = $props();
 
   watchQuestLog();
@@ -36,7 +39,7 @@
   const followedIds = $derived(new Set(followedQuests().map((f) => f.id)));
   const shown = $derived(
     (questLog.log?.quests ?? []).filter(
-      (q) => q.state === "inProgress" && q.questId != null && !inHelper.has(fold(q.title)) && !followedIds.has(q.questId),
+      (q) => q.state === "inProgress" && q.questId != null && !inHelper.has(fold(q.title)) && !followedIds.has(q.questId) && !skip?.has(q.questId),
     ),
   );
   const ids = $derived(shown.map((q) => q.questId!));

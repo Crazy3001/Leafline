@@ -225,7 +225,14 @@ export interface Backend {
   /** How many quests the data files under each region. */
   questRegionTotals(): Promise<RegionTotal[]>;
   /** Every quest in the data with where it stands for a character at `level`, from their quest log and what their Quest Helper shows. */
-  wholeQuestLog(name: string | null, level: number | null, helper: string[]): Promise<WholeLog>;
+  wholeQuestLog(
+    name: string | null,
+    level: number | null,
+    helper: string[],
+    mapName: string | null,
+    mapStreet: string | null,
+    mapTwin: number | null,
+  ): Promise<WholeLog>;
   /** A character's quest log changed; with their name. */
   onQuestLog(handler: (name: string) => void): Promise<UnlistenFn>;
   /** All the data says about a quest. */

@@ -29,8 +29,21 @@ pub fn quest_region_totals(h: &dyn Host) -> Vec<RegionTotal> {
 /// Every quest in the data with where it stands for a character at `level`, from their quest log
 /// as last seen and the quests their Quest Helper shows now (`helper`, by title). Empty without
 /// map data.
-pub fn whole_quest_log(h: &dyn Host, name: Option<String>, level: Option<u32>, helper: Vec<String>) -> Result<WholeLog> {
+pub fn whole_quest_log(
+    h: &dyn Host,
+    name: Option<String>,
+    level: Option<u32>,
+    helper: Vec<String>,
+    map_name: Option<String>,
+    map_street: Option<String>,
+    map_twin: Option<u32>,
+) -> Result<WholeLog> {
     let Some(atlas) = h.map().atlas() else { return Ok(WholeLog::default()) };
     let log = h.records().with(|db| db.quest_log(name.as_deref()))?;
-    Ok(atlas.whole_quest_log(&log, level, &helper))
+    let mut whole = atlas.whole_quest_log(&log, level, &helper);
+    let from = map_name.and_then(|name| atlas.find_twin(&name, map_street.as_deref(), map_twin)).map(|m| m.card.map.id);
+    if let Some(from) = from {
+        atlas.add_giver_hops(&mut whole, from, &super::mapdata::travel(h, &atlas));
+    }
+    Ok(whole)
 }

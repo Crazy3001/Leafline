@@ -29,6 +29,7 @@ pub fn quest_region_totals(app: AppHandle) -> Vec<RegionTotal> {
 }
 
 #[tauri::command]
-pub fn whole_quest_log(app: AppHandle, name: Option<String>, level: Option<u32>, helper: Vec<String>) -> Result<WholeLog> {
-    service::quests::whole_quest_log(&AppHost(app), name, level, helper)
+#[allow(clippy::too_many_arguments)]
+pub fn whole_quest_log(app: AppHandle, name: Option<String>, level: Option<u32>, helper: Vec<String>, map_name: Option<String>, map_street: Option<String>, map_twin: Option<u32>) -> Result<WholeLog> {
+    service::quests::whole_quest_log(&AppHost(app), name, level, helper, map_name, map_street, map_twin)
 }

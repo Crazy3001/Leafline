@@ -1488,6 +1488,8 @@ export const mockBackend: Backend = {
       levelMin: q.levelMin,
       giver: q.giver,
       repeat: q.repeat,
+      exp: 40 + ((q.id * 37) % 900),
+      giverHops: q.id % 7,
       seenAt: Date.now() / 1000 - 600,
       line: mockLine(q.id),
       counters: [],

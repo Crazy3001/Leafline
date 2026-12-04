@@ -2148,6 +2148,8 @@ export interface QuestSearch {
   /** Leave out the quests in `done`, unless they can be done again. */
   hideDone?: boolean;
   offset: number;
+  /** Every match, not just a page. */
+  all?: boolean;
 }
 
 /** A tab of the game's Quest window. */
@@ -2230,6 +2232,10 @@ export interface WholeQuest {
   levelMin: number | null;
   giver: string | null;
   repeat: string | null;
+  /** The EXP the data says it pays. */
+  exp: number;
+  /** Maps from the player to whoever gives it; null while their map isn't known. */
+  giverHops: number | null;
   seenAt: number | null;
   /** The questline it is a step of, when the data chains it with others. */
   line: LineStep | null;

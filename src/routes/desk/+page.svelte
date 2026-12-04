@@ -250,7 +250,6 @@
     label: "Search quests",
     onchange: (text: string) => {
       questView.search = { ...questView.search, text, offset: 0 };
-      questView.id = null;
     },
   });
 

@@ -773,12 +773,15 @@ mod quests {
                 name: Option<String>,
                 level: Option<u32>,
                 helper: Vec<String>,
+                map_name: Option<String>,
+                map_street: Option<String>,
+                map_twin: Option<u32>,
                 }
-                let Args { name, level, helper } = match parse(args) {
+                let Args { name, level, helper, map_name, map_street, map_twin } = match parse(args) {
                     Ok(args) => args,
                     Err(err) => return Some(Err(err)),
                 };
-                reply_result(service::quests::whole_quest_log(host, name, level, helper))
+                reply_result(service::quests::whole_quest_log(host, name, level, helper, map_name, map_street, map_twin))
             }
             _ => return None,
         })

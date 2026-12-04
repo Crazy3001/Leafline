@@ -5,6 +5,12 @@ wrong for you, [report it](https://github.com/Crazy3001/Leafline/issues/new?temp
 
 ## Unreleased
 
+- **Quests has two views.** On now shows what's ready to hand in and to whom, what the Quest Helper
+  tracks, what you follow and the rest of your quest log. All quests is the full list, with the
+  region nearest you first, and Can take sorted by distance, EXP or level.
+- Fixed on Quests: a followed quest didn't show on the page, filtered questlines named the wrong
+  step, Forget this log asked nothing first, the open quest could show older counts than the list,
+  and typing in search closed it.
 - Website: **Train is rearranged.** While you play, This session leads with the graph, then this map
   against your bests and the time to your next level, then your maps and what you earned. Before you
   play it shows your last session, your best runs and three maps to try. The Training log's tabs and

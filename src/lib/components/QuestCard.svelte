@@ -276,7 +276,7 @@
           {/if}
         </ol>
       {/if}
-      {#if !objectives.length && !expanded && !followed && !heading}
+      {#if !objectives.length && !expanded && !followed && !note}
         <p class="empty">Its lines could not be read.</p>
       {/if}
       {#if sheet && payout(sheet.sheet).length}

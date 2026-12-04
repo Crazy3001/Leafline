@@ -355,7 +355,7 @@ pub fn travel_file(files: &dyn Files) -> (Option<TravelFile>, TravelOrigin, Opti
 }
 
 /// The rides and scrolls the player turned on in Settings, found in the map data.
-fn travel(h: &dyn Host, atlas: &Atlas) -> Travel {
+pub(super) fn travel(h: &dyn Host, atlas: &Atlas) -> Travel {
     let choice = h.settings().travel;
     // NPC rides are always in: some maps can't be reached without one. Taxis and scrolls wait
     // for the player's switch, which `choice` checks for each ride.

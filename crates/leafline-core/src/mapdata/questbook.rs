@@ -31,6 +31,8 @@ pub struct QuestSearch {
     /// Leave out the quests in `done`, unless they can be done again.
     pub hide_done: bool,
     pub offset: usize,
+    /// Every match from `offset`, not just a page: for the Quests page, which filters them itself.
+    pub all: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -158,7 +160,7 @@ impl Atlas {
         });
         QuestPage {
             total: found.len(),
-            quests: found.into_iter().skip(search.offset).take(QUEST_PAGE).map(|(_, q)| self.quest_row(q)).collect(),
+            quests: found.into_iter().skip(search.offset).take(if search.all { usize::MAX } else { QUEST_PAGE }).map(|(_, q)| self.quest_row(q)).collect(),
         }
     }
 

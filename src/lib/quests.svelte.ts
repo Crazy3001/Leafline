@@ -7,7 +7,9 @@ import type { QuestSearch, QuestSheet } from "./types";
 
 export const blankSearch = (): QuestSearch => ({ text: "", region: null, repeat: null, atLevel: null, offset: 0 });
 
-export const questView = $state<{ id: number | null; search: QuestSearch; expanded: number[]; seen: number }>({
+export const questView = $state<{ view: "now" | "all"; id: number | null; search: QuestSearch; expanded: number[]; seen: number }>({
+  /** What the page lists: what you're on, or every quest. A search shows every quest. */
+  view: "now",
   /** The quest open from the book. */
   id: null,
   search: blankSearch(),
@@ -129,6 +131,29 @@ export function orderGrounds<T extends { count: number; hops: number | null; tra
   if (order === "closest") return maps;
   const steps = (m: T) => m.travel?.hops ?? m.hops ?? Number.MAX_SAFE_INTEGER;
   return [...maps].sort((a, b) => b.count - a.count || steps(a) - steps(b));
+}
+
+/** Whether All quests folds questlines into one row each. */
+const LINES_KEY = "leafline.quests.lines";
+
+function readLines(): boolean {
+  try {
+    // Kept as the plain word "on" or "off".
+    return localStorage.getItem(LINES_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
+
+export const questLines = $state({ on: readLines() });
+
+export function setQuestLines(on: boolean) {
+  questLines.on = on;
+  try {
+    localStorage.setItem(LINES_KEY, on ? "on" : "off");
+  } catch {
+    // A convenience only.
+  }
 }
 
 let watching = false;
