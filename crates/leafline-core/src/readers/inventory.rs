@@ -140,13 +140,16 @@ pub fn same_tab(a: &Inventory, b: &Inventory) -> bool {
 
 /// Whether `b` is the same view of the same tab as `a` with the pictures left out: the cursor over a
 /// slot, or the tooltip fading, changes a picture without changing what the slots hold. The same
-/// tab, the same slots filled, the window where it was, and the same scroll where both read it.
+/// tab, the same slots filled but one, the window where it was, and the same scroll where both
+/// read it.
 pub fn same_view(a: &Inventory, b: &Inventory) -> bool {
     let near = |p: f32, q: f32| (p - q).abs() <= 8.0;
+    // One slot may read otherwise: the cursor drawn over an empty one, or hiding a small item.
+    let filled = |inv: &Inventory| inv.slots.iter().map(|s| s.index).collect::<std::collections::BTreeSet<u32>>();
+    let differ = filled(a).symmetric_difference(&filled(b)).count();
     a.tab == b.tab
         && a.scroll.zip(b.scroll).is_none_or(|(p, q)| p.abs_diff(q) <= 3)
-        && a.slots.len() == b.slots.len()
-        && a.slots.iter().zip(&b.slots).all(|(x, y)| x.index == y.index)
+        && differ <= 1
         && near(a.window.x, b.window.x)
         && near(a.window.y, b.window.y)
 }

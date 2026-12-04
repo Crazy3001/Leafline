@@ -49,6 +49,10 @@ const CONFIRMATIONS: usize = 2;
 /// Full reads in a row without the Quest window before it counts as closed, and the next opening
 /// as a fresh look, as in the program.
 const QUEST_WINDOW_CLOSED_AFTER: u32 = 3;
+/// Reads in a row with no inventory found before the tab kept for hovered items is let go.
+const SHOWN_MISSES: u32 = 3;
+/// Views handed over that a hovered item can still be put on, the website keeping as many per tab.
+const HANDED_KEPT: usize = 8;
 
 
 /// What one frame gave: the readings for the page to show, and the session so far.
@@ -231,6 +235,10 @@ struct Windows {
     bag: inventory::TabWatch,
     /// The tab last read, with its read id: a hovered item is put on its slot.
     shown: Option<(u64, inventory::Inventory)>,
+    /// Reads in a row since then that found no inventory.
+    shown_missed: u32,
+    /// The views last handed over, newest first, with their read ids: kept after `shown` is let go.
+    handed: Vec<(u64, inventory::Inventory)>,
     quest_log: questlog::Watch,
     quest_closed: u32,
     quest_fresh: bool,
@@ -380,6 +388,7 @@ impl LiveReader {
         self.quests = QuestTitles::default();
         self.pickups.reset();
         self.windows.shown = None;
+        self.windows.handed.clear();
         self.windows.bag = inventory::TabWatch::default();
         self.tracker = SessionTracker::new(config(self.idle_after));
         self.tracker.set_held(self.held);
@@ -646,6 +655,7 @@ impl LiveReader {
         if !bag {
             self.windows.bag = inventory::TabWatch::default();
             self.windows.shown = None;
+            self.windows.handed.clear();
         }
         if !look {
             self.windows.look = charinfo::LookWatch::default();
@@ -693,14 +703,32 @@ impl LiveReader {
             let view = inventory::read_video(frame);
             // The kept view stays while the cursor moves over its slots (a picture changed, the
             // slots and scroll as they were); hovers between two items would lose it otherwise.
+            // A few frames the window can't be read from (the cursor or a fading tooltip over it)
+            // don't lose it either: only another view, or the window gone for a while, does.
             if let Some((_, kept)) = self.windows.shown.as_mut() {
-                if let Some(view) = view.as_ref().filter(|view| inventory::same_view(kept, view)) {
-                    kept.window = view.window;
-                    kept.scroll = view.scroll.or(kept.scroll);
-                } else {
-                    self.windows.shown = None;
-                    self.windows.bag = inventory::TabWatch::default();
+                match view.as_ref() {
+                    Some(view) if inventory::same_view(kept, view) => {
+                        kept.window = view.window;
+                        kept.scroll = view.scroll.or(kept.scroll);
+                        self.windows.shown_missed = 0;
+                    }
+                    None if self.windows.shown_missed < SHOWN_MISSES => self.windows.shown_missed += 1,
+                    _ => {
+                        self.windows.shown = None;
+                        self.windows.shown_missed = 0;
+                        self.windows.bag = inventory::TabWatch::default();
+                    }
                 }
+            }
+            // Lost and then seen again as it was (the cursor kept moving, so it never read the
+            // same twice to settle): the view handed over for it is the one shown.
+            if self.windows.shown.is_none()
+                && let Some(view) = view.as_ref()
+                && let Some((read_id, last)) = self.windows.handed.iter().find(|(_, last)| inventory::same_view(last, view))
+            {
+                let mut kept = last.clone();
+                kept.window = view.window;
+                self.windows.shown = Some((*read_id, kept));
             }
             if let Some(seen) = self.windows.bag.settled(view) {
                 let read_id = (at * 1000.0) as u64;
@@ -710,6 +738,9 @@ impl LiveReader {
                 self.sight.saw(Reader::Inventory, at);
                 if seen.tab.is_some() {
                     self.windows.shown = Some((read_id, seen.clone()));
+                    self.windows.handed.retain(|(_, last)| !inventory::same_view(last, &seen));
+                    self.windows.handed.insert(0, (read_id, seen.clone()));
+                    self.windows.handed.truncate(HANDED_KEPT);
                 }
                 self.windows.bag.checked(seen);
             }
