@@ -95,7 +95,7 @@
     <div class="about">
       <span class="name">Drop table</span>
       <span class="help">
-        Which monsters drop which items, from the game's own item text,
+        Which monsters drop which items, put together from the game's own item text,
         <button class="link" onclick={() => backend.openLink(DROPS_URL)}>StrategyWiki</button> and players' reports.
         Checked once a day.
       </span>
@@ -157,7 +157,7 @@
     flex-direction: column;
     overflow: hidden;
     border: 1px solid var(--border);
-    border-radius: var(--radius);
+    border-radius: var(--radius-lg);
     background: var(--surface);
   }
 
@@ -166,7 +166,7 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--space-4);
-    padding: var(--space-3);
+    padding: var(--space-3) var(--space-4);
     border-bottom: 1px solid var(--border);
   }
 
@@ -178,12 +178,11 @@
   }
 
   .name {
-    font-size: var(--text-md);
-    font-weight: var(--weight-strong);
+    font-weight: var(--weight-body);
   }
 
   .help {
-    font-size: var(--text-xs);
+    font-size: var(--text-md);
     color: var(--muted);
   }
 
@@ -197,7 +196,7 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--space-3);
-    padding: var(--space-2) var(--space-3);
+    padding: var(--space-2) var(--space-4);
   }
 
   .warn {

@@ -1,0 +1,59 @@
+/* Small pieces every Settings page shares. Prefixed so nothing in app.css reaches them. */
+
+.s-note {
+  margin: 0;
+  color: var(--faint);
+  font-size: var(--text-md);
+}
+
+.s-note.warn {
+  color: var(--warn);
+}
+
+/* A line of its own inside a group's card. */
+.s-pad {
+  padding: var(--space-3) var(--space-4);
+}
+
+/* A line under a group's card. */
+.s-after {
+  margin-top: var(--space-2);
+}
+
+.s-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.s-link:hover {
+  color: var(--accent-text-strong);
+}
+
+.s-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* Rows that are switched off together. */
+.s-set {
+  display: contents;
+}
+
+.s-set:disabled > * {
+  opacity: 0.45;
+}
+
+.s-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}

@@ -41,18 +41,18 @@
   async function check() {
     startError = null;
     if (!running) {
-      if (!can.liveReading) {
-        startError = "Share the game with this page first (Start reading, above).";
-        return;
-      }
+      // On the website this asks the browser which window to share.
       starting = true;
       try {
         await backend.startLive();
       } catch (err) {
-        startError = String(err);
+        startError = err instanceof Error ? err.message : String(err);
+        return;
       } finally {
         starting = false;
       }
+      // Sharing cancelled or refused: there is nothing to check.
+      if (!can.liveReading && (live.liveStatus.state === "off" || live.liveStatus.state === "failed")) return;
     }
     checkFrom = Date.now() / 1000;
   }
