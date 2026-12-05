@@ -9,7 +9,7 @@ export interface ThemeChoice {
 
 export const WEBSITE_THEMES: ThemeChoice[] = [
   { id: "focus-dark", name: "Dark", line: "Midnight slate and maple gold" },
-  { id: "focus-light", name: "Light", line: "Warm stone and amber" },
+  { id: "focus-light", name: "Light", line: "Sky, parchment and maple orange" },
 ];
 
 /** Keep the existing settings format. All three legacy families share these two palettes. */

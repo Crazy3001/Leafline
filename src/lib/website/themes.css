@@ -41,12 +41,13 @@
   --text-xl: 20px;
 }
 
+/* Light is a Henesys day: soft sky behind, parchment cards with wood edges, maple orange and leaf green. Never white. */
 :root[data-theme="website-light"],
 [data-theme="website-light"] {
   color-scheme: light;
-  --sidebar-bg: #e8e2d9;
-  --trend: #745488;
-  --scenery-opacity: .88;
+  --sidebar-bg: #ecdcb6;
+  --trend: #7a3f8c;
+  --scenery-opacity: .95;
   --header-text: var(--text);
   --header-muted: var(--muted);
   --header-faint: var(--faint);
@@ -54,50 +55,56 @@
   --header-accent: var(--accent-text);
   --header-exp: var(--exp-text);
 
-  --bg: #dfdad2;
-  --surface: #ede8e0;
-  --surface-2: #e5dfd6;
-  --surface-3: #d6cfc3;
-  --surface-raised: #f0ece5;
-  --glass: rgba(217, 211, 200, 0.96);
-  --track: #c7c0b8;
-  --border: rgba(60, 45, 20, 0.16);
-  --border-strong: rgba(60, 45, 20, 0.3);
-  --line: #c9c2b8;
-  --control-line: rgba(60, 45, 20, 0.3);
-  --well: rgba(60, 45, 20, 0.08);
-  --highlight: rgba(255, 255, 255, 0.7);
-  --hover: rgba(60, 45, 20, 0.07);
-  --press: rgba(60, 45, 20, 0.12);
-  --scrim: rgba(32, 29, 24, 0.5);
+  --bg: #c6dbe0;
+  --surface: #f4ead2;
+  --surface-2: #ecdfc0;
+  --surface-3: #dfcca2;
+  --surface-raised: #f8f0dc;
+  --glass: rgba(198, 219, 224, 0.96);
+  --track: #d6c59f;
+  --border: rgba(92, 58, 20, 0.18);
+  --border-strong: rgba(92, 58, 20, 0.34);
+  --line: #c8ab78;
+  --control-line: rgba(92, 58, 20, 0.36);
+  --well: rgba(92, 58, 20, 0.08);
+  --highlight: rgba(255, 250, 235, 0.7);
+  --hover: rgba(120, 74, 20, 0.09);
+  --press: rgba(120, 74, 20, 0.15);
+  --scrim: rgba(30, 42, 52, 0.5);
 
-  --text: #201d18;
-  --muted: #4f4a42;
-  --faint: #5f594f;
+  --text: #33220f;
+  --muted: #53402a;
+  --faint: #665238;
 
-  --accent-soft: rgba(244, 169, 59, 0.24);
-  --accent-text: #8a5000;
-  --accent-text-strong: #6b3d00;
+  /* Maple orange, with dark bark brown written on it. */
+  --accent: #f79a2e;
+  --accent-strong: #ffae4a;
+  --accent-ink: #2e1a04;
+  --accent-sub: #4f3008;
+  --exp: #e0b422;
+  --accent-soft: rgba(240, 138, 36, 0.22);
+  --accent-text: #8f4300;
+  --accent-text-strong: #6f3200;
 
-  --hp: #d1403b;
-  --mp: #2f7fd6;
-  --exp-text: #7a5e00;
-  --map: #7d5106;
-  --travel: #0c6f60;
-  --good: #1f7434;
-  --good-soft: rgba(31, 116, 52, 0.14);
+  --hp: #d2463a;
+  --mp: #2f78c4;
+  --exp-text: #6f5600;
+  --map: #7d4c08;
+  --travel: #0b5c4f;
+  --good: #275f19;
+  --good-soft: rgba(72, 138, 36, 0.17);
   --good-ink: #ffffff;
-  --warn: #a04e08;
-  --warn-soft: rgba(160, 78, 8, 0.14);
-  --bad: #b8321f;
-  --bad-soft: rgba(184, 50, 31, 0.12);
-  --mesos: #8a5000;
+  --warn: #8a3e03;
+  --warn-soft: rgba(180, 90, 8, 0.15);
+  --bad: #9e2718;
+  --bad-soft: rgba(184, 50, 31, 0.13);
+  --mesos: #8f4300;
 
-  --ref-item: #1b58b3;
-  --ref-mob: #b8321f;
-  --ref-npc: #0c6f60;
-  --ref-map: #7d5106;
-  --ref-skill: #5f37b5;
+  --ref-item: #1c539f;
+  --ref-mob: #9e2718;
+  --ref-npc: #0b5c4f;
+  --ref-map: #7d4c08;
+  --ref-skill: #5b32a8;
 
   --header-bg: var(--surface);
   --header-track: var(--track);
@@ -106,21 +113,26 @@
   --nav-text: var(--muted);
   --nav-line: var(--line);
 
-  --tile-1: #e5e0d6;
-  --tile-2: #e5e0d6;
-  --tile-text: #201d18;
-  --tile-label: #5f594f;
-  --tile-good: #1f7434;
-  --tile-mesos: #8a5000;
-  --tile-exp-line: #b08800;
-  --tile-mesos-line: #c77700;
-  --window-line: rgba(40, 30, 12, 0.45);
+  --tile-1: #ecdfc0;
+  --tile-2: #ecdfc0;
+  --tile-text: #33220f;
+  --tile-label: #665238;
+  --tile-good: #275f19;
+  --tile-mesos: #8f4300;
+  --tile-exp-line: #a67f00;
+  --tile-mesos-line: #c26a0c;
+  --window-line: rgba(70, 44, 14, 0.5);
 
-  --card-shadow: 0 2px 5px rgb(54 42 28 / .07);
-  --control-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 1px 3px rgba(50, 35, 15, 0.14);
-  --go-shadow: 0 4px 12px rgba(150, 95, 0, 0.3);
+  --card-shadow: 0 2px 0 rgb(120 86 40 / .16), 0 4px 10px rgb(40 66 80 / .1);
+  --control-shadow: inset 0 1px 0 rgba(255, 250, 235, 0.7), 0 1px 2px rgba(80, 52, 18, 0.2);
+  --go-shadow: 0 4px 12px rgba(170, 90, 0, 0.32);
   --shadow: 0 4px 14px rgba(50, 35, 15, 0.2);
   --shadow-lg: 0 18px 48px rgba(50, 35, 15, 0.32), 0 2px 8px rgba(50, 35, 15, 0.18);
   --scroll-thumb: rgba(60, 45, 20, 0.22);
   --scroll-thumb-hover: rgba(60, 45, 20, 0.36);
+}
+
+/* The sky behind the cards, paling into meadow green toward the ground. */
+html[data-theme="website-light"] .desk {
+  background: linear-gradient(180deg, #b7d5e6 0%, #cadfe1 50%, #d5dfc0 100%);
 }
