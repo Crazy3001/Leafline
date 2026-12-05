@@ -120,18 +120,23 @@
   let travel = $state<TravelInfo | null>(null);
   let downloading = $state(false);
   let travelError = $state<string | null>(null);
-  // The travel drawer says when the taxis and scrolls aren't downloaded yet.
+  // The travel drawer gets the taxis and scrolls when travel is on and they aren't there yet.
   $effect(() => {
     if (drawer !== "travel" || hud) return;
+    const on = travelOn;
     backend
       .travelInfo()
-      .then((t) => (travel = t))
+      .then((t) => {
+        travel = t;
+        if (on && t.origin === "none") void downloadTravel();
+      })
       .catch(() => (travel = null));
   });
   function setTravel(change: Partial<TravelChoice>) {
     void changeSettings({ travel: { ...display.travel, ...change } });
   }
   async function downloadTravel() {
+    if (downloading) return;
     downloading = true;
     travelError = null;
     try {
@@ -307,9 +312,9 @@
             </div>
             {#if travelOn && travel?.origin === "none"}
               <p class="drawer-note warn-line">
-                Not downloaded yet, so routes can't use them.
+                {downloading ? "Getting them…" : "Not downloaded, so routes can't use them."}
                 <button class="get" disabled={downloading} onclick={downloadTravel}>
-                  {#if downloading}<span class="spin"><LoaderCircle size={11} /></span>Downloading…{:else}Download them{/if}
+                  {#if downloading}<span class="spin"><LoaderCircle size={11} /></span>{:else}Try again{/if}
                 </button>
               </p>
             {/if}

@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { isWeb } from "$lib/platform";
   // What a tab shows before anything has been read from the game: three steps to get going.
   import { backend } from "$lib/api";
   import Logo from "$lib/components/Logo.svelte";
@@ -17,7 +16,7 @@
     </li>
     <li>
       <span class="n">2</span>
-      <span>Download map data {isWeb ? "under Look up, Maps," : "in the Map tab"} for routes, training spots and quest help.</span>
+      <span>Routes, training spots and quest help use map data, which downloads by itself.</span>
     </li>
     <li>
       <span class="n">3</span>

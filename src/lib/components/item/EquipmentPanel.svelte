@@ -2,6 +2,8 @@
   import { CircleHelp, ScanLine, Shirt } from "@lucide/svelte";
   import Card from "../Card.svelte";
   import Ref from "../Ref.svelte";
+  import CopyStats from "./CopyStats.svelte";
+  import ReadAgain from "$lib/components/ReadAgain.svelte";
   import { backend } from "$lib/api";
   import { buildState, watchBuilds } from "$lib/builds.svelte";
   import { characters } from "$lib/characters.svelte";
@@ -34,8 +36,8 @@
     bare?: boolean;
     /** The build's gear slot by slot: worn as saved, and what the plan has next. */
     outfit?: SlotGear[] | null;
-    /** The build's rows for the slot shown. */
-    plan?: Snippet<[SlotGear]>;
+    /** The build's rows for the slot shown, the items already shown above them, and what shows them. */
+    plan?: Snippet<[SlotGear, number[] | null, Snippet]>;
   } = $props();
 
   let read = $state<WornCheck | null>(null);
@@ -149,22 +151,23 @@
 
       <div class="detail" aria-live="polite">
         {#if active?.gear && plan}
-          <p class="name">{active.label}</p>
-          {#if active.read?.state.kind === "unknown"}
-            <p class="hint">Something is worn here that Leafline hasn’t matched to an item yet.</p>
-          {:else if active.read?.state.kind === "named" && !(active.gear.wearing?.item != null && active.ids.includes(active.gear.wearing.item))}
-            <!-- Read in game, but not the build's piece: its own numbers show here. -->
-            <p class="hint">Wearing <Ref kind="item" id={active.ids[0]} name={active.read.state.name} /></p>
-            {#if active.piece?.stats.length}
-              <ul class="stats">
-                {#each active.piece.stats as stat (stat.label)}
-                  <li><span>{stat.label}</span><strong>{stat.value > 0 ? "+" : ""}{stat.value}</strong></li>
-                {/each}
-              </ul>
+          <!-- Read in game, but not the build's piece: its own numbers show here. -->
+          {@const other = active.read?.state.kind === "named" && !(active.gear.wearing?.item != null && active.ids.includes(active.gear.wearing.item)) ? active.read.state.name : null}
+          <div class="head">
+            <p class="name">{active.label}</p>
+            {#if active.seen}<span class="seen-tag" title="These stats were read from this item in game"><ScanLine size={12} />Read in game</span>{/if}
+          </div>
+          <!-- Handed to the plan's rows, so it heads their column and the later upgrades beside it start
+               level with the slot's name, whichever slot is shown. -->
+          {#snippet above()}
+            {#if active.read?.state.kind === "unknown"}
+              <p class="hint">Something is worn here that Leafline hasn’t matched to an item yet.</p>
+            {:else if other}
+              <p class="hint">Wearing <Ref kind="item" id={active.ids[0]} name={other} /></p>
+              {#if active.piece}<CopyStats piece={{ ...active.piece, item: active.ids[0] }} />{/if}
             {/if}
-          {/if}
-          {#if active.seen}<p class="source seen"><ScanLine size={12} /> Its own numbers, read from its tooltip in game.</p>{/if}
-          {@render plan(active.gear)}
+          {/snippet}
+          {@render plan(active.gear, other ? active.ids : null, above)}
         {:else if active?.read?.state.kind === "named"}
           <div class="name"><Ref kind="item" id={active.ids[0]} name={active.read.state.name} /></div>
           {#if active.ids.length > 1}<p class="hint">Drawn the same as {active.ids.length - 1} other item{active.ids.length > 2 ? "s" : ""}.</p>{/if}
@@ -175,19 +178,11 @@
             </ul>
           {/if}
           {#if active.piece}
-            {#if active.piece.stats.length}
-              <ul class="stats">
-                {#each active.piece.stats as stat (stat.label)}
-                  <li><span>{stat.label}</span><strong>{stat.value > 0 ? "+" : ""}{stat.value}</strong></li>
-                {/each}
-              </ul>
-            {/if}
+            <CopyStats piece={{ ...active.piece, item: active.ids[0] }} />
             <p class="source" class:seen={active.seen}>
-              {#if active.seen}<ScanLine size={12} /> Its own numbers, read from its tooltip in game.{:else}The usual numbers for this item, as saved in your build.{/if}
+              {#if active.seen}<ScanLine size={12} /> Stats read from this item in game.{:else}The usual numbers for this item, as saved in your build.{/if}
             </p>
             <p class="hint">
-              {#if active.piece.upgrades}{active.piece.upgrades} scroll{active.piece.upgrades === 1 ? "" : "s"} passed · {/if}
-              {#if active.piece.slotsLeft != null}{active.piece.slotsLeft} slot{active.piece.slotsLeft === 1 ? "" : "s"} left · {/if}
               {#if !active.seen}Hover it in game to read this copy’s own stats.{:else if !active.planned}Plan a build to keep it there.{:else}Kept in your build.{/if}
             </p>
           {:else}
@@ -201,19 +196,19 @@
         {/if}
       </div>
     </div>
-    <p class="hint">{check ? "" : "Open your Equipment window (Equip tab) in game and hold it still to fill this in. "}Rings, pendant, face and eye slots aren’t read yet.</p>
+    <p class="footnote">{check ? "" : "Open your Equipment window (Equip tab) in game and hold it still to fill this in. "}Rings, pendant, face and eye slots aren’t read yet.</p>
   {:else}
     <p class="hint">Open your Equipment window (Equip tab) in game and hold it still. Leafline fills in what you wear and keeps your build in step.</p>
   {/if}
 {/snippet}
 
 {#if bare}
-  {#if check}<p class="muted age">Read {ago(check.at)}</p>{/if}
+  {#if check}<p class="muted age">Read {ago(check.at)} <ReadAgain window="worn" ondone={() => (read = null)} /></p>{/if}
   {@render body()}
 {:else}
   <Card title="Equipment">
     {#snippet aside()}
-      {#if check}<span class="muted">Read {ago(check.at)}</span>{/if}
+      {#if check}<span class="muted">Read {ago(check.at)}</span> <ReadAgain window="worn" ondone={() => (read = null)} />{/if}
     {/snippet}
     {@render body()}
   </Card>
@@ -289,6 +284,27 @@
   }
 
   .name { margin: 0; font-weight: 600; }
+
+  .head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+
+  .seen-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    color: var(--good);
+    font-size: var(--text-xs);
+  }
+
+  .footnote {
+    margin: var(--space-2) 0 0;
+    color: var(--faint);
+    font-size: var(--text-xs);
+  }
 
   .source {
     display: flex;

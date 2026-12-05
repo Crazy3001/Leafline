@@ -182,6 +182,26 @@ export function forgetViews(views: BagCheck[]) {
   storeViews();
 }
 
+/** Drops what is kept of one tab of a character, before it is read again. */
+export function forgetTab(name: string, tab: string) {
+  const theirs = (view: BagCheck) => view.tab === tab && characterKey(view.character) === characterKey(name);
+  if (bag.check && theirs(bag.check)) bag.check = null;
+  bag.recent = bag.recent.filter((view) => !theirs(view));
+  bag.known = bag.known.filter((view) => !theirs(view));
+  storeViews();
+}
+
+/** Drops every view kept of a character who has been removed. */
+export function forgetCharacterViews(name: string) {
+  const who = characterKey(name);
+  if (bag.check && characterKey(bag.check.character) === who) bag.check = null;
+  // The views may not be loaded yet (no inventory page opened this visit).
+  const views = bag.recent.length ? bag.recent : storedViews();
+  bag.recent = views.filter((view) => characterKey(view.character) !== who);
+  bag.known = bag.known.filter((view) => characterKey(view.character) !== who);
+  storeViews();
+}
+
 /** Hovered copies lately, for the checks of their place still under way. */
 const waiting: (BagSlotRead & { at: number })[] = [];
 const WAITING = 32;
@@ -218,59 +238,86 @@ function keepSlotRead(payload: BagSlotRead) {
   bag.lastCopy = { tab: read.tab, scroll: read.scroll, character: read.character, slot: read.slot };
 }
 
-export type Verdict = "sell" | "check" | "keep";
+/** "gear": ordinary gear with nothing against selling it, but its stats are the player's to judge. */
+export type Verdict = "sell" | "check" | "gear" | "keep";
+
+/** One reason, as a pill's few words and the sentence behind them. */
+export interface Reason {
+  tag: string;
+  detail: string;
+  kind: "quest" | "craft" | "keep" | "warn";
+}
 
 export interface Advice {
   verdict: Verdict;
-  why: string[];
+  why: Reason[];
 }
 
+const reason = (kind: Reason["kind"], tag: string, detail: string): Reason => ({ kind, tag, detail });
+
 /** Why an item is kept, in a few words each. */
-function keepReasons(item: BagItem, tab: BagTab | null, character?: string | null): string[] {
-  const out: string[] = [];
+function keepReasons(item: BagItem, tab: BagTab | null, character?: string | null): Reason[] {
+  const out: Reason[] = [];
   const name = item.name.toLowerCase();
   const onScreen = live.analysis?.hud?.name ?? live.session?.name ?? null;
   const mine = character === undefined || characterKey(character) === characterKey(onScreen);
   const quests = mine ? (live.analysis?.quest?.quests ?? []) : [];
   const helper = quests.find((q) => q.objectives.some((o) => o.target.toLowerCase() === name));
   const followed = followedQuests(character).find((f) => item.wantedBy.some((w) => w.id === f.id));
-  if (helper) out.push(`for ${helper.title}`);
-  else if (followed) out.push(`for ${followed.name}`);
-  if (item.ids.some((id) => isTracked(id, character))) out.push("tracked");
+  const doing = helper?.title ?? followed?.name ?? inProgress(item, character)[0]?.name;
+  if (doing) out.push(reason("quest", "Current quest", `For ${doing}`));
+  if (item.ids.some((id) => isTracked(id, character))) out.push(reason("keep", "Tracked", "You track this item"));
   for (const k of item.keep) {
-    if (k.kind === "recipe") out.push("crafting uses it");
-    if (k.kind === "plan") out.push("your build wears it");
-    if (k.kind === "quest") out.push("a quest item");
-    if (k.kind === "scroll") out.push("scrolls sell better to players");
+    if (k.kind === "recipe") out.push(reason("craft", "Crafting", "A crafting recipe uses it"));
+    if (k.kind === "plan") out.push(reason("keep", "Your build", "Your build wears it"));
+    if (k.kind === "quest") out.push(reason("quest", "Quest item", "The item data marks it as a quest item"));
+    if (k.kind === "scroll") out.push(reason("keep", "Scroll", "Scrolls sell better to players"));
   }
   // Potions, ammo and return scrolls: nothing in the data tells them from what is safe to sell.
-  if (tab === "use" && !item.keep.some((k) => k.kind === "scroll")) out.push("a supply you may use");
+  if (tab === "use" && !item.keep.some((k) => k.kind === "scroll")) out.push(reason("keep", "Supply", "A supply you may use"));
   return out;
+}
+
+/** The character's own quest log, when it is theirs. */
+function logOf(character?: string | null) {
+  const log = questLog.log;
+  return log != null && (!character || !log.character || same(log.character, character)) ? log.quests : [];
+}
+
+/** Quests asking for an item that the Quest window showed in progress. */
+function inProgress(item: BagItem, character?: string | null) {
+  const doing = new Set(logOf(character).filter((q) => q.state === "inProgress").map((q) => q.questId));
+  return item.wantedBy.filter((quest) => doing.has(quest.id));
+}
+
+/** A pill for the quests still to come that ask for an item: not done, and not being done now. */
+function laterAsks(item: BagItem, character?: string | null): Reason[] {
+  const now = new Set([...inProgress(item, character), ...followedQuests(character)].map((q) => q.id));
+  const names = [...new Set(openAsks(item, character).filter((q) => !now.has(q.id)).map((q) => q.name))];
+  if (!names.length) return [];
+  return [reason("quest", "Future quest", `${names[0]}${names.length > 1 ? ` and ${names.length - 1} more quests ask` : " asks"} for it`)];
 }
 
 /** Quests that ask for an item, less those the Quest window showed this character has done. */
 function openAsks(item: BagItem, character?: string | null) {
-  const log = questLog.log;
-  const theirs = log != null && (!character || !log.character || same(log.character, character));
-  const done = new Set(theirs ? log.quests.filter((q) => q.done).map((q) => q.questId) : []);
+  const done = new Set(logOf(character).filter((q) => q.done && q.state !== "inProgress").map((q) => q.questId));
   return item.wantedBy.filter((quest) => !done.has(quest.id));
 }
 
 /**
- * Keep it, sell it to an NPC, or look first: anything that may be worth more than its NPC price,
- * or whose price isn't known, is never marked to sell.
+ * Keep it, sell it to an NPC, or look first when something says it may be worth more than its NPC
+ * price or the price isn't known. Ordinary gear gets no mark either way.
  */
 export function advise(item: BagItem, tab: BagTab | null, character?: string | null, copy?: SlotCopy | null): Advice {
   const keep = keepReasons(item, tab, character);
-  if (keep.length) return { verdict: "keep", why: keep };
-  const why: string[] = [];
-  if (tab === "equip") why.push(copy?.item.upgraded || copy?.item.upgrades ? "this copy is upgraded" : "gear: compare its stats first");
-  if (tab === "setup") why.push("a set-up item");
-  const asks = openAsks(item, character);
-  if (asks.length) why.push(`${asks[0].name}${asks.length > 1 ? ` and ${asks.length - 1} more quests ask` : " asks"} for it`);
-  if (item.price == null && item.priceRange == null) why.push("no NPC price in the data");
-  if (item.priceRange) why.push("look-alikes sell for different prices");
-  return { verdict: why.length ? "check" : "sell", why };
+  if (keep.length) return { verdict: "keep", why: [...keep, ...laterAsks(item, character)] };
+  const why: Reason[] = [];
+  if (tab === "equip" && (copy?.item.upgraded || copy?.item.upgrades)) why.push(reason("warn", "Upgraded", "This copy is upgraded"));
+  if (tab === "setup") why.push(reason("warn", "Set-up item", "A set-up item"));
+  why.push(...laterAsks(item, character));
+  if (item.price == null && item.priceRange == null) why.push(reason("warn", "No NPC price", "No NPC price in the data"));
+  if (item.priceRange) why.push(reason("warn", "Prices differ", "Look-alikes sell for different prices"));
+  return { verdict: why.length ? "check" : tab === "equip" ? "gear" : "sell", why };
 }
 
 /** What one stack fetches from an NPC: the price, or the low end when the look-alikes differ. */

@@ -84,7 +84,7 @@ Leafline only looks at the game window, the way OBS or Discord capture it, and r
 
 Nothing read from the game leaves your PC. Leafline only goes online to:
 
-- download the community map, monster, quest and drop data (when you ask, then weekly),
+- download the community map, monster, quest and drop data (on first launch, then checked once a day), plus taxi routes if you turn travel on,
 - download a game picture from OSMS Data Explorer the first time it is shown, if game pictures are on (they start on), and
 - ask GitHub for the latest version number at startup, if you turn the update check on (it starts off). That request carries Leafline's name and version and nothing else. A new version is downloaded only when you press **Download and install**: Leafline fetches the release's installer and its `SHA256SUMS.txt` from this repository, runs the installer only if its SHA-256 matches, and closes so it can install.
 
@@ -117,14 +117,14 @@ You need Windows 10 or 11 (64-bit) and the **English** MapleStory Classic World 
 
 ## Getting started
 
-Setup walks you through six short steps:
+Setup walks you through six short steps while the community data downloads:
 
 1. **Welcome:** turn live reading and the update check on or off.
 2. **Look:** pick one of the four looks.
 3. **Hotkeys:** nothing is bound until you choose. It suggests `Win+F8` to read an item, `Win+F9` to show or hide the overlay and `Win+F7` to lock it, then asks you to press each one with the game in front to be sure it gets through.
 4. **Game settings** that help Leafline read (below).
-5. **Views:** the overlay, the desk view, or both.
-6. **Map data:** the one-time download of community data.
+5. **Reading check:** see that Leafline can read the game.
+6. **Views:** the overlay, the desk view, or both.
 
 Then play. Leafline finds the game window by itself and starts reading. Closing a window hides it; Leafline keeps running in the tray until you choose **Quit**. Run setup again any time from **Settings → About**.
 
@@ -203,12 +203,14 @@ This is an early release, and these are the rough edges known so far. Please [re
 
 ## Data and credits
 
-Leafline ships no game data. It downloads community data on your PC when you ask, keeps it in a local cache, and credits it in the app:
+Leafline ships no game data. It downloads community data to your PC by itself, keeps it in a local cache, and credits it in the app:
 
 - Map, monster, NPC, quest, skill, crafting and equipment data, and the game pictures: [OSMS Data Explorer](https://osmsdataexplorer.com), CC BY 4.0.
 - Monster drops: built for Leafline from the game's item text, [StrategyWiki](https://strategywiki.org/wiki/MapleStory/Drops_(Victoria_Island)) contributors (CC BY-SA 4.0) and players' reports.
 - Taxi routes and return scrolls: [mapleclassic.wiki](https://mapleclassic.wiki) contributors, CC BY-NC-SA 4.0.
 - The website reads the map's name, the Quest Helper's titles and item names with [ocrs](https://github.com/robertknight/ocrs) (MIT / Apache-2.0), whose model is trained on HierText (CC BY-SA 4.0).
+
+Item cards link to [Club FM, maplefm.gg](https://maplefm.gg/?ref=leafline), a player-run Free Market price board, with its maker's permission. The prices stay on their site.
 
 Game content belongs to Nexon. Leafline is unofficial and not affiliated with or endorsed by Nexon.
 
@@ -221,7 +223,7 @@ A download is genuine if it comes from this repository's [Releases](https://gith
 - Committers and reviewers: [Crazy3001](https://github.com/Crazy3001)
 - Release approvers: [Crazy3001](https://github.com/Crazy3001)
 
-**Privacy policy:** this program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. In detail: it downloads the community data from [OSMS Data Explorer](https://osmsdataexplorer.com) and [mapleclassic.wiki](https://mapleclassic.wiki), and Leafline's own data files from GitHub, when you ask (then checks them for changes once a day), asks GitHub for the latest version number only if you turn the update check on, and downloads a new version's installer from this repository only when you press Download and install. Nothing read from the game, and none of your records, is ever sent anywhere. See [Privacy](#privacy).
+**Privacy policy:** this program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. In detail: it downloads the community data from [OSMS Data Explorer](https://osmsdataexplorer.com) and [mapleclassic.wiki](https://mapleclassic.wiki), and Leafline's own data files from GitHub, on first launch (then checks them for changes once a day; taxi routes only with travel on), asks GitHub for the latest version number only if you turn the update check on, and downloads a new version's installer from this repository only when you press Download and install. Nothing read from the game, and none of your records, is ever sent anywhere. See [Privacy](#privacy).
 
 ## Building from source
 

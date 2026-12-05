@@ -12,10 +12,12 @@
   import ItemNotes from "./ItemNotes.svelte";
   import PicFrame from "$lib/ui/PicFrame.svelte";
   import { backend } from "$lib/api";
+  import { watchWorn, wornCopy } from "$lib/builds.svelte";
   import { reportUrl } from "$lib/feedback";
   import { formatSigned, titleCase } from "$lib/format";
   import { mapData } from "$lib/mapdata.svelte";
-  import { checkItem, nameMatch, statRows, tooltipOf, wearers } from "$lib/items.svelte";
+  import { maplefmFilters, maplefmItem } from "$lib/maplefm";
+  import { checkItem, copyRows, nameMatch, standardStat, statRows, tooltipOf, wearers } from "$lib/items.svelte";
   import type { ItemRecord, ItemTooltip, MapReading, Requirements } from "$lib/types";
 
   let {
@@ -106,8 +108,22 @@
     fromData: boolean;
     note: string | null;
   }
+  watchWorn();
+  /** A card from the data for gear the character wears shows their copy: that is the one to judge. */
+  const copy = $derived(!read && record?.kind === "equip" ? wornCopy(record.id) : null);
   /** The stats shown. */
   const stats = $derived.by((): Row[] => {
+    if (copy) {
+      return copyRows(copy, record).map((s) => ({
+        label: s.label,
+        value: s.value,
+        base: null,
+        bonus: null,
+        standard: s.base != null && s.base !== s.value ? s.base : null,
+        fromData: false,
+        note: null,
+      }));
+    }
     if (checked) return checked.stats.map((s) => ({ ...s, fromData: s.source === "data" }));
     if (matched) return statRows(tooltipOf(matched), matched).map((s) => ({ ...s, fromData: true, note: null }));
     if (!read) return item.stats.map((s) => ({ ...s, standard: null, fromData: false, note: null }));
@@ -193,6 +209,20 @@
   }
   const unsureName = $derived(trust === "close" && read ? read.name : null);
   const likelyName = $derived(trust === "likely" && read ? read.name : null);
+
+  /** Nothing that can't change hands is sold in the Free Market. */
+  const tradable = $derived.by(() => {
+    const data = record ?? matched;
+    return !data?.untradable && !data?.questItem;
+  });
+  /** What the market link filters by: the stats this copy has above the item's usual ones, so it
+   * opens on copies at least as good. Only numbers actually seen, so nothing for an item from the
+   * data or a guess at which item was read; asking for its usual stats too would hide other rolls. */
+  const marketFilters = $derived.by(() => {
+    const data = record ?? matched;
+    if (!wearable || !data || !(copy || (read && trust !== "close" && trust !== "looking"))) return [];
+    return maplefmFilters(stats.filter((s) => !s.fromData && !s.note && s.value > (standardStat(data, s.label) ?? s.value)));
+  });
 </script>
 
 <Card {title} {icon} {plain}>
@@ -255,6 +285,16 @@
   </div>
   {#if scrolling?.line}
     <p class="slots tabular">{scrolling.line}</p>
+  {:else if copy}
+    <p class="slots tabular">
+      {[
+        "Your copy",
+        copy.upgrades ? `Scrolled +${copy.upgrades}` : null,
+        copy.slotsLeft != null ? `${copy.slotsLeft}${copy.slots != null ? ` of ${copy.slots}` : ""} slots left` : null,
+      ]
+        .filter(Boolean)
+        .join(" · ")}
+    </p>
   {/if}
 
   {#if stats.length}
@@ -265,7 +305,7 @@
             <th>{stat.label}</th>
             <td class="value tabular">{formatSigned(stat.value)}</td>
             <td class="detail tabular">
-              {#if stat.base != null && stat.bonus != null}
+              {#if stat.base != null && stat.bonus}
                 <span use:tip={"The item's own value, then what this copy has added or lost"}>
                   ({stat.base}
                   <span class="bonus" class:negative={stat.bonus < 0}>{formatSigned(stat.bonus)}</span>)
@@ -327,6 +367,21 @@
   {/if}
 
   {#if wearable && !preview}<BuildFit {item} />{/if}
+
+  {#if name && tradable}
+    <div class="market">
+      <button
+        class="fix"
+        use:tip={"Opens Club FM, a player-run price board, in your browser. It isn't part of Leafline."}
+        onclick={() => backend.openLink(maplefmItem(name, marketFilters))}
+      >
+        Find on maplefm.gg
+      </button>
+      {#if marketFilters.length}
+        <span class="tabular">Opens on {marketFilters.map((f) => `${f.stat} ${f.min}+`).join(", ")}</span>
+      {/if}
+    </div>
+  {/if}
 
   <ItemDetails
     item={read}
@@ -439,6 +494,16 @@
     color: var(--text);
     font-size: var(--text-md);
     cursor: pointer;
+  }
+
+  .market {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    margin-top: var(--space-2);
+    color: var(--muted);
+    font-size: var(--text-md);
   }
 
   .unsure {

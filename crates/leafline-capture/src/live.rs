@@ -39,6 +39,7 @@ use leafline_core::build::plan::Piece;
 
 use crate::engine::OcrsEngine;
 use crate::identity::IdentityReader;
+use leafline_core::names::{KnownName, NameSnap};
 use crate::items::{ReadName, TooltipReader};
 use crate::ocr::Recogniser;
 use crate::title::{self, Settled, TitleReader};
@@ -239,6 +240,8 @@ struct WindowChoice {
 /// What follows the windows from one read to the next.
 #[derive(Default)]
 struct Windows {
+    /// It isn't settled yet which character the game shows: nothing of the windows is kept.
+    unsettled: bool,
     character: character::Watch,
     /// The inventory tab last seen, and the one last handed over.
     bag: inventory::TabWatch,
@@ -320,6 +323,9 @@ struct Unplaced {
 /// Seconds between following the bag on looks.
 const FOLLOW_BAG_EVERY: f64 = 0.45;
 
+/// Looks given to reading a held tooltip's stats.
+const STATS_TRIES: u32 = 8;
+
 /// Looks given to placing a hover before it is left as read only: an item tooltip over another
 /// window (the Equipment window, a shop) never stands over a bag slot.
 const PLACE_TRIES: u32 = 8;
@@ -373,6 +379,8 @@ pub struct LiveReader {
     hover: Option<Hover>,
     title: TitleReader,
     identity: IdentityReader,
+    /// The characters the records know, to put a misread name right.
+    names: NameSnap,
     /// The Quest Helper's titles and header.
     words: DarkText,
     /// The reference data handed over so far (maps, quests, items, monsters), and the atlas made
@@ -426,6 +434,7 @@ impl LiveReader {
             hover: None,
             title: TitleReader::default(),
             identity: IdentityReader::default(),
+            names: NameSnap::default(),
             words: DarkText::default(),
             dataset: Dataset::default(),
             atlas: None,
@@ -468,6 +477,14 @@ impl LiveReader {
         }
         self.atlas = Some(Atlas::new(self.dataset.clone()));
         Ok(())
+    }
+
+    /// The characters the records know, as JSON (a list of `names::KnownName`), the one seen
+    /// last first.
+    pub fn set_known(&mut self, json: &str) {
+        if let Ok(known) = serde_json::from_str::<Vec<KnownName>>(json) {
+            self.names = NameSnap::new(known);
+        }
     }
 
     /// The tracker's whole state, to carry on after the page is closed or reloaded.
@@ -554,6 +571,9 @@ impl LiveReader {
     pub fn read(&mut self, frame: &Frame, at: f64) -> Option<(LiveRead, bool)> {
         let started = leafline_core::clock::Instant::now();
         let (mut analysis, settled) = self.analyze(frame)?;
+        if let Some(hud) = analysis.hud.as_mut() {
+            self.names.snap(&mut hud.name, hud.level, hud.exp.map(|exp| exp.points));
+        }
         if let Some(atlas) = self.atlas.as_ref().filter(|_| !self.dataset.quests.is_empty()) {
             self.quests.hold(atlas, &mut analysis.quest);
         }
@@ -570,8 +590,17 @@ impl LiveReader {
             }
             self.tracker.push(&sample);
         }
+        // While it isn't settled whose game this is (the first readings, or a switch of
+        // character), the windows wait: what they show would be kept under a name.
+        let read_name = analysis.hud.as_ref().and_then(|h| h.name.as_deref());
+        let settled_name = self.tracker.summary().name;
+        self.windows.unsettled = !self.held
+            && (self.tracker.in_doubt()
+                || read_name.is_some_and(|read| !settled_name.is_some_and(|name| name.eq_ignore_ascii_case(read))));
         self.look(frame, at);
-        self.follow_windows(frame, &analysis, at);
+        if !self.windows.unsettled {
+            self.follow_windows(frame, &analysis, at);
+        }
         analysis.tooltips.clone_from(&self.items);
         let hud = analysis.hud.is_some();
         let ms = started.elapsed().as_secs_f32() * 1000.0;
@@ -597,7 +626,7 @@ impl LiveReader {
         let tooltips = self.hover(frame, at);
         // The open tab is followed between full reads too, so it settles in half a second, not
         // four: reading the window is cheap next to a full read.
-        if self.choice.bag && at - self.windows.followed_at >= FOLLOW_BAG_EVERY {
+        if self.choice.bag && !self.windows.unsettled && at - self.windows.followed_at >= FOLLOW_BAG_EVERY {
             let shown = tooltips.unwrap_or_else(|| !tooltip::name_lines(frame).is_empty());
             self.follow_bag(frame, at, shown);
         }
@@ -662,7 +691,7 @@ impl LiveReader {
         let hover = match &mut self.hover {
             Some(hover) if same_places(&hover.places, &places) => hover,
             _ => {
-                self.hover = Some(Hover { places, since: at, read: false, stats_for: Vec::new(), unplaced: Vec::new(), place_tries: 0 });
+                self.hover = Some(Hover { places, since: at, read: false, stats_for: Vec::new(), stats_tries: 0, unplaced: Vec::new(), place_tries: 0 });
                 return;
             }
         };
@@ -699,13 +728,15 @@ impl LiveReader {
             place(hover, &mut self.windows, frame);
         }
         // Gear's stats are read in the same look as its name, so its slot gets its mark a look
-        // sooner; with none read yet (the tooltip still being drawn), the next look tries again.
+        // sooner; each tooltip with none read yet (still being drawn, or a blurred frame of the
+        // video) is tried again at the next looks while it stays. Each on its own: the worn piece
+        // beside the hovered one often reads first.
         let Some(hover) = self.hover.as_mut() else { return };
         if hover.stats_for.is_empty() {
             return;
         }
         let pending = std::mem::take(&mut hover.stats_for);
-        let retry = fresh.then(|| pending.clone());
+        hover.stats_tries += 1;
         // Each pending name with its item, as shown now (they are matched by where they stand).
         let at = |drawn: &NameLines| drawn.bullet.x - 4.0 * drawn.unit;
         let mut pairs: Vec<(ItemTooltip, NameLines)> = pending
@@ -715,23 +746,26 @@ impl LiveReader {
         self.tooltips.fill_stats(recogniser, catalog, frame, &mut pairs);
         // Gear shows the worn piece beside the hovered one, often with its name at the same
         // height, so the hovered one is whichever stands over a bag slot, not the first read.
+        let read = |item: &ItemTooltip| !item.stats.is_empty() || item.remaining_enhancements.is_some();
+        let unread: Vec<NameLines> = pairs.iter().filter(|(item, _)| !read(item)).map(|(_, drawn)| drawn.clone()).collect();
         let gear: Vec<Unplaced> = pairs
             .iter()
-            .filter(|(item, _)| !item.stats.is_empty() || item.remaining_enhancements.is_some())
+            .filter(|(item, _)| read(item))
             .map(|(item, drawn)| {
                 let found = catalog.item_like(&item.name, None);
                 Unplaced { item: item.clone(), id: found.map(|found| found.id), facts: found.map(SlotFacts::of), drawn: drawn.clone(), plain: false }
             })
             .collect();
         if let Some(hover) = self.hover.as_mut() {
-            if gear.is_empty()
-                && let Some(retry) = retry
-            {
-                hover.stats_for = retry;
+            if hover.stats_tries < STATS_TRIES {
+                hover.stats_for = unread;
             }
-            hover.unplaced = gear;
-            hover.place_tries = 0;
-            place(hover, &mut self.windows, frame);
+            // With nothing newly read, what is still waiting for a slot goes on waiting.
+            if !gear.is_empty() {
+                hover.unplaced = gear;
+                hover.place_tries = 0;
+                place(hover, &mut self.windows, frame);
+            }
         }
         if self.choice.worn
             && let Some(window) = &self.windows.worn.last
@@ -788,9 +822,32 @@ impl LiveReader {
         }
     }
 
+    /// Reads a window afresh ("Read again"): `bag`, `worn` or `quests`. What shows next is
+    /// handed over even when it is what was read before.
+    pub fn read_again(&mut self, window: &str) {
+        match window {
+            "bag" => {
+                self.windows.shown = None;
+                self.windows.provisional = false;
+                self.windows.handed.clear();
+                self.windows.bag = inventory::TabWatch::default();
+            }
+            "worn" => self.windows.worn = WornWatch::default(),
+            "quests" => {
+                self.windows.quest_log = Default::default();
+                self.windows.quest_fresh = true;
+            }
+            _ => {}
+        }
+    }
+
     /// What the windows gave since this was last asked; `None` with nothing new.
     pub fn take_windows(&mut self) -> Option<WindowReads> {
-        let reads = std::mem::take(&mut self.windows.reads);
+        let mut reads = std::mem::take(&mut self.windows.reads);
+        if self.windows.unsettled {
+            reads.slot = None;
+            reads.worn_item = None;
+        }
         (!reads.is_empty()).then_some(reads)
     }
 
@@ -981,8 +1038,9 @@ struct Hover {
     places: Vec<Rect>,
     since: f64,
     read: bool,
-    /// The equipment names read whose stats are still to be read.
+    /// The equipment names read whose stats are still to be read, and the looks spent on them.
     stats_for: Vec<NameLines>,
+    stats_tries: u32,
     /// Items read that no view could place yet, and the looks spent trying.
     unplaced: Vec<Unplaced>,
     place_tries: u32,

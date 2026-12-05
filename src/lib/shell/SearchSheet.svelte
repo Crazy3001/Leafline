@@ -238,7 +238,7 @@
   {:else}
     <div class="results" aria-live="polite">
       {#if !ready}
-        <p class="quiet">Items, monsters, maps, NPCs and quests need the map data. Open one of the kinds above to download it.</p>
+        <p class="quiet">Items, monsters, maps, NPCs and quests need the map data, which hasn't downloaded yet.</p>
       {/if}
       {#if found}
         {#each found as group (group.kind)}

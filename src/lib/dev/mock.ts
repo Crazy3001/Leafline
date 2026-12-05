@@ -1213,6 +1213,14 @@ export const mockBackend: Backend = {
     mockLooks = [];
     knownHandlers.forEach((h) => h());
   },
+  async deleteCharacter(name) {
+    const at = mockNames.findIndex((n) => n?.toLowerCase() === name.toLowerCase());
+    if (at >= 0) mockNames.splice(at, 1);
+    knownHandlers.forEach((h) => h());
+  },
+  async forgetWindow() {
+    knownHandlers.forEach((h) => h());
+  },
   async setSessionNote(id, note) {
     savedSessions = savedSessions.map((s) => (s.id === id ? { ...s, note } : s));
     historyHandlers.forEach((h) => h());

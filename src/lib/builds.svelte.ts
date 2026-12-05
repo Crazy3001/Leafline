@@ -3,7 +3,7 @@
 import { backend } from "./api";
 import { characters } from "./characters.svelte";
 import { mapData, watchMapData } from "./mapdata.svelte";
-import type { BaseStat } from "./types";
+import type { BaseStat, GearPiece } from "./types";
 
 export const STATS: { id: BaseStat; label: string }[] = [
   { id: "str", label: "STR" },
@@ -32,7 +32,7 @@ export function watchBuilds() {
  * The gear the active build says the character wears, by item and by name, so every item name on
  * screen can show it in a colour of its own.
  */
-export const worn = $state<{ ids: number[]; names: string[] }>({ ids: [], names: [] });
+export const worn = $state<{ ids: number[]; names: string[]; pieces: GearPiece[] }>({ ids: [], names: [], pieces: [] });
 
 let wornWatching = false;
 
@@ -45,6 +45,7 @@ async function loadWorn() {
     const pieces = plan?.build.start.pieces ?? [];
     worn.ids = pieces.map((p) => p.item).filter((id): id is number => id != null);
     worn.names = pieces.map((p) => wornKey(p.name));
+    worn.pieces = pieces;
   } catch {
     // Without map data or a build there is nothing worn to show.
   }
@@ -64,6 +65,11 @@ export function watchWorn() {
       void loadWorn();
     });
   });
+}
+
+/** The worn copy of an item, with its own stats and scrolls. */
+export function wornCopy(id: number | null | undefined): GearPiece | null {
+  return id == null ? null : (worn.pieces.findLast((p) => p.item === id) ?? null);
 }
 
 export function isWorn(id: number | null | undefined, name: string | null | undefined): boolean {

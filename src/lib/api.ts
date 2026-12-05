@@ -155,7 +155,7 @@ export interface Backend {
 
   /** What map data is cached. */
   mapDataStatus(): Promise<MapDataStatus>;
-  /** The explicit "Download map data" action. Without `force`, skipped if checked in the last day. */
+  /** Gets or updates the map data. Without `force`, skipped if checked in the last day. */
   downloadMapData(force: boolean): Promise<MapDataDownload>;
   /** The card for an OCR'd minimap header, or null without a close enough match or any data. */
   findMap(name: string, street: string | null, twin: number | null): Promise<MapMatch | null>;
@@ -337,6 +337,10 @@ export interface Backend {
   characterLooks(): Promise<CharacterLook[]>;
   /** Forgets every kept look. */
   forgetLooks(): Promise<void>;
+  /** Removes a character and everything kept under their name, training sessions included. */
+  deleteCharacter(name: string): Promise<void>;
+  /** Drops what is kept of a bag tab, or with no tab of the worn gear, before it is read again. */
+  forgetWindow(name: string, tab: string | null): Promise<void>;
 
   sessionHistory(): Promise<History>;
   /** The EXP each level takes, as far as the player's HUD has shown it, lowest first. */

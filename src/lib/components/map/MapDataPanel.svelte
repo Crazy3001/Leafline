@@ -1,5 +1,6 @@
 <script lang="ts">
-  // The explicit "Download map data" action, with where the data comes from.
+  // The map data's state, with where it comes from. It downloads by itself, so the only button
+  // before it's there is for trying again.
   import { Database, LoaderCircle, RefreshCw } from "@lucide/svelte";
 
   import { backend } from "$lib/api";
@@ -27,13 +28,11 @@
           size={13}
         />Check for updates{/if}
     </button>
+  {:else if mapData.downloading || !mapData.error}
+    <p class="explain" role="status"><span class="spin"><LoaderCircle size={13} /></span>Getting map data…</p>
   {:else}
-    <p class="explain">Maps, monsters, quests and items need the community map data: about 2 MB, downloaded once.</p>
-    <button class="btn primary" onclick={() => downloadMapData(false)} disabled={mapData.downloading}>
-      {#if mapData.downloading}<span class="spin"><LoaderCircle size={13} /></span>Downloading…{:else}<Database
-          size={13}
-        />Download map data{/if}
-    </button>
+    <p class="explain">The map data didn't download. Check your connection.</p>
+    <button class="btn primary" onclick={() => downloadMapData(false)}><RefreshCw size={13} />Try again</button>
   {/if}
   {#if mapData.error}<p class="error">{mapData.error}</p>{/if}
   {#if mapData.message && !compact}<p class="message">{mapData.message}</p>{/if}

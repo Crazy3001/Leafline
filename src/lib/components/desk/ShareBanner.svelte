@@ -8,7 +8,7 @@
   import { TriangleAlert, MonitorPlay, RotateCcw, Square, X } from "@lucide/svelte";
 
   import { can } from "$lib/platform";
-  import { screensOnly, shareState, startSharing, stopSharing } from "$lib/sharing.svelte";
+  import { pickHint, screensOnly, shareState, startSharing, stopSharing } from "$lib/sharing.svelte";
   import { watchSight } from "$lib/sight.svelte";
 
   /** How long the game can't be read before the banner says so: a map change or loading screen passes. */
@@ -77,11 +77,10 @@
       <span class="icon"><MonitorPlay size={18} /></span>
       <div class="text">
         <p class="title">Share your game to get started</p>
-        {#if !slim || screensOnly}
-          <p>
-            Leafline reads your level, EXP, map, quests and loot from the window. The picture stays on this computer.{#if screensOnly}{" "}This browser shares whole screens: pick the one the game is on.{/if}
-          </p>
+        {#if !slim}
+          <p>Leafline reads your level, EXP, map, quests and loot from the game. The picture stays on this computer.</p>
         {/if}
+        <p>Your browser is supported. {pickHint}</p>
       </div>
       <div class="actions">
         <button class="primary" onclick={() => void startSharing()}><MonitorPlay size={14} />Share game window</button>
@@ -91,7 +90,7 @@
       <span class="icon"><MonitorPlay size={18} /></span>
       <div class="text">
         <p class="title">{screensOnly ? "Pick the screen the game is on" : "Pick the MapleStory window"}</p>
-        <p>In your browser's list, then press Share. The game window must not be minimised.</p>
+        <p>{pickHint} Then press Share. The game must not be minimised.</p>
       </div>
     {:else if s.tone === "stuck"}
       <span class="icon"><TriangleAlert size={18} /></span>

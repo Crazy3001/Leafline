@@ -122,6 +122,11 @@ mod web {
             serde_json::to_string(&self.0.summary()).unwrap_or_default()
         }
 
+        /// The characters the records know, as JSON, to put a misread name right.
+        pub fn set_known(&mut self, json: &str) {
+            self.0.set_known(json);
+        }
+
         /// The player's switch: count the Pickup Log.
         pub fn set_pickup_log(&mut self, on: bool) {
             self.0.set_pickup_log(on);
@@ -137,6 +142,11 @@ mod web {
         /// window for the character's look, and the Equipment window for what is worn.
         pub fn set_windows(&mut self, character: bool, bag: bool, quest_log: bool, look: bool, worn: bool) {
             self.0.set_windows(character, bag, quest_log, look, worn);
+        }
+
+        /// Reads a window afresh: `bag`, `worn` or `quests`.
+        pub fn read_again(&mut self, window: &str) {
+            self.0.read_again(window);
         }
 
         /// What the game's windows gave since this was last asked, as JSON (see

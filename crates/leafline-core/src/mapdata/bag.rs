@@ -126,20 +126,8 @@ pub fn name(slot: &SlotPicture, pictures: &[(u32, &RgbaImage)]) -> Option<Named>
         })
         .collect();
     scored.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-    // A covered edge (a picked slot's frame, a long count) can throw the lining up off: the best
-    // few are tried everywhere in the slot.
     if scored.first().is_some_and(|(s, _)| *s > ACCEPT) {
-        for entry in scored.iter_mut().take(RETRIES) {
-            let Some(&(_, picture)) = pictures.iter().find(|(id, _)| *id == entry.1) else { continue };
-            let (w, h) = picture.dimensions();
-            let span = |size: u32| -(SHIFT + 1)..=(SLOT_SIZE as i32 - size as i32 + SHIFT + 1);
-            for dx in span(w) {
-                for dy in span(h) {
-                    entry.0 = entry.0.min(difference(slot, picture, dx, dy));
-                }
-            }
-        }
-        scored.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        try_everywhere(&mut scored, pictures, |picture, dx, dy| difference(slot, picture, dx, dy));
     }
     let &(best, _) = scored.first()?;
     if best > ACCEPT {
@@ -147,6 +135,22 @@ pub fn name(slot: &SlotPicture, pictures: &[(u32, &RgbaImage)]) -> Option<Named>
     }
     let ids = scored.iter().take_while(|(s, _)| *s <= best + SAME_PICTURE).map(|(_, id)| *id).collect();
     Some(Named { ids, score: best })
+}
+
+/// A covered edge (a picked slot's frame, a long count) can throw the lining up off: the best few
+/// are tried everywhere in the slot, and put back in order.
+fn try_everywhere(scored: &mut [(f32, u32)], pictures: &[(u32, &RgbaImage)], differs: impl Fn(&RgbaImage, i32, i32) -> f32) {
+    for entry in scored.iter_mut().take(RETRIES) {
+        let Some(&(_, picture)) = pictures.iter().find(|(id, _)| *id == entry.1) else { continue };
+        let (w, h) = picture.dimensions();
+        let span = |size: u32| -(SHIFT + 1)..=(SLOT_SIZE as i32 - size as i32 + SHIFT + 1);
+        for dx in span(w) {
+            for dy in span(h) {
+                entry.0 = entry.0.min(differs(picture, dx, dy));
+            }
+        }
+    }
+    scored.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
 }
 
 /// Through a video, the best match must differ by no more than this on average...
@@ -159,7 +163,13 @@ const VIDEO_MARGIN: f32 = 10.0;
 /// by `inventory::read_video`): only a picture that fits well and clearly better than any other.
 /// Pictures drawn the same still come back together.
 pub fn name_video(slot: &SlotPicture, pictures: &[(u32, &RgbaImage)]) -> Option<Named> {
-    let scored = scores(slot, pictures, Metric::Exact);
+    let mut scored = scores(slot, pictures, Metric::Exact);
+    if scored.first().is_some_and(|(s, _)| *s > VIDEO_ACCEPT) {
+        let seen = laid_out(|x, y| slot.get(x, y), Metric::Exact);
+        try_everywhere(&mut scored, pictures, |picture, dx, dy| {
+            compare(slot, &seen, &laid_out(|x, y| lay(picture, x as i32 - dx, y as i32 - dy), Metric::Exact), Metric::Exact)
+        });
+    }
     let &(best, _) = scored.first()?;
     if best > VIDEO_ACCEPT {
         return None;

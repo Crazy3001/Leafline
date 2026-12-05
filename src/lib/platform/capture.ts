@@ -38,6 +38,15 @@ export const cantRead: string | null = canRead
   ? null
   : `${support.share ? "This browser can share a window but can't hand its frames to the page." : "This browser can't share a window."} Reading the game needs Firefox, Chrome or Edge on a computer.`;
 
+/** A browser without a frame-by-frame stream reader (Firefox's route) can't film a game's own
+ *  window: it goes on sending the first picture it took. It shares the screen the game is on. */
+export const screensOnly = support.share && !support.trackFrames;
+
+/** What to pick in the browser's own list, in a line. */
+export const pickHint = screensOnly
+  ? "In your browser's list, pick the screen the game is on, not the MapleStory window: this browser can't film a game's window. Keep other windows off the game."
+  : "In your browser's list, open the Window tab and pick MapleStory. Sharing the window alone keeps other windows out of what is read.";
+
 /** The messages a frame-reading worker takes from the page. */
 export type FrameMessage = { op: "track"; track: MediaStreamTrack } | { op: "frame"; frame: VideoFrame };
 

@@ -55,6 +55,10 @@ struct Glyph {
 
 /// Outlined shapes in `left..right`, `top..bottom` of the window: runs of fill joined at edges or
 /// corners, with nothing but fill or black beside them on any side.
+///
+/// Runs joined only at a corner are put together once each is known to be outlined: the outline
+/// doesn't cover a digit's outer corners, so a white part of the item's picture can touch a
+/// digit there, and joined to it would leave the digit looking open.
 fn glyphs(
     frame: &Frame,
     (left, top, right, bottom): (u32, u32, u32, u32),
@@ -66,40 +70,63 @@ fn glyphs(
     }
     let (w, h) = (right - left, bottom - top);
     let at = |x: u32, y: u32| (y * w + x) as usize;
+    let inside = |x: i32, y: i32| (x >= 0 && y >= 0 && x < w as i32 && y < h as i32).then_some((x as u32, y as u32));
     let fill: Vec<bool> = (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).map(|(x, y)| is_fill(frame, left + x, top + y)).collect();
-    let mut seen = vec![false; (w * h) as usize];
-    let mut found = Vec::new();
+    // The runs of fill joined at edges: their pixels, and whether each is outlined all round.
+    let mut run_of: Vec<Option<usize>> = vec![None; (w * h) as usize];
+    let mut runs: Vec<(Vec<(u32, u32)>, bool)> = Vec::new();
     for start in 0..w * h {
         let (sx, sy) = (start % w, start / w);
-        if seen[at(sx, sy)] || !fill[at(sx, sy)] {
+        if run_of[at(sx, sy)].is_some() || !fill[at(sx, sy)] {
             continue;
         }
-        seen[at(sx, sy)] = true;
+        let run = runs.len();
+        run_of[at(sx, sy)] = Some(run);
         let mut stack = vec![(sx, sy)];
         let mut points = Vec::new();
         let mut closed = true;
         while let Some((x, y)) = stack.pop() {
             points.push((x, y));
-            for (dx, dy) in [(-1i32, -1i32), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1)] {
-                let (nx, ny) = (x as i32 + dx, y as i32 + dy);
-                let straight = dx == 0 || dy == 0;
-                if nx < 0 || ny < 0 || nx >= w as i32 || ny >= h as i32 {
-                    closed &= !straight;
+            for (dx, dy) in [(0i32, -1i32), (-1, 0), (1, 0), (0, 1)] {
+                let Some((nx, ny)) = inside(x as i32 + dx, y as i32 + dy) else {
+                    closed = false;
                     continue;
-                }
-                let (nx, ny) = (nx as u32, ny as u32);
+                };
                 if fill[at(nx, ny)] {
-                    if !seen[at(nx, ny)] {
-                        seen[at(nx, ny)] = true;
+                    if run_of[at(nx, ny)].is_none() {
+                        run_of[at(nx, ny)] = Some(run);
                         stack.push((nx, ny));
                     }
-                } else if straight && !is_outline(frame, left + nx, top + ny) && !walled(left + nx, top + ny) {
+                } else if !is_outline(frame, left + nx, top + ny) && !walled(left + nx, top + ny) {
                     closed = false;
                 }
             }
         }
-        if !closed {
+        runs.push((points, closed));
+    }
+    let mut taken = vec![false; runs.len()];
+    let mut found = Vec::new();
+    for first in 0..runs.len() {
+        if taken[first] || !runs[first].1 {
             continue;
+        }
+        taken[first] = true;
+        let mut stack = vec![first];
+        let mut points = Vec::new();
+        while let Some(run) = stack.pop() {
+            for &(x, y) in &runs[run].0 {
+                points.push((x, y));
+                for (dx, dy) in [(-1i32, -1i32), (1, -1), (-1, 1), (1, 1)] {
+                    let Some((nx, ny)) = inside(x as i32 + dx, y as i32 + dy) else { continue };
+                    if let Some(next) = run_of[at(nx, ny)]
+                        && !taken[next]
+                        && runs[next].1
+                    {
+                        taken[next] = true;
+                        stack.push(next);
+                    }
+                }
+            }
         }
         let (min_x, max_x) = points.iter().fold((u32::MAX, 0), |(lo, hi), &(x, _)| (lo.min(x), hi.max(x)));
         let (min_y, max_y) = points.iter().fold((u32::MAX, 0), |(lo, hi), &(_, y)| (lo.min(y), hi.max(y)));
@@ -239,5 +266,18 @@ pub(crate) mod tests {
         let values: Vec<u32> = counts.iter().map(|c| c.value).collect();
         assert_eq!(values, [161, 45]);
         assert_eq!(read(&frame, (0, 0, 200, 80), Some(2)).len(), 1, "a cell size keeps to that size");
+    }
+
+    #[test]
+    fn a_white_picture_touching_a_digit_at_a_corner_leaves_it_read() {
+        let mut frame = Frame::from_pixel(60, 40, Rgba([248, 249, 250, 255]));
+        draw(&mut frame, "10", 10, 10, 1);
+        // The outline stops short of the 0's top right corner, and a white part of the picture,
+        // open to the ground beyond it, meets the digit there.
+        let corner = (10 + 3 + 2 + 5, 9);
+        for (x, y) in [(corner.0, corner.1), (corner.0 + 1, corner.1), (corner.0, corner.1 - 1)] {
+            frame.put_pixel(x, y, Rgba([255, 255, 255, 255]));
+        }
+        assert_eq!(read(&frame, (0, 0, 60, 40), Some(1)).iter().map(|c| c.value).collect::<Vec<_>>(), [10]);
     }
 }

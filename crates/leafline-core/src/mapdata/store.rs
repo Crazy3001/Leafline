@@ -123,11 +123,6 @@ pub const LAYOUTS_FAILED: &str = "layouts_failed";
 const PRINTS_FETCHED_AT: &str = "prints_fetched_at";
 pub const PRINTS_FAILED: &str = "prints_failed";
 
-/// Kept in `source_info` when a new version of Leafline replaces the cache: the player had
-/// downloaded the map data or drop table, so each comes back without asking again.
-const WANTS_MAPS: &str = "wants_maps";
-const WANTS_DROPS: &str = "wants_drops";
-
 /// Between the classes that can use a piece of equipment, in `items.classes`.
 const CLASS_SEPARATOR: &str = ",";
 
@@ -197,9 +192,6 @@ impl Store {
         if version != CACHE_VERSION {
             // A cache from another version of Leafline: start over rather than guess. Tables an
             // older cache lacks count as empty.
-            let held = |sql: &str| conn.query_row(sql, [], |row| row.get::<_, i64>(0)).unwrap_or(0) > 0;
-            let maps = held("SELECT COUNT(*) FROM source_files");
-            let drops = held("SELECT COUNT(*) FROM source_info WHERE key = 'drops_fetched_at'");
             let tables: Vec<String> = conn
                 .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")?
                 .query_map([], |row| row.get(0))?
@@ -209,25 +201,10 @@ impl Store {
             }
             conn.execute_batch(SCHEMA)?;
             conn.pragma_update(None, "user_version", CACHE_VERSION)?;
-            for (key, wanted) in [(WANTS_MAPS, maps), (WANTS_DROPS, drops)] {
-                if wanted {
-                    conn.execute("INSERT INTO source_info (key, value) VALUES (?1, '1')", [key])?;
-                }
-            }
         }
         conn.execute_batch(ADDED)?;
         conn.execute_batch(RETIRED)?;
         Ok(Self { conn })
-    }
-
-    /// Whether the player downloaded the map data before this cache replaced an older one.
-    pub fn wants_maps(&self) -> Result<bool> {
-        Ok(self.info(WANTS_MAPS)?.is_some())
-    }
-
-    /// Whether the drop table should be kept up to date.
-    pub fn wants_drops(&self) -> Result<bool> {
-        Ok(self.drops_fetched_at()?.is_some() || self.info(WANTS_DROPS)?.is_some())
     }
 
     /// The checksum each cached file was downloaded at.
@@ -1187,19 +1164,11 @@ mod tests {
     }
 
     const A_FILE: &str = "INSERT INTO source_files VALUES ('maps.json', 'abc', 1, 'today', 0);";
-    const DROPS: &str = "INSERT INTO source_info VALUES ('drops_fetched_at', '5');";
 
     #[test]
-    fn a_replaced_cache_remembers_what_the_player_downloaded() {
-        let store = Store::init(older_cache(&format!("{A_FILE}{DROPS}"))).unwrap();
-        assert!(!store.status().unwrap().ready, "the old data is gone");
-        assert!(store.wants_maps().unwrap());
-        assert!(store.wants_drops().unwrap());
-        assert_eq!(store.drops_fetched_at().unwrap(), None);
-
+    fn a_cache_from_an_older_version_starts_over() {
         let store = Store::init(older_cache(A_FILE)).unwrap();
-        assert!(store.wants_maps().unwrap());
-        assert!(!store.wants_drops().unwrap(), "the drop table was never asked for");
+        assert!(!store.status().unwrap().ready, "the old data is gone");
     }
 
     #[test]
@@ -1265,9 +1234,4 @@ mod tests {
         assert_eq!(gone, 0);
     }
 
-    #[test]
-    fn nothing_comes_down_until_the_player_asks() {
-        assert!(!Store::open_in_memory().unwrap().wants_maps().unwrap());
-        assert!(!Store::init(older_cache("")).unwrap().wants_maps().unwrap());
-    }
 }

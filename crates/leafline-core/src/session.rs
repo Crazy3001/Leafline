@@ -869,6 +869,13 @@ impl SessionTracker {
 
     pub fn push(&mut self, sample: &Sample) {
         self.frames += 1;
+        // Nothing from a reading that may be another character's is taken: their level, job, EXP
+        // and mesos would be kept under this one's name until the switch is certain.
+        let (lower, renamed) = self.not_this_character(sample);
+        if lower || renamed {
+            self.rejected.exp += usize::from(lower && sample.exp.is_some());
+            return;
+        }
         // A frame where nothing was read may not show the game at all; it does not stretch
         // the session.
         let read_any = sample.exp.is_some()
@@ -1019,15 +1026,26 @@ impl SessionTracker {
         self.skip_gap = true;
     }
 
-    /// Whether this reading, with the ones before it, shows another character: a lower level or
-    /// a different name, several readings in a row. Levels never go down and names never
-    /// change, so the session belongs to someone else from here on.
-    pub fn is_other_character(&mut self, sample: &Sample) -> bool {
+    /// Whether `sample` can't be the session's character: a lower level, or another name. Levels
+    /// never go down and names never change.
+    fn not_this_character(&self, sample: &Sample) -> (bool, bool) {
         let tracked = self.level().filter(|_| self.level_known);
         let lower = sample.level.zip(tracked).is_some_and(|(level, tracked)| level < tracked);
-        let renamed = sample.name.as_deref().zip(self.name.value.as_deref()).is_some_and(|(read, known)| {
-            strsim::normalized_levenshtein(&read.to_lowercase(), &known.to_lowercase()) < 0.5
-        });
+        let renamed = sample.name.as_deref().zip(self.name.value.as_deref()).is_some_and(|(read, known)| !read.eq_ignore_ascii_case(known));
+        (lower, renamed)
+    }
+
+    /// Whether the readings lately may be another character's, not yet settled either way.
+    pub fn in_doubt(&self) -> bool {
+        self.other_character > 0 || self.stranger.is_some()
+    }
+
+    /// Whether this reading, with the ones before it, shows another character: a lower level or
+    /// the same other name, several readings in a row. The session belongs to someone else from
+    /// there on. Names read a letter or two wrong are put right before they get here
+    /// (`names::NameSnap`).
+    pub fn is_other_character(&mut self, sample: &Sample) -> bool {
+        let (lower, renamed) = self.not_this_character(sample);
         // OCR can garble a name once, but not the same way each time.
         let same_stranger = renamed && self.stranger == sample.name;
         self.stranger = sample.name.clone().filter(|_| renamed);
@@ -2313,6 +2331,35 @@ mod tests {
         same.push(&sample(0.0, 30, 1_000, 1.0));
         same.push(&sample(60.0, 30, 2_000, 2.0));
         assert!(!same.is_other_character(&sample(120.0, 30, 3_000, 3.0)));
+    }
+
+    #[test]
+    fn switching_characters_never_mixes_the_two() {
+        let as_of = |at, name: &str, level, job: &str| Sample {
+            name: Some(name.into()),
+            job: Some(job.into()),
+            ..sample(at, level, 1_000, 1.0)
+        };
+        for (first, second) in [((1, "Beginner"), (35, "Crossbowman")), ((35, "Crossbowman"), (1, "Beginner"))] {
+            let mut tracker = SessionTracker::new(TrackerConfig::default());
+            for i in 0..4 {
+                tracker.push(&as_of(f64::from(i), "MossWarden", first.0, first.1));
+            }
+            let mut noticed = false;
+            for i in 4..10 {
+                let next = as_of(f64::from(i), "PebbleThief", second.0, second.1);
+                if tracker.is_other_character(&next) {
+                    noticed = true;
+                    break;
+                }
+                tracker.push(&next);
+                let summary = tracker.summary();
+                assert_eq!(summary.name.as_deref(), Some("MossWarden"));
+                assert_eq!(summary.job.as_deref(), Some(first.1));
+                assert!(summary.level.is_none_or(|level| level == first.0));
+            }
+            assert!(noticed, "from level {} to {}", first.0, second.0);
+        }
     }
 
     #[test]

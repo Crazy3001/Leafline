@@ -1,16 +1,23 @@
 <script lang="ts">
-  import { CircleHelp, Crosshair, LoaderCircle, LocateFixed, Package, ScanLine } from "@lucide/svelte";
+  import { untrack } from "svelte";
+  import { CircleHelp, Crosshair, LoaderCircle, LocateFixed, Lock, LockOpen, Package, ScanLine } from "@lucide/svelte";
   import Card from "../Card.svelte";
   import ItemCard from "../ItemCard.svelte";
   import EquipmentPanel from "./EquipmentPanel.svelte";
+  import HoldBack from "./HoldBack.svelte";
+  import HoverCard from "../peek/HoverCard.svelte";
   import Ref from "../Ref.svelte";
   import { backend } from "$lib/api";
-  import { advise, atPlace, bag, forgetViews, inventoryChecks, stackValue, type Advice, type Verdict } from "$lib/bag.svelte";
+  import ReadAgain from "$lib/components/ReadAgain.svelte";
+  import { advise, atPlace, bag, forgetViews, inventoryChecks, stackValue, type Advice, type Reason, type Verdict } from "$lib/bag.svelte";
   import { COLUMNS, ROWS, joinViews, positionKey, signature, type BagBlock, type BagCell } from "$lib/bagViews";
   import { characters } from "$lib/characters.svelte";
   import { formatNumber } from "$lib/format";
+  import { holdOf, loadNeeds } from "$lib/holdBack.svelte";
+  import { maplefmItem } from "$lib/maplefm";
   import { ago } from "$lib/profile.svelte";
   import { watchQuestLog } from "$lib/questlog.svelte";
+  import { isLocked, setTick, tickOf, toggleLock } from "$lib/sellPicks.svelte";
   import { display } from "$lib/settings.svelte";
   import { tip } from "$lib/tip.svelte";
   import { watchTracked } from "$lib/tracked.svelte";
@@ -33,7 +40,8 @@
 
   const GROUPS: { id: Verdict; title: string; about: string }[] = [
     { id: "sell", title: "Sell", about: "Nothing here says to keep these." },
-    { id: "check", title: "Check first", about: "Each says why: gear to compare, wanted by a quest, or the NPC price varies." },
+    { id: "check", title: "Check first", about: "Each says why: upgraded, wanted by a quest, or the NPC price isn’t settled." },
+    { id: "gear", title: "Your call", about: "Ordinary gear. Compare its stats before you sell it." },
     { id: "keep", title: "Keep", about: "Quests, crafting, your build, tracked items, scrolls and supplies." },
   ];
 
@@ -46,6 +54,8 @@
   /** Null: the page follows the tab and rows read last. */
   let pin = $state<{ tab: BagTab; position: string | null } | null>(null);
   let picked = $state<{ row: number; col: number; mark: string } | null>(null);
+  /** A tab being read again: its reads before, and whether the page was following the game. */
+  let rereading = $state<{ tab: BagTab; before: Set<string>; following: boolean } | null>(null);
   let hovered = $state<string | null>(null);
   let asking = $state(false);
   let furtherError = $state<string | null>(null);
@@ -73,6 +83,18 @@
   const priced = $derived(tab !== "cash" && tab !== "deco");
 
   const keyOf = (row: number, col: number) => `${row}:${col}`;
+  // With the item in it, so a tick never passes to whatever lands in the slot next.
+  const placeOf = (row: number, col: number, item: { ids: number[] }) => `${row}:${col}:${item.ids[0]}`;
+
+  const spareValue = (slot: Slot) => (slot.value == null ? null : (slot.value / slot.cell!.item!.count) * slot.spare);
+
+  /** A ticked row shows what its spare ones fetch; any other, the whole stack. */
+  const rowValue = (slot: Slot) => (slot.selling ? spareValue(slot) : slot.value);
+
+  function tick(slot: Slot, ticked: boolean) {
+    const { view, item } = slot.cell!;
+    setTick(view.character, tab, placeOf(slot.row, slot.col, item!), ticked, slot.advice!.verdict === "sell");
+  }
 
   interface Slot {
     key: string;
@@ -82,24 +104,59 @@
     advice: Advice | null;
     value: number | null;
     name: string | null;
+    locked: boolean;
+    /** In the sell total: by the player's tick, else by the advice. */
+    selling: boolean;
+    /** How many of this stack are held back, and the rest. */
+    held: number;
+    spare: number;
   }
 
-  const slots = $derived<Slot[]>((block?.rows ?? []).flatMap((cells, row) =>
+  const stacks = $derived<Slot[]>((block?.rows ?? []).flatMap((cells, row) =>
     Array.from({ length: COLUMNS }, (_, col) => {
       const cell = cells[col] ?? null;
       const item = cell?.item ?? null;
+      const name = cell?.copy?.item.name ?? item?.name ?? null;
+      const locked = !!item && isLocked(cell!.view.character, item.name);
+      let advice = item && priced ? advise(item, tab, cell!.view.character, cell!.copy) : null;
+      if (advice && locked) advice = { verdict: "keep", why: [{ kind: "keep", tag: "Locked", detail: "You locked it" }, ...(advice.verdict === "keep" ? advice.why : [])] };
+      const ticked = item ? tickOf(cell!.view.character, tab, placeOf(row, col, item)) : undefined;
       return {
         key: keyOf(row, col),
         row,
         col,
         cell,
-        advice: item && priced ? advise(item, tab, cell!.view.character, cell!.copy) : null,
+        advice,
         value: item ? stackValue(item) : null,
-        name: cell?.copy?.item.name ?? item?.name ?? null,
+        name,
+        locked,
+        selling: !!advice && !locked && (ticked ?? advice.verdict === "sell"),
+        held: 0,
+        spare: item?.count ?? 0,
       };
     }),
   ));
+  // What is held back of an item comes off its stacks in turn.
+  const slots = $derived.by<Slot[]>(() => {
+    if (!priced || tab === "equip") return stacks;
+    const left = new Map<string, number>();
+    return stacks.map((slot) => {
+      const item = slot.cell?.item;
+      if (!item) return slot;
+      const wanted = left.get(item.name) ?? holdOf(item, slot.cell!.view.character).total;
+      const held = Math.min(item.count, wanted);
+      left.set(item.name, wanted - held);
+      return { ...slot, held, spare: item.count - held, selling: slot.selling && held < item.count };
+    });
+  });
   const filled = $derived(slots.filter((slot) => slot.cell));
+  $effect(() => {
+    const items = tab === "equip" || !priced ? [] : filled.flatMap((slot) => slot.cell!.item ?? []);
+    untrack(() => loadNeeds(items));
+  });
+  const selling = $derived(filled.filter((slot) => slot.selling));
+  const sellWorth = $derived(selling.reduce((sum, slot) => sum + (spareValue(slot) ?? 0), 0));
+  const sellAtLeast = $derived(selling.some((slot) => slot.value == null || slot.cell!.item!.priceRange != null));
   const unnamed = $derived(filled.filter((slot) => !slot.cell!.item).length);
   const groups = $derived(GROUPS.map((group) => {
     const rows = slots
@@ -141,12 +198,30 @@
     void lookFurther();
   });
 
+  // The market link for the selected slot. A copy read in game has it on its own card below, and a
+  // picture several items share could send the player to the wrong one.
+  const marketId = $derived.by(() => {
+    const cell = active?.cell;
+    if (!cell?.item || cell.copy || cell.item.untradable || cell.item.ids.length !== 1) return null;
+    return cell.item.name.startsWith("Unknown ") ? null : cell.item.ids[0];
+  });
+  let market = $state<{ id: number; name: string } | null>(null);
+  $effect(() => {
+    const id = marketId;
+    if (id == null) return;
+    // The slot doesn't say whether it's a quest item, which can't be sold either: the data does.
+    void backend.itemRecord(id).then((record) => {
+      if (id === marketId) market = record && !record.untradable && !record.questItem ? { id, name: record.name } : null;
+    });
+  });
+
   // The character's name, not the reads behind it: `characters.active` is worked out from every
   // live read, and an effect on it would undo a pick a second after it was made.
   const who = $derived(characters.active?.trim().toLowerCase() ?? null);
 
   $effect(() => {
     void who;
+    rereading = null;
     pin = null;
   });
 
@@ -189,11 +264,30 @@
     if (cell) scroller.scrollTop = Math.max(0, cell.offsetTop - cell.parentElement!.offsetTop);
   });
 
+  const readKey = (check: { readId?: number | null; at: number }) => `${check.readId}:${check.at}`;
+
+  // Its reads are let go while it is read again, so the page stays on the tab rather than
+  // following whichever other tab is now the last read.
+  function stayForReread() {
+    const before = new Set(checks.filter((check) => check.tab === tab).map(readKey));
+    rereading = { tab, before, following: rereading?.following ?? pin == null };
+    pin = { tab, position: null };
+  }
+
+  $effect(() => {
+    const waiting = rereading;
+    if (!waiting || !checks.some((check) => check.tab === waiting.tab && !waiting.before.has(readKey(check)))) return;
+    rereading = null;
+    if (waiting.following) pin = null;
+  });
+
   function selectTab(next: BagTab) {
+    rereading = null;
     pin = { tab: next, position: null };
   }
 
   function follow() {
+    rereading = null;
     pin = pin ? null : { tab, position: newest ? positionKey(newest) : null };
   }
 
@@ -228,6 +322,44 @@
   };
 </script>
 
+{#snippet pills(reasons: Reason[])}
+  <span class="pills">
+    {#each reasons as r (r.tag)}<span class="pill {r.kind}" use:tip={r.detail}>{r.tag}</span>{/each}
+  </span>
+{/snippet}
+
+<!-- What resting on a bag slot says: what the item is, then what this stack is to the player. -->
+{#snippet slotCard(slot: Slot)}
+  {@const cell = slot.cell!}
+  {@const item = cell.item}
+  <div class="slot-card">
+    {#if !item}
+      <b>Not recognised yet</b>
+      <p>Rest the cursor on it in game to read its name onto this slot.</p>
+    {:else}
+      {#if item.name.startsWith("Unknown ")}
+        <b>{item.name}</b>
+      {:else}
+        <HoverCard target={{ kind: "item", id: item.ids[0], name: item.name }} read={cell.copy?.item} />
+      {/if}
+      <div class="stack">
+        {#if tab !== "equip"}
+          <p>
+            <b>×{item.countUnsure ? "?" : formatNumber(item.count)}</b>
+            {#if item.countUnsure}in this slot: the number couldn’t be read{:else}in this slot{#if slot.value != null} · {item.priceRange ? "≥" : ""}{formatNumber(slot.value)} mesos to an NPC{/if}{/if}
+          </p>
+        {/if}
+        {#if slot.advice && slot.advice.why.length}
+          <p class="pills">{#each slot.advice.why as r (r.tag)}<span class="pill {r.kind}">{r.tag}</span>{/each}</p>
+        {/if}
+        {#if slot.held}<p>Keep {formatNumber(slot.held)} · {formatNumber(slot.spare)} spare</p>{/if}
+        {#if item.ids.length > 1 && !cell.copy}<p>{item.ids.length} items share this picture. Hover it in game to tell which.</p>{/if}
+        {#if cell.copy}<p>Read in game {ago(cell.copy.at)}</p>{/if}
+      </div>
+    {/if}
+  </div>
+{/snippet}
+
 <div class="inventory-frame" use:fitScrollArea>
 <div class="body" class:fill={section === "bag" && !!block}>
   <div class="top">
@@ -258,13 +390,14 @@
 
     {#if !block}
       <Card title="Inventory">
-        <p class="hint">Open {tabName} in your in-game inventory and hold it still while Leafline reads the game.</p>
+        {#snippet aside()}<ReadAgain window="bag" {tab} onstart={stayForReread} />{/snippet}
+        <p class="hint" role="status">{rereading?.tab === tab ? `Reading ${tabName} again. ` : ""}Open {tabName} in your in-game inventory and hold it still while Leafline reads the game.</p>
       </Card>
     {:else}
       <div class="columns">
         <div class="bagcol">
           <Card title="{tabName} bag">
-            {#snippet aside()}<span class="muted">Read {ago(newest!.at)}</span>{/snippet}
+            {#snippet aside()}<span class="muted">Read {ago(newest!.at)}</span> <ReadAgain window="bag" {tab} onstart={stayForReread} />{/snippet}
             {#if blocks.length > 1}
               <div class="blocks">
                 <Segmented
@@ -284,7 +417,9 @@
                   {@const cell = slot.cell}
                   <li class="cell" data-row={slot.row} class:live={block.rows.length > ROWS && slot.row >= block.liveRow && slot.row < block.liveRow + ROWS}>
                     {#if cell}
+                      {#snippet hoverSlot()}{@render slotCard(slot)}{/snippet}
                       <button
+                        use:tip={hoverSlot}
                         class={slot.advice?.verdict}
                         class:active={active?.key === slot.key}
                         aria-label={`Row ${slot.row + 1}, slot ${slot.col + 1}: ${slot.name ?? "Unrecognized item"}${cell.item ? `, quantity ${cell.item.countUnsure ? "unknown" : cell.item.count}` : ""}${slot.advice ? `, ${GROUPS.find((g) => g.id === slot.advice!.verdict)!.title}` : ""}`}
@@ -304,8 +439,8 @@
                         {:else}
                           <CircleHelp size={21} />
                         {/if}
-                        {#if cell.copy}<span class="read-dot" title="Read in game"><ScanLine size={11} /></span>{/if}
-                        {#if slot.advice && slot.advice.verdict !== "sell"}<span class="mark"></span>{/if}
+                        {#if cell.copy}<span class="read-dot"><ScanLine size={11} /></span>{/if}
+                        {#if slot.advice?.verdict === "check" || slot.advice?.verdict === "keep"}<span class="mark"></span>{/if}
                       </button>
                     {:else}
                       <span class="empty-cell" aria-label={`Row ${slot.row + 1}, slot ${slot.col + 1}, empty`}></span>
@@ -315,7 +450,7 @@
               </ol>
             </div>
             {#if priced}
-              <p class="legend"><span class="dot check"></span> Check first <span class="dot keep"></span> Keep <span class="plain-key">Unmarked: sell</span></p>
+              <p class="legend"><span class="dot check"></span> Check first <span class="dot keep"></span> Keep <span class="plain-key">Unmarked: {tab === "equip" ? "your call" : "sell"}</span></p>
             {/if}
             <p class="hint">
               {block.rows.length} rows read. To add more, scroll in game, then move the cursor off the slots.
@@ -338,13 +473,17 @@
               {#if priced}
                 <dl>
                   <div><dt>NPC price each</dt><dd>{eachPrice(active) ?? "Not in the data"}</dd></div>
-                  <div><dt>This stack</dt><dd>{active.value == null ? "—" : formatNumber(active.value)}</dd></div>
+                  {#if tab !== "equip"}<div><dt>This stack</dt><dd>{active.value == null ? "—" : formatNumber(active.value)}</dd></div>{/if}
                 </dl>
               {/if}
-              {#if active.advice}
+              {#if priced && tab !== "equip"}
+                <HoldBack {item} character={active.cell.view.character}
+                  held={filled.reduce((sum, s) => sum + (s.cell!.item?.name === item.name ? s.cell!.item.count : 0), 0)} />
+              {/if}
+              {#if active.advice && active.advice.verdict !== "gear"}
                 <p class="verdict {active.advice.verdict}">
                   <strong>{GROUPS.find((g) => g.id === active.advice!.verdict)!.title}</strong>
-                  {active.advice.why.length ? ` · ${active.advice.why.join(", ")}` : ""}
+                  {@render pills(active.advice.why)}
                 </p>
               {/if}
               {#if item.ids.length > 1 && !active.cell.copy}
@@ -353,6 +492,13 @@
                 </p>
               {/if}
               {#if item.untradable}<p class="hint">Can’t be traded.</p>{/if}
+              {#if market && market.id === marketId}
+                <div class="market">
+                  <Button
+                    title="Opens Club FM, a player-run price board, in your browser. It isn't part of Leafline."
+                    onclick={() => backend.openLink(maplefmItem(market!.name))}>Find on maplefm.gg</Button>
+                </div>
+              {/if}
               {#if tab === "equip" && !active.cell.copy}
                 <p class="hint">Rest the cursor on this item in game to read its stats and upgrades onto this slot.</p>
               {/if}
@@ -373,7 +519,7 @@
               <p class="hint">{tabName} items aren’t in the item data, so there’s no advice here.</p>
             {:else if filled.length}
               <div class="totals">
-                <div><span class="muted">Marked to sell</span><strong>{amount(groups[0].total, groups[0].rows.length > 0 && groups[0].atLeast)}</strong></div>
+                <div use:tip={"The items ticked below, at estimated NPC prices"}><span class="muted">Ticked to sell · {selling.length}</span><strong>{amount(sellWorth, sellAtLeast)}</strong></div>
                 <div use:tip={"Every slot in the rows read, at estimated NPC prices"}><span class="muted">These {block.rows.length} rows at NPC prices</span><strong>{amount(worth, worthAtLeast)}</strong></div>
               </div>
               {#each groups as group (group.id)}
@@ -385,23 +531,32 @@
                     <ul aria-label={group.title} onpointerleave={() => (hovered = null)}>
                       {#each group.rows as slot (slot.key)}
                         {@const item = slot.cell!.item!}
-                        <li class="row" class:active={active?.key === slot.key} onpointerenter={() => (hovered = slot.key)}>
+                        <li class="row" class:active={active?.key === slot.key} class:selling={slot.selling} onpointerenter={() => (hovered = slot.key)}>
                           <button type="button" class="pick" aria-label="Show {item.name} in the bag" aria-pressed={pickedSlot?.key === slot.key}
                             onfocus={() => (hovered = slot.key)} onblur={() => (hovered = null)} onclick={() => pick(slot)}></button>
+                          <input type="checkbox" class="sell-tick" aria-label="Sell {item.name}" checked={slot.selling} disabled={slot.locked || (slot.held > 0 && !slot.spare)}
+                            use:tip={slot.locked ? "Locked: never counted to sell" : slot.held && !slot.spare ? "All of this stack is held back" : slot.held ? "Count the spare ones to sell" : "Count it to sell"}
+                            onchange={(event) => tick(slot, event.currentTarget.checked)} />
                           <span class="icon"><Pic kind="item" id={item.ids[0]} size={24} /></span>
                           <div class="what">
                             <span><Ref kind="item" id={item.ids[0]} name={item.name} icon={false} />{#if item.ids.length > 1 && !slot.cell!.copy && !item.name.startsWith("Unknown ")}<span class="muted"> or look-alike</span>{/if}</span>
-                            {#if group.id !== "sell"}<span class="why">{slot.advice!.why.join(", ")}</span>{/if}
+                            {#if slot.advice!.why.length}{@render pills(slot.advice!.why)}{/if}
+                            {#if slot.held}<span class="why">keep {formatNumber(slot.held)} · {formatNumber(slot.spare)} spare</span>{/if}
                           </div>
                           <span class="count">×{item.countUnsure ? "?" : formatNumber(item.count)}{#if eachPrice(slot)}<span class="each">{eachPrice(slot)} each</span>{/if}</span>
-                          <span class="value">{slot.value == null ? "—" : `${item.priceRange ? "≥" : ""}${formatNumber(slot.value)}`}</span>
+                          <span class="value">{rowValue(slot) == null ? "—" : `${item.priceRange ? "≥" : ""}${formatNumber(rowValue(slot)!)}`}</span>
+                          <button type="button" class="lock" aria-label="{slot.locked ? "Unlock" : "Lock"} {item.name}" aria-pressed={slot.locked}
+                            use:tip={slot.locked ? `Unlock ${item.name}` : `Lock: never sell any ${item.name}`}
+                            onclick={() => toggleLock(slot.cell!.view.character, item.name)}>
+                            {#if slot.locked}<Lock size={14} />{:else}<LockOpen size={14} />{/if}
+                          </button>
                         </li>
                       {/each}
                     </ul>
                   </section>
                 {/if}
               {/each}
-              <p class="hint">NPC prices are from the item data and not yet checked in game. Selling is up to you.</p>
+              <p class="hint">Tick what you mean to sell; lock what you never will. NPC prices are from the item data and not yet checked in game.</p>
             {:else}
               <p class="hint">This tab was empty when it was read.</p>
             {/if}
@@ -482,7 +637,7 @@
     .fill .columns {
       flex: 1;
       min-height: 0;
-      grid-template-columns: 344px minmax(0, 1fr);
+      grid-template-columns: 344px minmax(0, 38rem);
       /* The details go under the list, so their height changing as slots are pointed at never
          moves the rows under the cursor. */
       grid-template-rows: minmax(0, 1fr) auto;
@@ -507,7 +662,7 @@
   /* Wide: the details get a column of their own beside the bag. */
   @container (min-width: 1100px) {
     .fill .columns {
-      grid-template-columns: 344px minmax(280px, 360px) minmax(0, 1fr);
+      grid-template-columns: 344px minmax(280px, 360px) minmax(0, 38rem);
       grid-template-rows: minmax(0, 1fr);
       grid-template-areas: "bag details list";
     }
@@ -597,6 +752,7 @@
   .keep .mark, .dot.keep { background: var(--good); }
   .check .mark, .dot.check { background: var(--warn); }
   .dot.sell { background: var(--accent); }
+  .dot.gear { background: var(--faint); }
 
   .legend {
     display: flex;
@@ -659,7 +815,7 @@
   .row {
     position: relative;
     display: grid;
-    grid-template-columns: 28px minmax(0, 1fr) auto minmax(56px, auto);
+    grid-template-columns: auto 28px minmax(0, 1fr) auto minmax(56px, auto) auto;
     align-items: center;
     gap: var(--space-2);
     padding: var(--space-1-5) var(--space-2);
@@ -667,6 +823,16 @@
   }
 
   .row.active { background: var(--accent-soft); }
+
+  /* Above the button that covers the row. */
+  .sell-tick,
+  .lock { position: relative; z-index: 1; cursor: pointer; }
+  .sell-tick { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+  .sell-tick:disabled { cursor: default; }
+  .lock { display: grid; padding: var(--space-1); border: 0; background: transparent; color: var(--faint); }
+  .lock:hover { color: var(--text); }
+  .lock[aria-pressed="true"] { color: var(--good); }
+  .row.selling .value { color: var(--accent-text); }
 
   /* The whole row picks its slot; the item's name stays a link above it. */
   .pick {
@@ -691,6 +857,34 @@
   .what { display: grid; min-width: 0; overflow-wrap: anywhere; }
   .why { color: var(--muted); font-size: var(--text-xs); }
 
+  .pills { display: inline-flex; flex-wrap: wrap; gap: var(--space-1); vertical-align: middle; }
+  .what .pills { margin-top: 2px; }
+  .verdict .pills { margin-left: var(--space-1-5); }
+  /* Above the button that covers the row, so its tip shows. */
+  .pill {
+    position: relative;
+    z-index: 1;
+    padding: 0 var(--space-2);
+    border: var(--line-w) solid color-mix(in srgb, currentColor 40%, transparent);
+    border-radius: var(--radius-pill);
+    background: color-mix(in srgb, currentColor 12%, transparent);
+    font-size: var(--text-xs);
+    line-height: 1.6;
+    white-space: nowrap;
+    pointer-events: auto;
+  }
+  .pill.quest { color: var(--ref-npc); }
+  .pill.craft { color: var(--ref-skill); }
+  .pill.keep { color: var(--good); }
+  .pill.warn { color: var(--warn); }
+
+  .slot-card { display: grid; gap: var(--space-1-5); width: 260px; max-width: 100%; font-size: var(--text-xs); }
+  .slot-card p { margin: 0; color: var(--muted); }
+  .slot-card b { color: var(--text); }
+  .slot-card .stack { display: grid; gap: var(--space-1); padding-top: var(--space-1-5); border-top: var(--line-w) solid var(--line); }
+  .slot-card .stack:empty { display: none; }
+  .slot-card .pills { display: flex; }
+
   .count {
     display: grid;
     justify-items: end;
@@ -708,6 +902,7 @@
   }
 
   .hint { margin: var(--space-2) 0 0; }
+  .market { margin-top: var(--space-2); }
   .warning { color: var(--warn); }
 
   .status {

@@ -9,7 +9,7 @@
 mod app;
 
 pub use leafline_core::{
-    build, capture, capturetest, clock, error, loot, mapdata, pipeline, questlog, readers, replay, service, session, sight, userdata,
+    build, capture, capturetest, clock, error, loot, mapdata, names, pipeline, questlog, readers, replay, service, session, sight, userdata,
     vision,
 };
 

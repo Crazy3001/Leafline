@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use super::UserData;
 use crate::error::Result;
+use crate::names::KnownName;
 
 /// A character's meso amount the last time it was on screen.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -179,6 +180,61 @@ impl UserData {
         Ok(names)
     }
 
+    /// Removes everything kept under `name`: what was read of them, their bags, worn gear, look,
+    /// quest log, potion slots, logged drops and training sessions. Planned builds stay, no
+    /// longer tied to them.
+    pub fn delete_character(&mut self, name: &str) -> Result<()> {
+        let sessions: Vec<i64> = {
+            let mut stmt = self.conn.prepare("SELECT id FROM sessions WHERE character = ?1 COLLATE NOCASE")?;
+            stmt.query_map([name], |row| row.get(0))?.collect::<std::result::Result<_, _>>()?
+        };
+        for id in sessions {
+            self.delete_session(id)?;
+        }
+        let tx = self.conn.transaction()?;
+        for (table, column) in [
+            ("character_profiles", "name"),
+            ("characters", "name"),
+            ("character_bags", "name"),
+            ("character_looks", "name"),
+            ("character_worn", "name"),
+            ("quest_log", "character"),
+            ("quest_log_regions", "character"),
+            ("quest_log_looks", "character"),
+            ("potion_slots", "character"),
+            ("drops", "character"),
+        ] {
+            tx.execute(&format!("DELETE FROM {table} WHERE {column} = ?1 COLLATE NOCASE"), [name])?;
+        }
+        tx.execute("UPDATE builds SET character = NULL WHERE character = ?1 COLLATE NOCASE", [name])?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Drops the last check kept of one bag tab of `name`, to be read again.
+    pub fn delete_bag(&mut self, name: &str, tab: &str) -> Result<()> {
+        self.conn.execute("DELETE FROM character_bags WHERE name = ?1 AND tab = ?2", params![name, tab])?;
+        Ok(())
+    }
+
+    /// Drops the Equipment window check kept of `name`, to be read again.
+    pub fn delete_worn(&mut self, name: &str) -> Result<()> {
+        self.conn.execute("DELETE FROM character_worn WHERE name = ?1", [name])?;
+        Ok(())
+    }
+
+    /// Every character with the level and EXP last read of them, the one seen last first, for
+    /// telling a misread name by.
+    pub fn known_names(&self) -> Result<Vec<KnownName>> {
+        let mut out = Vec::new();
+        for name in self.character_names()? {
+            let known = self.known_character(Some(&name))?;
+            let (level, exp_points) = known.map_or((None, None), |k| (k.level, k.exp_points));
+            out.push(KnownName { name, level, exp_points });
+        }
+        Ok(out)
+    }
+
     /// The mesos last seen for `name`, or with no name, for whichever character was seen last.
     pub fn known_mesos(&self, name: Option<&str>) -> Result<Option<KnownMesos>> {
         let row = |row: &rusqlite::Row| {
@@ -243,6 +299,21 @@ impl UserData {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_removed_character_leaves_the_others_as_they_were() {
+        let mut db = UserData::open_in_memory().unwrap();
+        for name in ["Mossbank", "Fernwick"] {
+            db.save_seen(&SeenCharacter { name: name.into(), level: Some(12), mesos: Some(5), ..Default::default() }, 10).unwrap();
+            db.save_bag(name, "use", "{}", 10).unwrap();
+            db.save_worn(name, "{}", 10).unwrap();
+        }
+        db.delete_character("mossbank").unwrap();
+        assert_eq!(db.character_names().unwrap(), vec!["Fernwick"]);
+        assert!(db.known_bags(Some("Mossbank")).unwrap().is_empty());
+        assert_eq!(db.known_worn(Some("Mossbank")).unwrap(), None);
+        assert_eq!(db.known_bags(Some("Fernwick")).unwrap().len(), 1);
+    }
 
     #[test]
     fn remembers_each_characters_mesos_and_who_was_seen_last() {

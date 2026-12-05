@@ -72,14 +72,14 @@ export function logged(id: number | null | undefined): LoggedQuest | null {
   const own = quests.find((q) => q.questId === id);
   if (own) return own;
   const series = seriesSteps.byId[id];
-  return series ? (quests.find((q) => q.questId == null && fold(q.title) === fold(series)) ?? null) : null;
+  return series ? (quests.find((q) => fold(q.title) === fold(series)) ?? null) : null;
 }
 
 /** The quests the log shows done, by id, with the steps of a line it showed done by the line's name. */
 export function doneIds(): number[] {
   const quests = questLog.log?.quests ?? [];
   const own = quests.filter((q) => q.done && q.questId != null).map((q) => q.questId!);
-  const lines = new Set(quests.filter((q) => q.done && q.questId == null && q.state !== "inProgress").map((q) => fold(q.title)));
+  const lines = new Set(quests.filter((q) => q.done && q.state !== "inProgress").map((q) => fold(q.title)));
   const steps = Object.entries(seriesSteps.byId)
     .filter(([, series]) => lines.has(fold(series)))
     .map(([id]) => Number(id));

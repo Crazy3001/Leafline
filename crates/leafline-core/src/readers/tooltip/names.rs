@@ -150,15 +150,17 @@ pub fn stat_lines(frame: &Frame, name: &NameLines) -> Vec<Rect> {
         .filter(|run| (2.0..=4.0).contains(&side(run)) && (3.0..=7.5).contains(&area(run)))
         .map(|run| (run.0 + run.1) as f32 / 2.0)
         .collect();
-    // The lines follow each other evenly from the first; anything after a gap is something else.
-    let mut middles: Vec<f32> = Vec::new();
+    // The lines follow each other evenly, so they are the longest even run (the first of equals).
+    // Something orange alone above them (the wooden handle in an axe's picture, through video
+    // colour) or below them is something else.
+    let mut chains: Vec<Vec<f32>> = Vec::new();
     for middle in pluses {
-        match middles.last() {
-            None => middles.push(middle),
-            Some(&last) if STAT_PITCH.contains(&((middle - last) / unit)) => middles.push(middle),
-            Some(_) => break,
+        match chains.last_mut() {
+            Some(chain) if chain.last().is_some_and(|&last| STAT_PITCH.contains(&((middle - last) / unit))) => chain.push(middle),
+            _ => chains.push(vec![middle]),
         }
     }
+    let middles = chains.into_iter().rev().max_by_key(Vec::len).unwrap_or_default();
     let text_right = ((b.x + PANEL_TEXT * unit) as u32).min(width);
     middles.into_iter().filter_map(|middle| stat_line(frame, (left, right), text_right, middle, unit)).collect()
 }
@@ -471,6 +473,21 @@ mod tests {
     #[test]
     fn the_stat_lines_are_found_by_their_pluses() {
         let (frame, name) = stats(0);
+        let lines = stat_lines(&frame, &name);
+        assert_eq!(lines.len(), 3);
+        assert_eq!((lines[0].x, lines[0].y), (113.0, 175.0));
+    }
+
+    /// Something plus-sized and orange in the tooltip's picture doesn't hide the lines below it.
+    #[test]
+    fn something_orange_above_the_stat_lines_is_passed_over() {
+        let (mut frame, mut name) = stats(0);
+        name.bullet.y -= 60.0;
+        for (dx, dy) in (0..6).flat_map(|x| (0..6).map(move |y| (x, y))) {
+            if (2..4).contains(&dx) || (2..4).contains(&dy) {
+                frame.put_pixel(100 + dx, 122 + dy, Rgba([255, 102, 0, 255]));
+            }
+        }
         let lines = stat_lines(&frame, &name);
         assert_eq!(lines.len(), 3);
         assert_eq!((lines[0].x, lines[0].y), (113.0, 175.0));

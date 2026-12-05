@@ -10,8 +10,9 @@
 //! citizenship or crafting level, which Leafline can't read: those count as held only when the
 //! quest log shows a quest that asks as much taken, offered or done.
 //!
-//! Quests the data chains together are put in questlines: a series' steps, with a quest that leads
-//! into it alone. Two series the data names apart stay apart, as the game's Quest window lists them.
+//! Quests the data chains together are put in questlines: a series' steps, or quests of no series
+//! that lead one to the next. A series stays apart from other series and from a quest that leads
+//! into it from outside, as the game's Quest window lists them.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -193,7 +194,7 @@ pub struct LineStep {
     pub of: usize,
 }
 
-/// Joins quests into lines, keeping two the data names as different series apart.
+/// Joins quests into lines, keeping a series the data names apart from everything outside it.
 struct Lines {
     parent: HashMap<u32, u32>,
     /// A line's series key (its folded name and region), by its root.
@@ -216,13 +217,10 @@ impl Lines {
             return;
         }
         let (sa, sb) = (self.series.get(&ra).cloned(), self.series.get(&rb).cloned());
-        if sa.is_some() && sb.is_some() && sa != sb {
+        if sa != sb {
             return;
         }
         self.parent.insert(ra, rb);
-        if let Some(key) = sb.or(sa) {
-            self.series.insert(rb, key);
-        }
     }
 }
 
@@ -284,6 +282,9 @@ impl Atlas {
         let mut series_rows: Vec<&LoggedQuest> = Vec::new();
         for q in &log.quests {
             match q.quest_id {
+                // A finished line whose name is also its first quest's: the row settled on that
+                // quest, but on the Completed tab it is the line.
+                Some(id) if q.done && q.state != LogState::InProgress && self.names_its_series(id, q) => series_rows.push(q),
                 Some(id) if self.quests.contains_key(&id) => {
                     placed.insert(id, Placed { logged: q, series: None });
                 }
@@ -483,7 +484,7 @@ impl Atlas {
 
     /// Every quest in a line of two or more, with its place there. A series' steps make a line;
     /// so do a quest and the next one it leads to, and a quest with the one quest it alone needs
-    /// first, when nothing else needs that one. Lines never join two series the data names apart.
+    /// first, when nothing else needs that one. A series is never joined to anything outside it.
     pub fn questlines(&self) -> HashMap<u32, LineStep> {
         let series_key = |q: &QuestRecord| q.chain.as_deref().map(|c| format!("{}|{}", fold(c), q.region.as_deref().unwrap_or("")));
         let mut lines = Lines { parent: self.quests.keys().map(|&id| (id, id)).collect(), series: HashMap::new() };
@@ -594,6 +595,12 @@ impl Atlas {
             return (Stand::CanTake, false, None);
         }
         (Stand::NotYet, false, Some(NotYet { level: low, after, not_offered_at, why }))
+    }
+
+    /// Whether a row's title is the name of a series of two or more that quest `id` is in.
+    fn names_its_series(&self, id: u32, row: &LoggedQuest) -> bool {
+        let chain = self.quests.get(&id).and_then(|q| q.chain.as_deref());
+        chain.is_some_and(|c| fold(c) == fold(&row.title)) && self.series_quests(&row.title, row.region.as_deref()).len() > 1
     }
 
     /// The quests of the series named `name` (as the data names it), in the order they're done,
@@ -770,7 +777,7 @@ mod tests {
     }
 
     #[test]
-    fn a_series_and_the_quest_leading_into_it_make_one_line_and_named_series_stay_apart() {
+    fn a_series_stands_apart_from_other_series_and_the_quest_leading_into_it() {
         let mut atlas_quests = vec![quest(10, "Lead In", "Town", 2)];
         let mut a = quest(11, "Bells One", "Town", 3);
         a.chain = Some("Ringing Bells".into());
@@ -784,9 +791,9 @@ mod tests {
         let atlas = Atlas::new(Dataset { quests: atlas_quests, ..Dataset::default() });
         let lines = atlas.questlines();
         let step = |id: u32| lines.get(&id).map(|l| (l.head, l.name.as_str(), l.step, l.of));
-        assert_eq!(step(10), Some((10, "Ringing Bells", 1, 3)), "the quest leading in starts the line, named for its series");
-        assert_eq!(step(11), Some((10, "Ringing Bells", 2, 3)));
-        assert_eq!(step(12), Some((10, "Ringing Bells", 3, 3)));
+        assert_eq!(step(10), None, "the game lists the quest leading in by itself");
+        assert_eq!(step(11), Some((11, "Ringing Bells", 1, 2)));
+        assert_eq!(step(12), Some((11, "Ringing Bells", 2, 2)));
         assert_eq!(step(13), None, "a series of one, named apart, is no line");
         assert_eq!(step(14), None);
 
@@ -829,6 +836,29 @@ mod tests {
         let log = QuestLog { quests: vec![logged(None, "Baskets For Bea", "Meadow", LogState::InProgress, true)], ..log };
         let whole = atlas().whole_quest_log(&log, Some(20), &[]);
         assert_eq!(of(&whole, "Baskets Three").stand, Stand::NotYet);
+    }
+
+    #[test]
+    fn a_completed_line_named_for_its_first_quest_is_done_every_step() {
+        let step = |id, name: &str| {
+            let mut q = quest(id, name, "Town", 3);
+            q.chain = Some("Digging".into());
+            q
+        };
+        let mut second = step(2, "Clearing Out");
+        second.follows = vec![1];
+        let atlas = Atlas::new(Dataset { quests: vec![step(1, "Digging"), second], ..Dataset::default() });
+        let log = QuestLog {
+            character: Some("Tester".into()),
+            looks: Vec::new(),
+            quests: vec![logged(Some(1), "Digging", "Town", LogState::None, true)],
+            regions: Vec::new(),
+        };
+        let whole = atlas.whole_quest_log(&log, Some(20), &[]);
+        for title in ["Digging", "Clearing Out"] {
+            assert_eq!(of(&whole, title).stand, Stand::Done, "{title}");
+        }
+        assert_eq!(of(&whole, "Clearing Out").series.as_deref(), Some("Digging"));
     }
 
     #[test]

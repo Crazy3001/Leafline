@@ -445,8 +445,7 @@ fn own(host: &WebHost, name: &str, args: serde_json::Value) -> Option<Reply> {
         },
         // Map data's daily check, which the program runs in the background at start.
         "update_map_data" => {
-            if mapdata::wants_updates(&host.map)
-                && let Some(status) = mapdata::update_in_background(&host.map)
+            if let Some(status) = mapdata::update_in_background(&host.map)
             {
                 emit(host, MAP_DATA_EVENT, &status);
             }

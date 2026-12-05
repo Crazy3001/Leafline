@@ -60,6 +60,16 @@ pub fn forget_looks(app: AppHandle) -> Result<()> {
 }
 
 #[tauri::command]
+pub fn delete_character(app: AppHandle, name: String) -> Result<()> {
+    service::records::delete_character(&AppHost(app), name)
+}
+
+#[tauri::command]
+pub fn forget_window(app: AppHandle, name: String, tab: Option<String>) -> Result<()> {
+    service::records::forget_window(&AppHost(app), name, tab)
+}
+
+#[tauri::command]
 pub fn saved_spots(app: AppHandle) -> Result<Vec<SavedSpot>> {
     service::records::saved_spots(&AppHost(app))
 }

@@ -9,7 +9,7 @@
 
   import { backend } from "$lib/api";
   import { can } from "$lib/platform";
-  import { cantRead } from "$lib/platform/capture";
+  import { cantRead, pickHint, screensOnly } from "$lib/platform/capture";
   import { characters } from "$lib/characters.svelte";
   import { live } from "$lib/readings.svelte";
   import Button from "$lib/ui/Button.svelte";
@@ -35,9 +35,6 @@
       problem = err instanceof Error ? err.message : String(err);
     }
   }
-
-  /** Firefox shares screens, not a game's own window. */
-  const firefox = typeof navigator !== "undefined" && /firefox/i.test(navigator.userAgent);
 </script>
 
 <Card title="Read the game">
@@ -62,11 +59,12 @@
     </div>
   {:else}
     <p class="lead">
-      Share the MapleStory window and Leafline reads your level, EXP, mesos, map, quests and loot as you play. The picture
-      stays on this computer.{#if firefox}{" "}Firefox can't share a game's window, so share the screen it's on.{/if}
+      Share {screensOnly ? "the screen the game is on" : "the MapleStory window"} and Leafline reads your level, EXP, mesos,
+      map, quests and loot as you play. The picture stays on this computer.
     </p>
+    <p class="hint">Your browser is supported. {pickHint}</p>
     <div class="actions">
-      <Button variant="primary" onclick={start}><MonitorPlay size={14} />Share the game window…</Button>
+      <Button variant="primary" onclick={start}><MonitorPlay size={14} />{screensOnly ? "Share the game's screen…" : "Share the game window…"}</Button>
     </div>
     {#if status.state === "failed"}<p class="hint warn">{status.message}</p>{/if}
     {#if problem}<p class="hint warn">{problem}</p>{/if}

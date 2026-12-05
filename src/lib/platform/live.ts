@@ -11,8 +11,8 @@ import { base } from "$lib/base";
 import { page } from "$app/state";
 import type { Analysis, LiveStatus, QuickSlotUse, SessionSummary, SessionTurn, Sight } from "../types";
 import { emit, listen } from "./bus";
-import { canRead, cantRead, shareWindow, type SharedWindow } from "./capture";
-import type { FromLive, ReadingChoice, ToLive, WindowReads } from "./live.worker";
+import { canRead, cantRead, screensOnly, shareWindow, type SharedWindow } from "./capture";
+import type { FromLive, GameWindow, KnownName, ReadingChoice, ToLive, WindowReads } from "./live.worker";
 import { invoke } from "./storage.svelte";
 
 /** Active seconds before a session is worth keeping (a quick login to sell isn't training). */
@@ -304,6 +304,9 @@ export async function resumeLiveSession() {
 
 const send = (message: ToLive, transfer: Transferable[] = []) => worker?.postMessage(message, transfer);
 
+const WINDOW_STANDS_STILL =
+  "This browser can't film the MapleStory window: it keeps sending one still picture. Share again and pick the screen the game is on, or use Chrome or Edge to share the window.";
+
 /**
  * What to say while the shared picture has no status bar in it: what is wrong with the picture
  * and its size, then what to check, most likely first. The website can't ask Windows whether HDR
@@ -350,15 +353,19 @@ function onWorker({ data }: MessageEvent<FromLive>) {
       // this screen is HDR (it can't ask about the game's).
       const hdr = typeof matchMedia === "function" && matchMedia("(dynamic-range: high)").matches;
       sight = read.sight.picture
-        ? { ...read.sight, picture: { ...read.sight.picture, hdr, dark: read.sight.picture.dark || data.dark, still: data.still } }
+        ? { ...read.sight, picture: { ...read.sight.picture, hdr, dark: read.sight.picture.dark || data.dark, still: data.still && !read.hud } }
         : read.sight;
       if (unread.size) sight = { ...sight, unread: [...unread] };
       void emit("sight", sight);
+      // A window this browser can't film stands still, status bar and all.
+      const frozen = data.still && screensOnly && shared?.surface !== "monitor";
       // Remembered for showing, dated, after the page is opened again (the worker keeps to once a
       // minute unless the level, job or map changed).
       if (read.seen) void invoke("note_character", { seen: read.seen }).catch(() => {});
       setStatus(
-        read.hud
+        frozen
+          ? { state: "waiting", reason: WINDOW_STANDS_STILL }
+          : read.hud
           ? {
               state: "reading",
               window: shared?.label ?? "",
@@ -367,6 +374,7 @@ function onWorker({ data }: MessageEvent<FromLive>) {
               frames: data.frames,
               readMs: read.ms,
               hdr,
+              wholeScreen: !screensOnly && shared?.surface === "monitor",
               held,
             }
           : { state: "waiting", reason: notFound(data.width, data.height, data.dark, data.still) },
@@ -535,6 +543,14 @@ export async function startLive(): Promise<void> {
     setStatus({ state: "off" });
     return;
   }
+  // Said at once: the first picture of the window may read well and then never change.
+  if (screensOnly && got.surface !== "monitor" && /maple ?story/i.test(got.label)) {
+    got.stop();
+    w.terminate();
+    worker = null;
+    setStatus({ state: "failed", message: WINDOW_STANDS_STILL });
+    return;
+  }
   shared = got;
   held = false;
   const kept = await readRecovery();
@@ -551,9 +567,11 @@ export async function startLive(): Promise<void> {
   lastActive = { seconds: 0, at: Date.now() };
   const choice = await settings();
   unread = new Set();
+  const known = await knownNames();
   send({
     op: "start",
     ...choice,
+    known,
     saved: recovered?.tracker ?? null,
     textModel: `${base}/ocr/text-recognition.onnx`,
     dataSources: DATA_SOURCES,
@@ -561,6 +579,21 @@ export async function startLive(): Promise<void> {
   setStatus({ state: "waiting", reason: "Waiting for the first picture of the game." });
   unlistenSettings?.();
   unlistenSettings = await listen<LiveSettings>("settings", (e) => send({ op: "settings", ...choiceOf(e.payload) }));
+}
+
+/** The characters the records know, the one seen last first; none if they can't be read. */
+async function knownNames(): Promise<KnownName[]> {
+  try {
+    const names = await invoke<string[]>("known_characters");
+    return await Promise.all(
+      names.map(async (name) => {
+        const known = await invoke<{ level: number | null; expPoints: number | null } | null>("known_character", { name });
+        return { name, level: known?.level ?? null, expPoints: known?.expPoints ?? null };
+      }),
+    );
+  } catch {
+    return [];
+  }
 }
 
 /** Stops reading. The session stays on Now, saved, and carries on if reading starts again soon. */
@@ -595,6 +628,11 @@ export function setLiveHeld(next: boolean) {
   if (status.state === "reading") setStatus({ ...status, held: next });
 }
 
+/** Reads one of the game's windows afresh: what shows next counts even if read before. */
+export function readAgain(window: GameWindow) {
+  send({ op: "again", window });
+}
+
 /** Starts a new session: the one so far saved, then put aside. */
 export async function resetLiveSession() {
   if (worker) {
@@ -605,6 +643,35 @@ export async function resetLiveSession() {
     await putAside("new", session, kept?.tracker ?? null, kept?.savedAt ?? 0);
     session = null;
     analysis = null;
+    void emit("session", null);
+    void emit("analysis", null);
+  }
+}
+
+/**
+ * Lets go of a session of a character who is being removed, so it isn't saved back under their
+ * name: the one still shown after reading stopped, one put aside, and the recovery file. Not
+ * while reading: the character on screen can't be removed.
+ */
+export async function forgetLiveCharacter(name: string) {
+  const theirs = (other: string | null | undefined) => other?.toLowerCase() === name.toLowerCase();
+  if (worker) return;
+  const kept = await readRecovery();
+  let recovered: string | null = null;
+  try {
+    recovered = kept ? ((JSON.parse(kept.tracker) as { name?: { value?: string } }).name?.value ?? null) : null;
+  } catch {
+    // Unreadable: nothing to carry on with anyway.
+  }
+  if (theirs(recovered)) await clearRecovery();
+  if (theirs(aside?.session?.name)) {
+    aside = null;
+    void emit("session-turn", null);
+  }
+  if (theirs(session?.name)) {
+    session = null;
+    analysis = null;
+    keeper = { id: null, savedAt: 0 };
     void emit("session", null);
     void emit("analysis", null);
   }

@@ -228,6 +228,8 @@ export function commandBackend(invoke: Invoke, listen: Listen, emit: Emit): Back
     onKnownCharacter: (handler) => listen("known-character", () => handler()),
     characterLooks: () => invoke("character_looks"),
     forgetLooks: () => invoke("forget_looks"),
+    deleteCharacter: (name) => invoke("delete_character", { name }),
+    forgetWindow: (name, tab) => invoke("forget_window", { name, tab }),
     setSessionNote: (id, note) => invoke("set_session_note", { id, note }),
     renameMap: (from, to) => invoke("rename_map", { from, to }),
     openDataFolder: () => invoke("open_data_folder"),

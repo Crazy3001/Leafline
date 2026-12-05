@@ -4,7 +4,7 @@
 import { page } from "$app/state";
 import { backend } from "./api";
 import { isWeb } from "./platform";
-import type { ItemQuery, ItemRecord, ItemTooltip } from "./types";
+import type { GearPiece, ItemQuery, ItemRecord, ItemTooltip } from "./types";
 
 export const JOBS = ["Warrior", "Magician", "Bowman", "Thief"];
 /** The job flags a tooltip shows, in its order. */
@@ -134,7 +134,27 @@ export function tooltipOf(item: ItemRecord): ItemTooltip {
 
 /** Tooltip stat names that the item data spells another way. */
 const TOOLTIP_LABELS: Record<string, string> = { Attack: "Weapon Attack", Magic: "Magic Attack" };
-const DATA_LABELS: Record<string, string> = { "Weapon Attack": "Attack", "Magic Attack": "Magic" };
+const DATA_LABELS: Record<string, string> = { "Weapon Attack": "Attack", "Magic Attack": "Magic", Avoidability: "Evasion" };
+
+/**
+ * The item's usual number for a stat as a tooltip names it: 0 for one it doesn't come with (a
+ * scroll's), null with no item to compare against.
+ */
+export function standardStat(record: ItemRecord | null, label: string): number | null {
+  if (!record) return null;
+  const own = DATA_LABELS[label] ?? label;
+  return record.stats.find((s) => s.label === own)?.value ?? 0;
+}
+
+/** A copy's stats, each with the item's usual number; one the copy's read missed is the item's own. */
+export function copyRows(piece: Pick<GearPiece, "stats">, record: ItemRecord | null): { label: string; value: number; base: number | null }[] {
+  const rows = piece.stats.map((s) => ({ label: s.label, value: s.value, base: standardStat(record, s.label) }));
+  const seen = new Set(piece.stats.map((s) => DATA_LABELS[s.label] ?? s.label));
+  for (const s of record?.stats ?? []) {
+    if (!seen.has(s.label)) rows.push({ label: TOOLTIP_LABELS[s.label] ?? s.label, value: s.value, base: null });
+  }
+  return rows;
+}
 
 export interface StatRow {
   label: string;

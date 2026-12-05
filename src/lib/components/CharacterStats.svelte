@@ -9,11 +9,12 @@
   import Ref from "./Ref.svelte";
   import { backend } from "$lib/api";
   import { damage, followDamage, setBuff } from "$lib/damage.svelte";
-  import { formatAgo, formatNumber } from "$lib/format";
+  import { formatAgo, formatNumber, formatSigned } from "$lib/format";
   import { keyHint } from "$lib/settings.svelte";
   import { tip } from "$lib/tip.svelte";
   import type { SheetExtra } from "$lib/sheet";
   import type { BuffRow, SkillEffects, StatSheet } from "$lib/types";
+  import StatValue from "$lib/ui/StatValue.svelte";
   import Switch from "$lib/ui/Switch.svelte";
 
   let {
@@ -149,8 +150,7 @@
       {#if read == null}
         —
       {:else if now != null}
-        <span class:up={now > read} class:down={now < read}>{formatNumber(now)}{cell.suffix ?? ""}</span>
-        <span class="small">{formatNumber(read)}{cell.suffix ?? ""}</span>
+        <StatValue value={now} base={read} suffix={cell.suffix ?? ""} />
       {:else}
         {formatNumber(read)}{cell.suffix ?? ""}
       {/if}
@@ -162,8 +162,11 @@
   {#if sheet?.attackMin == null || sheet.attackMax == null}
     —
   {:else if attackChanged && buffed}
-    <span class="up">{formatNumber(buffed.attackMin)} – {formatNumber(buffed.attackMax)}</span>
-    <span class="small">{formatNumber(sheet.attackMin)} – {formatNumber(sheet.attackMax)}</span>
+    {formatNumber(buffed.attackMin)} – {formatNumber(buffed.attackMax)}
+    <span class="small"
+      >({formatNumber(sheet.attackMin)} – {formatNumber(sheet.attackMax)}
+      {#each [(buffed.attackMin ?? 0) - sheet.attackMin, (buffed.attackMax ?? 0) - sheet.attackMax] as diff, i}{#if i}{" / "}{/if}<span class={diff < 0 ? "down" : "up"}>{formatSigned(diff)}</span>{/each})</span
+    >
   {:else}
     {formatNumber(sheet.attackMin)} – {formatNumber(sheet.attackMax)}
   {/if}
@@ -215,8 +218,9 @@
         {@const gear = sheet[stat.gear]}
         <div>
           <dt>{stat.label}</dt>
-          <dd class="num">{own == null ? "—" : own + (gear ?? 0)}</dd>
-          {#if own != null && gear}<span class="small gear" use:tip={`${own} you put in, +${gear} from gear`}>+{gear} gear</span>{/if}
+          <dd class="num" use:tip={own != null && gear ? `${own} you put in, ${formatSigned(gear)} from gear` : undefined}>
+            {#if own == null}—{:else}<StatValue value={own + (gear ?? 0)} base={own} />{/if}
+          </dd>
         </div>
       {/each}
       {#if !sheetView || spend}
@@ -426,8 +430,10 @@
     line-height: 1.2;
   }
 
-  .main .gear {
-    cursor: help;
+  /* Four across is narrow: what a stat started from goes under it. */
+  .main :global(.stat-value .from) {
+    display: block;
+    line-height: 1.3;
   }
 
   /* AP waiting to be spent: the one thing here to act on. */

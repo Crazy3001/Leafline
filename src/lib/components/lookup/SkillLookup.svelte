@@ -77,7 +77,7 @@
   {#if !skillData.loaded}
     <p class="quiet">Loading skills…</p>
   {:else if !skillData.skills.length}
-    <p class="quiet">Skills come with the map data. Download it in Settings → Data.</p>
+    <p class="quiet">Skills come with the map data, which hasn't downloaded yet. See Settings → Game data.</p>
   {:else if !shown.length}
     <p class="quiet">No skills match.</p>
   {:else}

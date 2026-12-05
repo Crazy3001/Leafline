@@ -38,26 +38,30 @@
 
   const ready = $derived(mapData.status?.ready ?? false);
   const mapName = $derived(map?.name ?? null);
+  const street = $derived(map?.street ?? null);
+  const twin = $derived(map?.twin ?? null);
+  const myLevel = $derived(level);
   let here = $state<MapMatch | null>(null);
   let near = $state<MonsterRow[]>([]);
 
-  // Follows the text alone: every live reading brings new objects with the same content.
+  // Follows plain values alone: every live reading brings new objects with the same content, and
+  // reading through them here would clear and refetch these cards each time.
   $effect(() => {
     const name = mapName;
     here = null;
     if (!name || !ready) return;
-    backend.findMap(name, map?.street ?? null, map?.twin ?? null).then((match) => {
+    backend.findMap(name, street, twin).then((match) => {
       if (mapName === name) here = match;
     });
   });
 
   $effect(() => {
-    const at = level;
+    const at = myLevel;
     near = [];
     if (at == null || !ready) return;
     const range = { levelMin: Math.max(1, at - NEAR_LEVELS), levelMax: at + NEAR_LEVELS, near: at, kind: "field" };
     backend.searchMonsters({ ...blankMonsterQuery(), ...range }).then((result) => {
-      if (level === at) near = result.monsters.slice(0, NEAR_SHOWN);
+      if (myLevel === at) near = result.monsters.slice(0, NEAR_SHOWN);
     });
   });
 
@@ -72,7 +76,7 @@
 
 {#if !ready}
   <Card title="Map data">
-    <p class="hint">Items, monsters, maps and NPCs need the map data. Download it once.</p>
+    <p class="hint">Items, monsters, maps and NPCs need the map data.</p>
     <MapDataPanel compact />
   </Card>
 {:else}

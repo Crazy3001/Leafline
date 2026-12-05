@@ -2,20 +2,26 @@
   // The small card a link shows while the mouse rests on it: what the thing is at a glance, the
   // way a game tooltip does. A click opens the full card. Shown through the window's one tooltip.
   import { attackSpeedText, formatMesos, formatNumber, formatSigned, splitMapLabel } from "$lib/format";
+  import { watchWorn, wornCopy } from "$lib/builds.svelte";
   import { hoverData, type HoverData } from "$lib/hover";
-  import { itemSlot, lastLine } from "$lib/items.svelte";
+  import { copyRows, itemSlot, lastLine } from "$lib/items.svelte";
   import { mapData } from "$lib/mapdata.svelte";
   import type { PeekTarget } from "$lib/peek.svelte";
   import { loadSkills, skillById, skillNamed } from "$lib/skills.svelte";
+  import type { ItemTooltip } from "$lib/types";
   import Pic from "$lib/ui/Pic.svelte";
+  import StatValue from "$lib/ui/StatValue.svelte";
 
   let {
     target,
     note = null,
+    read = null,
   }: {
     target: PeekTarget;
     /** A line of its own about this link, such as that it's worn. */
     note?: string | null;
+    /** A copy read from its tooltip in game, whose numbers are shown for gear. */
+    read?: ItemTooltip | null;
   } = $props();
 
   /** The most names a line lists. */
@@ -23,6 +29,16 @@
 
   let data = $state<HoverData | null>(null);
   let done = $state(false);
+
+  watchWorn();
+  /** The copy whose numbers are shown for gear: the one read, else the one the character wears. */
+  const copy = $derived(
+    data?.kind !== "item" || data.record.kind !== "equip"
+      ? null
+      : read
+        ? { stats: read.stats, upgrades: read.upgrades, slotsLeft: read.remainingEnhancements }
+        : wornCopy(data.record.id),
+  );
 
   $effect(() => {
     const t = target;
@@ -99,9 +115,18 @@
     {#if r.kind !== "equip" && lastLine(r)}<p class="text">{lastLine(r)}</p>{/if}
     <div class="rows">
       {#if r.kind === "equip"}
-        {#each r.stats as stat (stat.label)}{@render row(stat.label, formatSigned(stat.value))}{/each}
+        {#if copy}
+          {#each copyRows(copy, r) as stat (stat.label)}
+            <span class="label">{stat.label}</span><span class="value"><StatValue value={stat.value} base={stat.base} signed /></span>
+          {/each}
+        {:else}
+          {#each r.stats as stat (stat.label)}{@render row(stat.label, formatSigned(stat.value))}{/each}
+        {/if}
         {#if r.attackSpeed != null}{@render row("Speed", attackSpeedText(r.attackSpeed))}{/if}
-        {#if r.upgradeSlots != null}{@render row("Slots", String(r.upgradeSlots))}{/if}
+        {#if copy?.upgrades}{@render row("Scrolls passed", String(copy.upgrades))}{/if}
+        {#if copy?.slotsLeft != null}
+          {@render row("Slots left", `${copy.slotsLeft}${r.upgradeSlots != null ? ` of ${r.upgradeSlots}` : ""}`)}
+        {:else if r.upgradeSlots != null}{@render row("Slots", String(r.upgradeSlots))}{/if}
       {/if}
       {#if r.price != null}{@render row("NPC sell price", `${formatMesos(r.price)} mesos`)}{/if}
     </div>
