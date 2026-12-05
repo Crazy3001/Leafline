@@ -63,7 +63,7 @@
 - **A small overlay** over the game with five tabs (Now, Quests, Map, Train and Me), one search box for everything, and a Tools list for the rest. Shrink it to a **compact HUD**, one strip with your level, EXP bar, rates and time to level. Lock it so clicks pass through.
 - **Four looks:** Ember Dark, Ember Light, Sprout Light and Sprout Dark.
 - **Pin** any tab into its own small window, including Now (your session and quests) and a Route pin for Go here.
-- **Desk view** for a big window or a second screen: a sidebar of views (Now, Quests, Map, Train, Me, Look up, the training log, the build planner and the tools), each laid out across the width, or **My layout** with panels in columns you arrange yourself.
+- **Desk view** for a big window or a second screen: a sidebar of views (Now, Quests, Map, Train, Me, Look up, the training log, the build planner and the tools), each laid out across the width, or **My layout**, boards of cards you pick and arrange yourself.
 - **Hotkeys** that work while the game is in front, without sending the game any input. Setup tests each key with the game in front.
 - **Countdown timers** for anything you want to keep time on.
 - **What Leafline sees:** when each part of the game was last read (status bar, level, EXP, name, map, mesos, Quest Helper, Pickup Log, item cards, and the Stat, Skill, inventory and Quest windows), or why not: not seen yet, HDR, UI size, a black or frozen picture. A reading check in setup and Settings ticks off what reads with the game in front, and readings left out as doubtful are listed with why. It all stays on your PC.

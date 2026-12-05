@@ -59,6 +59,7 @@
     glance = false,
     whole = false,
     only = null,
+    timers = true,
     onwhere,
   }: {
     level: number | null;
@@ -74,6 +75,8 @@
      * rates and session buttons), where to train, or the session's graph.
      */
     only?: "session" | "where" | "chart" | null;
+    /** Whether This session carries the timers; a board with their own card leaves them out. */
+    timers?: boolean;
     /** Opens the desk's Where to train page. */
     onwhere?: () => void;
   } = $props();
@@ -704,7 +707,7 @@
         {@render goalCard()}
       </div>
     {/if}
-    <div class="timers"><TimersCard /></div>
+    {#if timers}<div class="timers"><TimersCard /></div>{/if}
   </div>
 {:else if onSession}
   <!-- Before a session: how it starts. Once one runs, its heading and buttons head the card. -->

@@ -11,7 +11,14 @@
   import type { LootItem } from "$lib/types";
   import TitledCard from "$lib/ui/TitledCard.svelte";
 
-  let { ongo }: { ongo?: () => void } = $props();
+  let {
+    ongo,
+    keep = false,
+  }: {
+    ongo?: () => void;
+    /** On a board, the card keeps its place before there is anything for today. */
+    keep?: boolean;
+  } = $props();
 
   watchHistory();
   const who = $derived(shownCharacter());
@@ -58,6 +65,10 @@
       <div><dt>Items</dt><dd>{formatNumber(today.pickups)}</dd></div>
     </dl>
     <p>{today.sessions === 1 ? "1 session" : `${today.sessions} sessions`}{today.running ? ", this one included" : ""}</p>
+  </TitledCard>
+{:else if keep}
+  <TitledCard title="Today" icon={CalendarDays} more={ongo ? "Training log" : undefined} onmore={ongo}>
+    <p>Nothing played yet today. Sessions add up here.</p>
   </TitledCard>
 {/if}
 

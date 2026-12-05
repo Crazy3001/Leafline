@@ -11,7 +11,9 @@
 
   import { backend } from "$lib/api";
   import Compass from "$lib/components/desk/Compass.svelte";
-  import DeskColumns from "$lib/components/desk/DeskColumns.svelte";
+  import DeskBoard from "$lib/components/desk/DeskBoard.svelte";
+  import type { BoardLinks } from "$lib/components/desk/cards";
+  import { showCard } from "$lib/board.svelte";
   import DeskReading from "$lib/components/desk/DeskReading.svelte";
   import SightChip from "$lib/components/desk/SightChip.svelte";
   import DeskPickups from "$lib/components/desk/DeskPickups.svelte";
@@ -52,18 +54,19 @@
   import {
     DESK_TOOL_PAGES,
     loadFolded,
-    loadPrefs,
     loadTrain,
     loadView,
+    loadZoom,
     saveFolded,
-    savePrefs,
     saveTrain,
     saveView,
+    saveZoom,
     viewOfPanel,
     type DeskTrain,
     type DeskView,
   } from "$lib/desk";
   import { characters } from "$lib/characters.svelte";
+  import type { CardId } from "$lib/board";
   import { blankQuery, gearView, itemView, lookup, showItemRead, watchItems } from "$lib/items.svelte";
   import { monsterView, watchMonsters } from "$lib/monsters.svelte";
   import { mapView, npcView, showHereMap, showMapsIn } from "$lib/places.svelte";
@@ -78,7 +81,7 @@
   import { followTrip, startWayfinder, trip } from "$lib/wayfinder.svelte";
   import { nav } from "$lib/destination.svelte";
   import { profile } from "$lib/profile.svelte";
-  import type { ItemTooltip, PinStatus } from "$lib/types";
+  import type { ItemTooltip, Panel, PinStatus } from "$lib/types";
   import { can, isWeb } from "$lib/platform";
   import { shownCharacter, watchProfile } from "$lib/profile.svelte";
   import TitledCard from "$lib/ui/TitledCard.svelte";
@@ -89,7 +92,7 @@
   // Links to the training log and the planner open here, not in windows of their own.
   deskWindow.active = true;
 
-  let prefs = $state(loadPrefs());
+  let zoom = $state(loadZoom());
   let view = $state<DeskView>(loadView(isWeb));
   /** Which page of Train shows. */
   let trainPage = $state<DeskTrain>(loadTrain());
@@ -181,12 +184,8 @@
   });
 
   $effect(() => {
-    void backend.setPageZoom(prefs.zoom);
+    void backend.setPageZoom(zoom);
   });
-
-  function savePrefsNow() {
-    savePrefs($state.snapshot(prefs));
-  }
 
   /** Shows a view picked in the sidebar. */
   function pick(next: DeskView) {
@@ -287,11 +286,78 @@
     else if (name === "planner") go("planner");
   }
 
+  /**
+   * On My layout, a link whose card is on the board shows it there instead of leaving. False
+   * anywhere else, or when the board has none of these.
+   */
+  function stays(...cards: CardId[]): boolean {
+    return untrack(() => view === "layout" && showCard(...cards));
+  }
+
   /** A page opened in Look up from a link, an item check or a bag check. */
   function land() {
     showKind();
-    go("lookup");
+    if (!stays("lookup")) go("lookup");
   }
+
+  /** The maps in Look up, to find one when none is being read. */
+  function findMap() {
+    lookup.mode = "maps";
+    mapView.id = null;
+    mapView.follow = false;
+    land();
+  }
+
+  function openQuests() {
+    if (!stays("questlist")) go("quests");
+  }
+
+  function openMe() {
+    if (!stays("character", "build")) go("me");
+  }
+
+  function openSession() {
+    if (stays("session", "pickups")) return;
+    pickTrain("session");
+    go("train");
+  }
+
+  function openWhere() {
+    if (stays("where")) return;
+    pickTrain("where");
+    go("train");
+  }
+
+  function findItem() {
+    lookup.mode = "items";
+    itemView.id = null;
+    land();
+  }
+
+  const boardLinks: BoardLinks = {
+    me: openMe,
+    quests: openQuests,
+    map: (id) => (isWeb || view === "layout" ? openHereMap(id) : go("map")),
+    maps: openMapsIn,
+    findMap,
+    session: openSession,
+    where: openWhere,
+    log: () => {
+      if (!stays("log")) openLog();
+    },
+    item: openLastItem,
+    findItem,
+  };
+
+  /** The cards that show what each of the overlay's panels does. */
+  const PANEL_CARDS: Record<Panel, CardId[]> = {
+    now: ["next"],
+    character: ["character", "build"],
+    map: ["map"],
+    train: ["where", "session"],
+    quests: ["questlist"],
+    item: ["lookup"],
+  };
 
   /** The player's map in Look up; `shown` is the one clicked, for when none is being read. */
   function openHereMap(shown?: number) {
@@ -318,26 +384,27 @@
   });
 
   $effect(() => {
-    if (questView.seen) go("quests");
+    if (questView.seen) untrack(openQuests);
   });
 
   // A panel's link to another one, such as the Character panel's line to Train.
   $effect(() => {
-    if (tabRequest.seq && tabRequest.panel) go(viewOfPanel(tabRequest.panel));
+    const panel = tabRequest.panel;
+    if (tabRequest.seq && panel) untrack(() => stays(...PANEL_CARDS[panel]) || go(viewOfPanel(panel)));
   });
 
   $effect(() => {
-    if (logRequest.seq) untrack(openLog);
+    if (logRequest.seq) untrack(boardLinks.log);
   });
 
   $effect(() => {
-    if (plannerRequest.seq) go("planner");
+    if (plannerRequest.seq) untrack(() => stays("planner") || go("planner"));
   });
 
   // Reading the character's windows by hotkey shows its result under Me.
   $effect(() => {
     const read = live.characterRead;
-    if (read && !read.problem && !read.automatic) go("me");
+    if (read && !read.problem && !read.automatic) untrack(openMe);
   });
 
   $effect(() => {
@@ -396,14 +463,14 @@
     onview={pick}
     folded={rail}
     onfold={toggleRail}
-    zoom={prefs.zoom}
+    {zoom}
     onzoom={(z) => {
-      prefs.zoom = z;
-      savePrefsNow();
+      zoom = z;
+      saveZoom(z);
     }}
   />
 
-  <div class="main">
+  <div class="main" class:scrolls={view === "layout"}>
     {#if !webDesk}<DeskBar /><ShareBanner />{/if}
     <!-- On the website the row is three columns, so the search stays in the middle. -->
     <div class="top">
@@ -441,15 +508,15 @@
       </div>
     </div>
     {#if webDesk}
-      <DeskBar slim={view === "lookup"} />
+      <DeskBar slim={view === "lookup" || view === "layout"} />
       <!-- The way back sits under the strip, where the page it leads away from begins. -->
       {#if from}<div class="back-row">{@render backButton()}</div>{/if}
-      <ShareBanner slim={view === "lookup" || view === "tools"} />
+      <ShareBanner slim={view === "lookup" || view === "tools" || view === "layout"} />
       <SessionTurnNotice />
       <!-- The strip and the map card already name the map, so the GPS shows only on a trip. -->
       {#if nav.destination || trip.arrived}<div class="compass-slot"><Compass bar onpick={() => go("map")} /></div>{/if}
     {/if}
-    <div class="view" class:inset={view === "lookup" || view === "crafting"} class:narrow={narrowViews.includes(view)} class:full={view === "planner" || view === "layout"} aria-label={viewName(view)}>
+    <div class="view" class:inset={view === "lookup" || view === "crafting"} class:narrow={narrowViews.includes(view)} class:full={view === "planner"} aria-label={viewName(view)}>
       {#key view}
         {#if view === "now"}
           {#if idle}
@@ -506,7 +573,7 @@
         {:else if view === "planner"}
           <div class="pane full-pane"><BuildPlanner embedded /></div>
         {:else if view === "layout"}
-          <DeskColumns bind:prefs onsave={savePrefsNow} />
+          <DeskBoard links={boardLinks} item={deskTooltips[0] ?? live.analysis?.tooltips[0] ?? null} />
         {:else if view === "crafting"}
           <CraftingPanel />
         {:else if view === "drops"}
@@ -873,6 +940,20 @@
       overflow: visible;
       flex: none;
     }
+  }
+
+  /* My layout scrolls as one page, the top rows with it, so the cards get the whole height. */
+  .main.scrolls {
+    overflow-y: auto;
+  }
+
+  .main.scrolls > :global(*) {
+    flex-shrink: 0;
+  }
+
+  .main.scrolls > .view {
+    flex: 1 0 auto;
+    overflow: visible;
   }
 
   .train-pages {
