@@ -508,7 +508,7 @@
       </div>
     </div>
     {#if webDesk}
-      <DeskBar slim={view === "lookup" || view === "layout"} />
+      <DeskBar />
       <!-- The way back sits under the strip, where the page it leads away from begins. -->
       {#if from}<div class="back-row">{@render backButton()}</div>{/if}
       <ShareBanner slim={view === "lookup" || view === "tools" || view === "layout"} />

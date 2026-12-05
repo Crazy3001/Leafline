@@ -1,7 +1,7 @@
 <script lang="ts">
   // Sell or keep: the inventory tab checked last, each item marked to sell to an NPC, to look at
-  // first or to keep (with why), and what the tab read fetches at NPC prices. Items are named by
-  // their pictures.
+  // first or to keep (with why), ordinary gear left to the player, and what the tab read fetches at
+  // NPC prices. Items are named by their pictures.
   import { tip } from "$lib/tip.svelte";
   import { LoaderCircle, X } from "@lucide/svelte";
 
@@ -35,6 +35,7 @@
     [
       { title: "Sell to an NPC", verdict: "sell", list: sell },
       { title: "Check first", verdict: "check", list: rows.filter((r) => r.verdict === "check") },
+      { title: "Your call", verdict: "gear", list: rows.filter((r) => r.verdict === "gear") },
       { title: "Keep", verdict: "keep", list: rows.filter((r) => r.verdict === "keep") },
     ].filter((group) => group.list.length),
   );
@@ -94,7 +95,7 @@
     {:else if rows.length || check.unknown.length}
       <div class="sum">
         <span><span class="muted">Slots read, at NPC prices</span> <strong class="tabular">{roughly ? "at least " : ""}{formatNumber(worth)}</strong></span>
-        <span><span class="muted">Marked to sell</span> <strong class="tabular">{formatNumber(sellWorth)}</strong></span>
+        {#if check.tab !== "equip"}<span><span class="muted">Marked to sell</span> <strong class="tabular">{formatNumber(sellWorth)}</strong></span>{/if}
       </div>
 
       {#each groups as group (group.verdict)}
@@ -106,7 +107,7 @@
               <span class="name" use:tip={lookAlikes(item)}
                 ><Ref kind="item" id={item.ids[0]} name={item.name} icon={false} />{#if item.ids.length > 1}<span class="muted">
                     or look-alike</span
-                  >{/if}{#if why.length}<span class="why {group.verdict}">{why.join(", ")}</span>{/if}</span
+                  >{/if}{#if why.length}<span class="why {group.verdict}">{why.map((r) => r.detail).join(", ")}</span>{/if}</span
               >
               <span class="muted tabular">×{item.countUnsure ? "?" : formatNumber(item.count)}</span>
               <span class="tabular value" class:muted={group.verdict !== "sell"}>{value != null ? formatNumber(value) : "—"}</span>
@@ -127,7 +128,8 @@
       {/if}
       <p class="caption">
         Keep: what a quest you're doing or follow asks for, what crafting uses, gear your build will wear, tracked items,
-        scrolls and supplies. Check first: other gear, set-up items, what another quest asks for and unknown prices. NPC prices
+        scrolls and supplies. Check first: upgraded gear, set-up items, what another quest asks for and unsettled prices. Your
+        call: ordinary gear, to compare before you sell it. NPC prices
         are from the item data and not yet checked in game. Leafline only shows this: selling is up to you.
       </p>
     {:else if !check.busy}

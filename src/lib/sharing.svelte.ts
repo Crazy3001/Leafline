@@ -2,7 +2,7 @@
 // over the views: not reading (red), shared but not reading the game (amber), reading (green), or
 // sharing stopped by the browser (red). And the one way to start it.
 import { backend } from "$lib/api";
-import { support } from "$lib/platform/capture";
+import { pickHint, screensOnly } from "$lib/platform/capture";
 import { live } from "$lib/readings.svelte";
 import { pictureNotes, pictureProblem, sight } from "$lib/sight.svelte";
 
@@ -11,13 +11,12 @@ export type ShareTone = "off" | "picking" | "stuck" | "reading" | "failed";
 /** The first step, while the browser's list of windows is open. */
 const PICKING = "Pick the MapleStory window";
 
-/** A browser without a frame-by-frame stream reader (Firefox's route) shares screens, not a game's own window. */
-export const screensOnly = support.share && !support.trackFrames;
+export { pickHint, screensOnly };
 
 export const SHARE_TIP =
   "Leafline reads your level, EXP, mesos, map, quests and loot from the game window. The picture stays on this computer.\n" +
-  "Keep the HUD and minimap in view." +
-  (screensOnly ? "\nThis browser shares a whole screen, not one window: pick the screen the game is on." : "");
+  "Keep the HUD and minimap in view.\n" +
+  pickHint;
 
 const READING_TIP =
   "Keep the HUD and minimap in view. Mesos are read while your inventory is open, quests from the Quest Helper and loot from the lines at the bottom right. The session saves itself after 5 minutes.";
@@ -46,7 +45,9 @@ export function shareState(): ShareState {
   }
   const unusable = sight.value?.picture ? pictureProblem() : null;
   if (unusable) return { tone: "stuck", label: "Can't read it", detail: unusable, note: null };
-  const note = pictureNotes()[0] ?? null;
+  const note =
+    pictureNotes()[0] ??
+    (status.wholeScreen ? "You're sharing a whole screen, so anything over the game is read too. Stop, then share the MapleStory window if it comes through." : null);
   return { tone: "reading", label: "Reading live", detail: note ?? READING_TIP, note };
 }
 

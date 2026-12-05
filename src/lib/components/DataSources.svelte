@@ -1,9 +1,8 @@
 <script lang="ts">
   // Every download in one place: the map data, the drop table, and taxis and return scrolls when
-  // the player turned travel on. Nothing downloads until asked, and nothing read from the game is
-  // sent anywhere.
-  import { Download, LoaderCircle, RefreshCw } from "@lucide/svelte";
-  import { onMount } from "svelte";
+  // the player turned travel on. They download by themselves; one button checks them all now.
+  // Nothing read from the game is sent anywhere.
+  import { LoaderCircle, RefreshCw } from "@lucide/svelte";
 
   import { backend } from "$lib/api";
   import { DROPS_URL, OSMS_URL, ago, downloadMapData, mapData, watchMapData } from "$lib/mapdata.svelte";
@@ -18,12 +17,8 @@
 
   let dropsAt = $state<number | null>(null);
   let dropsBusy = $state(false);
-  let travelBusy = $state(false);
+  let checking = $state(false);
   let problem = $state<string | null>(null);
-
-  onMount(() => {
-    loadDrops();
-  });
 
   function loadDrops() {
     backend
@@ -36,38 +31,29 @@
   const maps = $derived(status?.files.find((f) => f.name === "maps.json")?.records);
   const mapsReady = $derived(status?.ready ?? false);
   const travelOn = $derived(display.travel.enabled);
-  const busy = $derived(mapData.downloading || dropsBusy || travelBusy);
+  const busy = $derived(mapData.downloading || checking);
 
-  async function getDrops() {
-    dropsBusy = true;
+  // The automatic download brings the drop table and travel with it.
+  $effect(() => {
+    if (mapData.downloading) return;
+    loadDrops();
+    if (travelOn) backend.travelInfo().then((t) => (travel = t));
+  });
+
+  /** Checks everything now, whatever its age. */
+  async function checkNow() {
+    checking = true;
     problem = null;
     try {
+      await downloadMapData(true);
       await backend.downloadDrops(true);
-      loadDrops();
     } catch (e) {
       problem = `Couldn't download the drop table: ${e}`;
     } finally {
-      dropsBusy = false;
+      loadDrops();
+      if (travelOn) travel = await backend.travelInfo();
+      checking = false;
     }
-  }
-
-  async function getTravel() {
-    travelBusy = true;
-    problem = null;
-    try {
-      travel = await backend.downloadTravel();
-    } catch (e) {
-      problem = `Couldn't download taxis and scrolls: ${e}`;
-    } finally {
-      travelBusy = false;
-    }
-  }
-
-  /** Checks everything already downloaded, plus the map data if it never was. */
-  async function updateAll() {
-    await downloadMapData(true);
-    if (dropsAt != null) await getDrops();
-    if (travelOn && travel && travel.origin !== "none") await getTravel();
   }
 </script>
 
@@ -80,15 +66,9 @@
         <button class="link" onclick={() => backend.openLink(OSMS_URL)}>OSMS Data Explorer</button>. About 2 MB.
       </span>
       <span class="state tabular">
-        {#if mapsReady}{maps} maps · checked {ago(status?.checkedAt)}{:else}Not downloaded yet{/if}
+        {#if mapsReady}{maps} maps · checked {ago(status?.checkedAt)}{:else if mapData.downloading}Downloading…{:else}Not downloaded yet{/if}
       </span>
     </div>
-    <Button variant={mapsReady ? "secondary" : "primary"} disabled={busy} onclick={() => downloadMapData(mapsReady)}>
-      {#if mapData.downloading}<span class="spin"><LoaderCircle size={13} /></span>{:else if mapsReady}<RefreshCw size={13} />{:else}<Download
-          size={13}
-        />{/if}
-      {mapsReady ? "Check" : "Download"}
-    </Button>
   </div>
 
   <div class="source">
@@ -101,12 +81,6 @@
       </span>
       <span class="state tabular">{dropsAt != null ? `Downloaded ${ago(dropsAt)}` : "Not downloaded yet"}</span>
     </div>
-    <Button disabled={busy || !mapsReady} title={mapsReady ? undefined : "Needs the map data first"} onclick={getDrops}>
-      {#if dropsBusy}<span class="spin"><LoaderCircle size={13} /></span>{:else if dropsAt != null}<RefreshCw size={13} />{:else}<Download
-          size={13}
-        />{/if}
-      {dropsAt != null ? "Check" : "Download"}
-    </Button>
   </div>
 
   <div class="source">
@@ -131,12 +105,6 @@
           {#if travel?.origin === "custom"}Your own copy is in use{:else if travel?.origin === "wiki"}Downloaded{:else}Not downloaded yet{/if}
         </span>
       </div>
-      <Button disabled={busy} onclick={getTravel}>
-        {#if travelBusy}<span class="spin"><LoaderCircle size={13} /></span>{:else if travel?.origin === "none" || !travel}<Download
-            size={13}
-          />{:else}<RefreshCw size={13} />{/if}
-        {travel?.origin === "none" || !travel ? "Download" : "Check"}
-      </Button>
     </div>
   {/if}
 
@@ -145,9 +113,12 @@
       {#if mapData.error}<span class="warn">{mapData.error}</span>
       {:else if problem}<span class="warn">{problem}</span>
       {:else if mapData.message}{mapData.message}
-      {:else}Only these lists are downloaded. Nothing read from your game leaves this PC.{/if}
+      {:else}These update by themselves, once a day. Nothing read from your game leaves this PC.{/if}
     </span>
-    {#if mapsReady}<Button variant="ghost" disabled={busy} onclick={updateAll}><RefreshCw size={13} />Check all</Button>{/if}
+    <Button variant={mapsReady ? "ghost" : "primary"} disabled={busy} onclick={checkNow}>
+      {#if busy}<span class="spin"><LoaderCircle size={13} /></span>{:else}<RefreshCw size={13} />{/if}
+      {mapsReady ? "Check now" : "Try again"}
+    </Button>
   </div>
 </div>
 

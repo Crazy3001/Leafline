@@ -11,6 +11,7 @@ pub mod clock;
 pub mod error;
 pub mod loot;
 pub mod mapdata;
+pub mod names;
 pub mod pipeline;
 pub mod questlog;
 pub mod readers;

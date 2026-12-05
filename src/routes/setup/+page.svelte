@@ -1,14 +1,13 @@
 <script lang="ts">
-  // First-launch setup: what Leafline is, the hotkeys, game settings that help it read, how to
-  // show it (the overlay, or the desk view) and the map data. Nothing is bound or downloaded until
-  // the player says so. Finishing starts live reading if it is on; closing the window without
+  // First-launch setup: what Leafline is, the hotkeys, game settings that help it read, and how to
+  // show it (the overlay, or the desk view). Nothing is bound until the player says so; the map
+  // data downloads by itself meanwhile. Finishing starts live reading if it is on; closing the window without
   // finishing brings setup back next launch.
   import {
     AppWindow,
     ArrowLeft,
     ArrowRight,
     Check,
-    ExternalLink,
     Layers,
     Monitor,
     MonitorUp,
@@ -23,13 +22,11 @@
   import Logo from "$lib/components/Logo.svelte";
   import ReaderStatus from "$lib/components/ReaderStatus.svelte";
   import ThemePicker from "$lib/ui/ThemePicker.svelte";
-  import MapDataPanel from "$lib/components/map/MapDataPanel.svelte";
-  import { WIKI_URL, mapData } from "$lib/mapdata.svelte";
   import { changeSettings, display, keyName, quietHotkeys, usesNumpad, watchSettings } from "$lib/settings.svelte";
   import type { ShortcutInfo } from "$lib/types";
   import { watchTyping } from "$lib/typing";
 
-  const STEPS = ["Welcome", "Look", "Hotkeys", "Game settings", "Reading check", "Views", "Map data"];
+  const STEPS = ["Welcome", "Look", "Hotkeys", "Game settings", "Reading check", "Views"];
   const LOOK_STEP = 1;
   const KEYS_STEP = 2;
   const GAME_STEP = 3;
@@ -187,6 +184,10 @@
         </p>
         <p class="plain">
           Leafline is unofficial, and Nexon hasn't approved overlays like it. Use it at your own risk.
+        </p>
+        <p class="note">
+          Maps, monsters, quests and items are community data (OSMS Data Explorer, CC BY 4.0, and others), downloaded by
+          itself and kept on this PC. Sources are in Settings → Game data.
         </p>
 
         <div class="row">
@@ -416,21 +417,6 @@
         <p class="note">
           Either way, the overlay's <MonitorUp size={11} /> button and the tray menu open the desk view any time.
         </p>
-      </section>
-    {:else}
-      <section>
-        <h1>Map data</h1>
-        <p class="lead">
-          The Map, Train and Quests tabs and the build planner need map, monster, quest, skill and item facts. They come
-          from community data, are downloaded once and kept on this PC. Taxi routes come
-          from what players recorded on
-          <button class="link" onclick={() => backend.openLink(WIKI_URL)}>mapleclassic.wiki<ExternalLink size={11} /></button>,
-          fetched when first needed.
-        </p>
-        <div class="box"><MapDataPanel /></div>
-        {#if !mapData.status?.ready}
-          <p class="note">You can skip this and download it later in Settings → Data.</p>
-        {/if}
       </section>
     {/if}
   </main>
@@ -798,13 +784,6 @@
     margin: 0;
   }
 
-  .box {
-    padding: var(--space-3);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--surface);
-  }
-
   .note {
     margin: var(--space-3) 0 0;
     color: var(--faint);
@@ -833,21 +812,9 @@
     flex: 1;
   }
 
-  .link:focus-visible,
   .switch:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
-  }
-
-  .link {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-0-5);
-    padding: 0;
-    border: 0;
-    background: none;
-    color: var(--accent-text);
-    cursor: pointer;
   }
 
   /* The same switch as src/lib/ui/Switch.svelte, on a checkbox so labels still work. */

@@ -20,6 +20,8 @@ interface Live {
   set_text_model(recognition: Uint8Array): void;
   set_data(file: string, json: Uint8Array): void;
   set_idle_after(seconds: number): void;
+  set_known(json: string): void;
+  read_again(window: GameWindow): void;
   set_pickup_log(on: boolean): void;
   set_item_tooltips(on: boolean): void;
   take_items(): string;
@@ -32,15 +34,26 @@ const wasm = built as { Live: new (idleAfter: number, saved?: string | null) => 
 
 export type ToLive =
   | FrameMessage
-  | ({ op: "start"; saved: string | null; textModel: string; dataSources: string[] } & ReadingChoice)
+  | ({ op: "start"; saved: string | null; known: KnownName[]; textModel: string; dataSources: string[] } & ReadingChoice)
   | ({ op: "settings" } & ReadingChoice)
   | { op: "held"; held: boolean }
+  /** Reads one of the game's windows afresh ("Read again"). */
+  | { op: "again"; window: GameWindow }
   | { op: "reset" }
   /** Back to a session put aside (Undo after New, Continue after a break), from its snapshot. */
   | { op: "resume"; tracker: string }
   | { op: "stop" }
   /** The last picture fully read, as a PNG, for "This misread". */
   | { op: "picture" };
+
+/** A character the records know, for putting a misread name right (leafline-core, names.rs). */
+export interface KnownName {
+  name: string;
+  level: number | null;
+  expPoints: number | null;
+}
+
+export type GameWindow = "bag" | "worn" | "quests";
 
 /** What the player chose in Settings about reading. */
 export interface ReadingChoice {
@@ -187,7 +200,7 @@ async function handle(frame: VideoFrame) {
     const look = glance(data);
     stillFor = look.sig === lastSig ? stillFor + 1 : 0;
     lastSig = look.sig;
-    post({ type: "read", read, width, height, frames: reads, other, dark: !read.hud && look.dark, still: !read.hud && stillFor >= 3 });
+    post({ type: "read", read, width, height, frames: reads, other, dark: !read.hud && look.dark, still: stillFor >= 3 });
   } catch (err) {
     busy = false;
     post({ type: "error", message: err instanceof Error ? err.message : String(err) });
@@ -203,6 +216,7 @@ self.onmessage = async ({ data }: MessageEvent<ToLive>) => {
       await ready;
       interval = data.interval * 1000;
       live = new wasm.Live(data.idleAfter, data.saved);
+      live.set_known(JSON.stringify(data.known));
       live.set_pickup_log(data.pickupLog);
       live.set_item_tooltips(data.itemTooltips);
       live.set_windows(data.characterWindows, data.bagCheck, data.questWindow, data.characterLook, data.wornGear);
@@ -226,6 +240,9 @@ self.onmessage = async ({ data }: MessageEvent<ToLive>) => {
       break;
     case "frame":
       void handle(data.frame);
+      break;
+    case "again":
+      live?.read_again(data.window);
       break;
     case "held":
       live?.set_held(data.held);

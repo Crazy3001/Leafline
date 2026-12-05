@@ -6,11 +6,12 @@
   // different name. With two or more, "All characters" blends the log, records and best maps.
   // Used by the desk sidebar's switch and by the sheet the overlay's header opens. A listbox:
   // arrow keys, Home and End move, Enter or Space picks; Esc is the opener's to close.
-  import { Check } from "@lucide/svelte";
+  import { Check, Trash2 } from "@lucide/svelte";
   import { onMount } from "svelte";
   import { SvelteMap } from "svelte/reactivity";
 
   import { backend } from "$lib/api";
+  import { forgetCharacterViews } from "$lib/bag.svelte";
   import { characters } from "$lib/characters.svelte";
   import { splitMapLabel } from "$lib/format";
   import { history } from "$lib/history.svelte";
@@ -77,6 +78,34 @@
     onpick?.();
   }
 
+  /** The character whose removal is being asked about, and what went wrong with the last one. */
+  let removing = $state<string | null>(null);
+  let removeProblem = $state<string | null>(null);
+
+  /** The character on screen can't be removed while the game is read: the next look brings them back. */
+  const reading = $derived(live.liveStatus.state === "reading" || live.liveStatus.state === "waiting");
+  const removable = (name: string) => !(reading && same(name, onScreen));
+
+  async function remove(name: string) {
+    removeProblem = null;
+    try {
+      if (__LEAFLINE_WEB__) await (await import("$lib/platform/live")).forgetLiveCharacter(name);
+      await backend.deleteCharacter(name);
+      forgetCharacterViews(name);
+      read.delete(keyOf(name));
+      if (same(name, characters.active)) characters.choose(null);
+      removing = null;
+    } catch (err) {
+      removeProblem = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  function ask(name: string, event?: Event) {
+    event?.stopPropagation();
+    removeProblem = null;
+    removing = name;
+  }
+
   let list = $state<HTMLElement>();
   const rows = () => [...(list?.querySelectorAll<HTMLElement>('[role="option"]') ?? [])];
 
@@ -89,6 +118,11 @@
     else if (event.key === "ArrowUp") to = at < 0 ? all.length - 1 : Math.max(0, at - 1);
     else if (event.key === "Home") to = 0;
     else if (event.key === "End") to = all.length - 1;
+    else if (event.key === "Delete" && at >= 0 && at < characters.known.length && removable(characters.known[at])) {
+      event.preventDefault();
+      ask(characters.known[at]);
+      return;
+    }
     else if ((event.key === "Enter" || event.key === " ") && at >= 0) {
       event.preventDefault();
       all[at].click();
@@ -131,6 +165,11 @@
             >
           {/if}
         </span>
+        {#if removable(name)}
+          <button class="remove" tabindex="-1" aria-label="Remove {name}" title="Remove {name} (Delete key)" onclick={(event) => ask(name, event)}>
+            <Trash2 size={14} />
+          </button>
+        {/if}
       </li>
     {/each}
     {#if characters.known.length === 1}
@@ -147,6 +186,16 @@
       </li>
     {/if}
   </ul>
+  {#if removing}
+    <div class="confirm" role="alertdialog" aria-label="Remove {removing}">
+      <p><b>Remove {removing}?</b> Their level, bags, worn gear, quest log, potions, drops and training sessions are deleted. This can't be undone.</p>
+      {#if removeProblem}<p class="problem">{removeProblem}</p>{/if}
+      <div class="choices">
+        <button class="gone" onclick={() => void remove(removing!)}>Remove</button>
+        <button onclick={() => (removing = null)}>Keep</button>
+      </div>
+    </div>
+  {/if}
 {/if}
 
 <style>
@@ -214,7 +263,80 @@
 
   .who {
     display: grid;
+    flex: 1;
     min-width: 0;
+  }
+
+  .remove {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    color: var(--faint);
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    cursor: pointer;
+    opacity: 0;
+  }
+
+  .row:hover .remove,
+  .row:focus-visible .remove,
+  .remove:focus-visible {
+    opacity: 1;
+  }
+
+  .remove:hover {
+    color: var(--bad);
+    background: var(--hover);
+  }
+
+  @media (hover: none) {
+    .remove {
+      opacity: 1;
+    }
+  }
+
+  .confirm {
+    display: grid;
+    gap: var(--space-2);
+    margin-top: var(--space-1);
+    padding: var(--space-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    font-size: var(--text-xs);
+    line-height: 1.4;
+  }
+
+  .confirm p {
+    margin: 0;
+  }
+
+  .problem {
+    color: var(--bad);
+  }
+
+  .choices {
+    display: flex;
+    gap: var(--space-2);
+  }
+
+  .choices button {
+    min-height: 28px;
+    padding: 0 var(--space-3);
+    color: var(--text);
+    border: 1px solid var(--control-line);
+    border-radius: var(--radius-sm);
+    background: transparent;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .choices .gone {
+    color: var(--bad);
+    border-color: var(--bad);
   }
 
   .face {

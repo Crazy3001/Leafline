@@ -2,7 +2,7 @@
 //!
 //! The map data has none of it. The connections are what players recorded on
 //! mapleclassic.wiki: the paid rides and fares its Route Planner lists, and the return scrolls
-//! in its item table. Like the drops, they are fetched only when the player asks, cached in the
+//! in its item table. They are fetched once the player turns travel on, cached in the
 //! app's data folder and credited; none ship with the app. The player can edit a copy, which
 //! then replaces them. Routes use them only when the player turns them on, and a ride or
 //! scroll is one step. Like every route, this is information: nothing moves the character.

@@ -191,6 +191,8 @@ pub fn run() {
             generated::records::keep_look,
             generated::records::character_looks,
             generated::records::forget_looks,
+            generated::records::delete_character,
+            generated::records::forget_window,
             generated::records::item_note,
             generated::records::saved_spots,
             generated::records::set_spot_saved,

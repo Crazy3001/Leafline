@@ -38,7 +38,7 @@
 {#if found}
   {@render children(found)}
 {:else if mapData.status && !ready}
-  <p class="note">{name ? `${name}: the` : "The"} map data isn't downloaded yet. Download it in Settings to see more.</p>
+  <p class="note">{name ? `${name}: the` : "The"} map data hasn't downloaded yet. See Settings → Game data.</p>
 {:else if error}
   <p class="note bad">{error}</p>
 {:else if done}

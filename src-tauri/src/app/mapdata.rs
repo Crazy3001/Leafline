@@ -30,13 +30,9 @@ pub fn load(app: &AppHandle) -> Result<MapDataState> {
     ))
 }
 
-/// Once the user has downloaded map data, checks OSMS for changes in the background, at most
-/// once a day, and renews the turn-in table and drop list once they are a day old. An update of
-/// Leafline that replaced the cache gets back what the user had the same way.
+/// Downloads the map data and drop list if there are none, and otherwise checks for changes, at
+/// most once a day, in the background.
 pub fn check_for_updates(app: &AppHandle) {
-    if !wants_updates(app.state::<MapDataState>().inner()) {
-        return;
-    }
     let app = app.clone();
     std::thread::spawn(move || {
         if let Some(status) = update_in_background(app.state::<MapDataState>().inner()) {
@@ -99,9 +95,10 @@ pub fn show_place(app: AppHandle, mode: String, id: u32) -> Result<()> {
 }
 
 /// Sites Leafline may open in the browser: the link-outs and the credits.
-const LINK_HOSTS: [&str; 9] = [
+const LINK_HOSTS: [&str; 10] = [
     "mapleclassic.wiki",
     "meowdb.com",
+    "maplefm.gg",
     "meso.watch",
     "henesys.gg",
     "osmsdataexplorer.com",
@@ -147,6 +144,7 @@ mod link_tests {
         assert!(allowed("https://github.com/Crazy3001/Leafline/releases/tag/v0.1.1"));
         assert!(allowed("https://github.com/Crazy3001/Leafline/issues/new?template=bug_report.yml"));
         assert!(allowed("https://mapleclassic.wiki/index.php?search=Snail"));
+        assert!(allowed("https://maplefm.gg/?q=Work%20Gloves&a=st:ATT.7-&ref=leafline"));
         assert!(!allowed("https://github.com/someone/else"));
         assert!(!allowed("https://github.com/Crazy3001/LeaflineFake/issues"));
         assert!(!allowed("http://github.com/Crazy3001/Leafline/issues"));

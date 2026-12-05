@@ -6,6 +6,7 @@
   import Ref from "$lib/components/Ref.svelte";
   import { tip } from "$lib/tip.svelte";
   import Pic from "$lib/ui/Pic.svelte";
+  import StatValue from "$lib/ui/StatValue.svelte";
 
   import { STATS, statLabel } from "$lib/builds.svelte";
   import { STAT_COLOURS, stepAt } from "$lib/planner";
@@ -118,7 +119,7 @@
           {@const gain = priorStats ? stats[stat.id] - priorStats[stat.id] : 0}
           <div class="stat" class:up={gain > 0} style:--stat={STAT_COLOURS[stat.id]}>
             <span class="name">{stat.label}</span>
-            <span class="value tabular">{stats[stat.id]}{#if gain > 0}<small>+{gain}</small>{/if}</span>
+            <span class="value tabular"><StatValue value={stats[stat.id]} base={priorStats ? priorStats[stat.id] : null} /></span>
           </div>
         {/each}
       </div>
@@ -351,10 +352,8 @@
     font-weight: var(--weight-strong);
   }
 
-  .stat small {
-    margin-left: var(--space-1);
-    color: var(--good);
-    font-size: var(--text-xs);
+  .stat :global(.stat-value .from) {
+    display: block;
   }
 
   .skills,

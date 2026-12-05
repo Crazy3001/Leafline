@@ -404,7 +404,8 @@ mod mapdata {
     use leafline_core::mapdata::osms::Dataset;
     use leafline_core::mapdata::pictures::PictureIndex;
     use leafline_core::mapdata::layout::{self, Layouts};
-    use leafline_core::mapdata::store::{DROPS_FAILED, LAYOUTS_FAILED, TURN_INS_FAILED};
+    use leafline_core::mapdata::prints::{self, Prints};
+    use leafline_core::mapdata::store::{DROPS_FAILED, LAYOUTS_FAILED, PRINTS_FAILED, TURN_INS_FAILED};
     use leafline_core::mapdata::{
         Assumptions, Atlas, DataStatus, ItemOrigin, KillSpeed, MapCard, MapMatch, MapPage, MapQuery, MapRef, MeasuredRate,
         MonsterDrops, MonsterFilters, MonsterPage, MonsterQuery, MonsterSheet, NpcPage, NpcQuery, NpcSheet, QuestGuide, QuestPage, QuestQuery, QuestSearch,
@@ -734,7 +735,9 @@ mod quests {
     use leafline_core::service::host::{Host, emit};
     use leafline_core::error::Result;
     use leafline_core::mapdata::questlog::RegionTotal;
-    use leafline_core::mapdata::wholelog::WholeLog;
+    use leafline_core::clock::now as unix_now;
+    use leafline_core::mapdata::wholelog::{Hero, WholeLog, stamp};
+    use leafline_core::readers::hud::job_code;
     use leafline_core::userdata::questlog::QuestLog;
 
     use crate::reply::{Reply, parse, reply, reply_result};
@@ -852,6 +855,31 @@ mod records {
             }
             "character_looks" => reply_result(service::records::character_looks(host)),
             "forget_looks" => reply_result(service::records::forget_looks(host)),
+            "delete_character" => {
+                #[derive(serde::Deserialize)]
+                #[serde(rename_all = "camelCase")]
+                struct Args {
+                name: String,
+                }
+                let Args { name } = match parse(args) {
+                    Ok(args) => args,
+                    Err(err) => return Some(Err(err)),
+                };
+                reply_result(service::records::delete_character(host, name))
+            }
+            "forget_window" => {
+                #[derive(serde::Deserialize)]
+                #[serde(rename_all = "camelCase")]
+                struct Args {
+                name: String,
+                tab: Option<String>,
+                }
+                let Args { name, tab } = match parse(args) {
+                    Ok(args) => args,
+                    Err(err) => return Some(Err(err)),
+                };
+                reply_result(service::records::forget_window(host, name, tab))
+            }
             "saved_spots" => reply_result(service::records::saved_spots(host)),
             "set_spot_saved" => {
                 #[derive(serde::Deserialize)]

@@ -7,10 +7,11 @@
   import Pic from "$lib/ui/Pic.svelte";
   import Ref from "$lib/components/Ref.svelte";
   import { Check, ExternalLink, Pencil, Plus, RefreshCw, Search, X } from "@lucide/svelte";
-  import { untrack } from "svelte";
+  import { untrack, type Snippet } from "svelte";
 
   import AdvancementChecklist from "./AdvancementChecklist.svelte";
   import CharacterStats from "./CharacterStats.svelte";
+  import CopyStats from "./item/CopyStats.svelte";
   import EquipmentPanel from "./item/EquipmentPanel.svelte";
   import ProgressCard from "./ProgressCard.svelte";
   import type { SheetExtra } from "$lib/sheet";
@@ -18,11 +19,12 @@
   import { backend } from "$lib/api";
   import { STATS, buildState, statLabel, watchBuilds } from "$lib/builds.svelte";
   import { mapData, watchMapData } from "$lib/mapdata.svelte";
-  import { gives } from "$lib/items.svelte";
+  import { gives, standardStat } from "$lib/items.svelte";
   import { openPlanner } from "$lib/nav.svelte";
   import { display, keyHint } from "$lib/settings.svelte";
   import type { BuildCatalog, BuildPlan, Fit, GearItem, GearPiece, ItemRecord, LevelStep, Outfit } from "$lib/types";
   import Segmented from "$lib/ui/Segmented.svelte";
+  import StatValue from "$lib/ui/StatValue.svelte";
 
   let {
     level,
@@ -172,14 +174,41 @@
 
   const worn = $derived(new Set((plan?.build.start.pieces ?? []).map((p) => p.item)));
 
-  /** What the worn pieces add up to, stat by stat, as their tooltips spelled them. */
-  const gearTotals = $derived.by(() => {
-    const totals = new Map<string, number>();
-    for (const piece of plan?.build.start.pieces ?? []) {
-      for (const stat of piece.stats) totals.set(stat.label, (totals.get(stat.label) ?? 0) + stat.value);
-    }
-    return [...totals].filter(([, value]) => value !== 0).map(([label, value]) => ({ label, value }));
+  /** The item data for the worn pieces, to say what their copies have gained or lost. */
+  let wornRecords = $state<Map<number, ItemRecord>>(new Map());
+  const wornIds = $derived(JSON.stringify([...new Set((plan?.build.start.pieces ?? []).map((p) => p.item).filter((id) => id != null))]));
+  $effect(() => {
+    const asked = wornIds;
+    Promise.all((JSON.parse(asked) as number[]).map((id) => backend.itemRecord(id)))
+      .then((found) => {
+        if (asked === wornIds) wornRecords = new Map(found.filter((r) => r != null).map((r) => [r.id, r]));
+      })
+      .catch(() => {});
   });
+
+  /** What the worn pieces add up to, stat by stat, beside what their items usually would. */
+  const gearTotals = $derived.by(() => {
+    const totals = new Map<string, { value: number; base: number | null }>();
+    for (const piece of plan?.build.start.pieces ?? []) {
+      const record = piece.item == null ? null : (wornRecords.get(piece.item) ?? null);
+      for (const stat of piece.stats) {
+        const sum = totals.get(stat.label) ?? { value: 0, base: 0 };
+        const usual = standardStat(record, stat.label);
+        totals.set(stat.label, { value: sum.value + stat.value, base: sum.base == null || usual == null ? null : sum.base + usual });
+      }
+    }
+    const rank = (label: string) => (STAT_ORDER.indexOf(label) + 1 || STAT_ORDER.length + 1);
+    return [...totals]
+      .filter(([, t]) => t.value !== 0)
+      .map(([label, t]) => ({ label, ...t }))
+      .sort((a, b) => rank(a.label) - rank(b.label));
+  });
+
+  /** The order totals are listed in: your stats first, then attack, defence and the rest. */
+  const STAT_ORDER = [
+    "STR", "DEX", "INT", "LUK", "MaxHP", "MaxMP", "Weapon Attack", "Magic Attack", "Weapon Def.", "Magic Def.",
+    "Accuracy", "Evasion", "Avoidability", "Crit. Rate", "Crit. Damage", "Speed", "Jump",
+  ];
 
   /** How far up a slot's way the Me page lists before pointing to the editor. */
   const WAY_SHOWN = 5;
@@ -268,8 +297,9 @@
   }
   // Skills: what the skill window last showed, what the plan wants by its end, and when the next point goes in.
   let catalog = $state<BuildCatalog | null>(null);
+  // The desk view's Me page always shows the skills, whichever view the tab was last left on.
   $effect(() => {
-    if (shown !== "skills" || catalog) return;
+    if (!ready || catalog || !(whole || shown === "skills")) return;
     backend.buildCatalog().then((c) => (catalog = c)).catch(() => {});
   });
   const skillRows = $derived.by(() => {
@@ -359,11 +389,11 @@
   }
 </script>
 
-{#snippet wearing(row: Outfit["slots"][number])}
+{#snippet wearing(row: Outfit["slots"][number], label = "Wearing")}
   {@const piece = row.wearing}
             {#if piece || !(row.suggested || row.next)}
             <div class="line">
-              <span class="label">Wearing</span>
+              <span class="label">{label}</span>
               {#if piece}
                 <Ref kind="item" id={piece.item} name={piece.name} class={piece.upgrades ? "upgraded" : ""}
                   >{piece.name}{#if piece.upgrades}{` (+${piece.upgrades})`}{/if}</Ref
@@ -420,14 +450,8 @@
                   <button class="link" onclick={() => (editing = null)}>Cancel</button>
                 </div>
               </div>
-            {:else if piece && (piece.stats.length || piece.slotsLeft != null)}
-              <p class="piece-line tabular">
-                {#each piece.stats as s, k}{#if k}<span class="sep">{" · "}</span>{/if}<span class="nowrap"
-                    >{s.label} {s.value > 0 ? "+" : ""}{s.value}</span
-                  >{/each}{#if piece.slotsLeft != null}<span class="sep">{piece.stats.length ? " · " : ""}</span><span
-                    class="nowrap faint">{piece.slotsLeft}{piece.slots != null ? ` of ${piece.slots}` : ""} slots left</span
-                  >{/if}
-              </p>
+            {:else if piece}
+              <div class="under"><CopyStats {piece} /></div>
             {/if}
 {/snippet}
 
@@ -469,7 +493,7 @@
         <li class:done use:tip={skill.description ?? undefined}>
           <span class="skill-name"><Ref kind="skill" id={skill.id} name={skill.name} /></span>
           <span class="skill-level tabular">
-            {#if done}<span class="max">MAX</span>{:else}<b>{skillsRead ? skill.level : "—"}</b><span class="faint"> / {max}</span>{/if}
+            {#if done}<span class="max">MAX</span>{" "}{/if}<b>{skillsRead ? skill.level : "—"}</b><span class="faint"> / {max}</span>
           </span>
           <span class="bar" aria-hidden="true">
             <span class="planned" style="width: {(Math.min(skill.goal, max) / max) * 100}%"></span>
@@ -535,10 +559,12 @@
 
 <!-- One slot's gear: what you wear (which can be put right here), the plan's next goal, and the
      best you can wear now when it beats what you wear. -->
-{#snippet slotRows(row: Outfit["slots"][number], countLater = true)}
-  {@render wearing(row)}
+{#snippet slotRows(row: Outfit["slots"][number], withNext = true, shownAbove: number[] | null = null)}
+  <!-- A piece read in game and shown above these rows isn't said again. The build's own piece, when
+       it is another one, stays so it can be put right or taken off. -->
+  {#if !shownAbove}{@render wearing(row)}{:else if row.wearing}{@render wearing(row, "In build")}{/if}
 
-            {#if row.suggested}
+            {#if row.suggested && !shownAbove?.includes(row.suggested.id)}
               {@const pick = row.suggested}
               <div class="line">
                 <span class="label">Suggested</span>
@@ -564,7 +590,7 @@
               <p class="piece-line">{gives(pick, 3)}</p>
             {/if}
 
-            {#if row.next}
+            {#if withNext && row.next}
             {@const next = row.next}
             <div class="line">
               <span class="label">Next</span>
@@ -594,9 +620,9 @@
                 </span>
             </div>
             {/if}
-            {#if row.next}
+            {#if withNext && row.next}
               <p class="piece-line">
-                {gives(row.next.item as ItemRecord, 3)}{#if countLater && row.later}<span class="sep">{" · "}</span><button class="link later" onclick={() => openPlanner()}
+                {gives(row.next.item as ItemRecord, 3)}{#if row.later}<span class="sep">{" · "}</span><button class="link later" onclick={() => openPlanner()}
                     >{row.later} more {row.later === 1 ? "step" : "steps"} after it</button
                   >{/if}
               </p>
@@ -605,24 +631,48 @@
 
 {#snippet totals()}
   {#if gearTotals.length}
-    <p class="quiet-line totals tabular">
-      <strong>Your gear adds</strong>
-      {#each gearTotals as total, k}{#if k}<span class="sep">{" · "}</span>{/if}<span class="nowrap">{total.label} {total.value > 0 ? "+" : ""}{total.value}</span>{/each}
-    </p>
+    <h5 class="totals-title">Your gear adds</h5>
+    <dl class="totals">
+      {#each gearTotals as total (total.label)}
+        <div><dt>{total.label}</dt><dd><StatValue value={total.value} base={total.base} signed /></dd></div>
+      {/each}
+    </dl>
   {/if}
 {/snippet}
 
-<!-- Beside the equipment window: this slot now, and its way up to the end of the plan. -->
-{#snippet slotDetail(row: Outfit["slots"][number])}
-  <!-- The path opens with the piece already shown as Next, so that one is left out. -->
+<!-- Beside the equipment window: this slot now, and its way up to the end of the plan, from the
+     next piece on. -->
+{#snippet slotDetail(row: Outfit["slots"][number], shownAbove: number[] | null = null, above: Snippet | null = null)}
+  {@const next = row.next}
+  <!-- The path opens with the next piece, which heads the list on its own, so it is left out here. -->
   {@const steps = (outfit?.paths.find((p) => p.slot === row.slot)?.steps ?? []).filter((s) => s.item.id !== row.next?.item.id)}
   <div class="slot-detail">
     <div class="slot-cols">
-      <div class="slot-now">{@render slotRows(row, !steps.length)}</div>
-      {#if steps.length}
+      <div class="slot-now">{@render above?.()}{@render slotRows(row, false, shownAbove)}</div>
+      {#if next || steps.length}
         <div class="way">
-          <h4 class="way-title">Later upgrades</h4>
+          <h4 class="way-title">Upgrades</h4>
           <ol>
+            {#if next}
+              <li class="first">
+                <span class="way-lv tabular" class:good={next.level != null && row.nextFit?.ok} class:warn={next.level == null} use:tip={fitTitle(row.nextFit)}
+                  >{next.level == null ? "Out of reach" : `Lv ${next.level}`}</span
+                >
+                <span class="way-what">
+                  <span class="way-name"><Ref kind="item" id={next.item.id} name={next.item.name} /><span class="next-tag">Next</span></span>
+                  <span class="piece-line">{gives(next.item as ItemRecord, 3)}</span>
+                </span>
+                {#if row.planned}
+                  <button class="icon-btn xs remove" use:tip={"Remove goal"} aria-label="Stop aiming for {next.item.name}" onclick={() => setGoal(next.item.id, false)}
+                    ><X size={12} /></button
+                  >
+                {:else}
+                  <button class="icon-btn xs remove" use:tip={"Aim for this"} aria-label="Aim for {next.item.name}" onclick={() => setGoal(next.item.id, true)}
+                    ><Plus size={12} /></button
+                  >
+                {/if}
+              </li>
+            {/if}
             {#each steps.slice(0, WAY_SHOWN) as s (s.item.id)}
               <li>
                 <span class="way-lv tabular">Lv {s.level}</span>
@@ -832,14 +882,15 @@
         <div>
           <dt>{stat.label}</dt>
           <dd class="tabular">
-            {#if statsKnown && gearBonus?.[stat.id]}
+            {#if !statsKnown}
+              —
+            {:else if gearBonus?.[stat.id]}
               <!-- The total the game shows, then what you put in and what your gear adds. -->
-              {step.stats[stat.id] + gearBonus[stat.id]}
-              <span class="gear" use:tip={`${step.stats[stat.id]} you put in, +${gearBonus[stat.id]} from gear as the Character Stat window last showed it`}
-                >+{gearBonus[stat.id]} gear</span
+              <span use:tip={`${step.stats[stat.id]} you put in, +${gearBonus[stat.id]} from gear as the Character Stat window last showed it`}
+                ><StatValue value={step.stats[stat.id] + gearBonus[stat.id]} base={step.stats[stat.id]} /></span
               >
             {:else}
-              {statsKnown ? step.stats[stat.id] : "—"}
+              {step.stats[stat.id]}
             {/if}
           </dd>
         </div>
@@ -1187,8 +1238,55 @@
 
   .slot-now {
     display: grid;
+    align-content: start;
     gap: 2px;
     max-width: 480px;
+  }
+
+  /* Stats under an item line up with its name; what is next stands apart from what is worn. */
+  .under {
+    margin: 0 0 var(--space-1) 70px;
+  }
+
+  .slot-now .piece-line,
+  .slot-now .edit {
+    margin-left: 70px;
+  }
+
+  .slot-now .line:not(:first-child) {
+    margin-top: var(--space-1);
+    padding-top: var(--space-2);
+    border-top: 1px solid var(--border);
+  }
+
+  .totals-title {
+    margin: var(--space-3) 0 var(--space-1);
+    padding-top: var(--space-3);
+    border-top: 1px solid var(--border);
+    color: var(--text);
+    font-size: var(--text-md);
+    font-weight: var(--weight-strong);
+  }
+
+  .totals {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(210px, 100%), 1fr));
+    gap: 0 var(--space-5);
+    margin: 0;
+    font-size: var(--text-sm);
+  }
+
+  .totals div {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: var(--space-2);
+    padding: var(--space-0-5) 0;
+  }
+
+  .totals dt {
+    color: var(--muted);
+    font-size: inherit;
   }
 
   @container (min-width: 520px) {
@@ -1226,6 +1324,41 @@
   .way-lv {
     color: var(--muted);
     font-size: var(--text-sm);
+  }
+
+  .way-lv.good {
+    color: var(--good);
+  }
+
+  .way-lv.warn {
+    color: var(--warn);
+  }
+
+  /* The next piece heads the way up, lightly set apart. */
+  .way li.first {
+    margin-bottom: var(--space-1);
+    padding: var(--space-1-5) var(--space-1);
+    border-top: 0;
+    border-radius: var(--radius-sm);
+    background: var(--accent-soft);
+  }
+
+  .way li:not(.first) {
+    padding-inline: var(--space-1);
+  }
+
+  .way-name {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+
+  .next-tag {
+    color: var(--accent-text-strong);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-strong);
   }
 
   .way-what {
@@ -1409,19 +1542,13 @@
     border-left: 1px solid var(--border);
   }
 
-  /* What gear adds, small under the total, as in Stats. */
-  .stats .gear {
-    display: block;
-    color: var(--faint);
-    font-family: var(--font-sans);
-    font-size: var(--text-xs);
-    font-weight: var(--weight-body);
-    cursor: help;
-  }
-
   .stats div:first-child {
     padding-left: 0;
     border-left: 0;
+  }
+
+  .stats :global(.stat-value .from) {
+    display: block;
   }
 
   .stats dd {
@@ -1438,14 +1565,6 @@
   dd {
     margin: 0;
     font-weight: var(--weight-strong);
-  }
-
-  /* What gear adds, beside the stat: shown, never part of the plan's count. */
-  dd .gear {
-    margin-left: var(--space-1);
-    color: var(--muted);
-    font-size: var(--text-xs);
-    font-weight: var(--weight-body);
   }
 
   .next {
@@ -1524,7 +1643,7 @@
   .line {
     display: grid;
     grid-template-columns: 64px minmax(0, 1fr) auto;
-    align-items: baseline;
+    align-items: center;
     gap: var(--space-1-5);
     padding: 1px 0;
   }
@@ -1644,13 +1763,8 @@
     font-size: var(--text-xs);
   }
 
-  .piece-line .sep,
-  .piece-line .faint {
+  .piece-line .sep {
     color: var(--faint);
-  }
-
-  .nowrap {
-    white-space: nowrap;
   }
 
   .quiet-line {
@@ -1848,6 +1962,7 @@
   }
 
   .max {
+    margin-right: var(--space-1);
     color: var(--good);
     font-size: var(--text-md);
     font-weight: var(--weight-strong);

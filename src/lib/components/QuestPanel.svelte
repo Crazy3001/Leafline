@@ -21,6 +21,7 @@
   import QuestLogCard from "./quest/QuestLogCard.svelte";
   import QuestBook from "./quest/QuestBook.svelte";
   import QuestLine from "./quest/QuestLine.svelte";
+  import ReadAgain from "./ReadAgain.svelte";
   import Segmented from "$lib/ui/Segmented.svelte";
   import Switch from "$lib/ui/Switch.svelte";
   import { backend } from "$lib/api";
@@ -224,6 +225,7 @@
 {#if ready && !pinned}
   <div class="controls">
     <Segmented label="Quests view" options={views} value={view} onchange={setView} />
+    <ReadAgain window="quests" />
     {#if !topSearch}
       <div class="search">
         <label class="field">

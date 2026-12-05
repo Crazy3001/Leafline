@@ -217,6 +217,25 @@ pub fn forget_looks(h: &dyn Host) -> Result<()> {
     Ok(())
 }
 
+/// Removes a character and everything kept under their name ("Remove" in the character list).
+pub fn delete_character(h: &dyn Host, name: String) -> Result<()> {
+    h.records().with(|db| db.delete_character(&name))?;
+    emit(h, KNOWN_EVENT, &());
+    emit(h, HISTORY_EVENT, &());
+    Ok(())
+}
+
+/// Drops what is kept of one of a character's windows before it is read again: the bag tab
+/// `tab`, or with no tab, what they wear.
+pub fn forget_window(h: &dyn Host, name: String, tab: Option<String>) -> Result<()> {
+    h.records().with(|db| match &tab {
+        Some(tab) => db.delete_bag(&name, tab),
+        None => db.delete_worn(&name),
+    })?;
+    emit(h, KNOWN_EVENT, &());
+    Ok(())
+}
+
 /// Seconds the mesos may have gone unseen and still count as just read.
 const MESOS_FRESH: f64 = 5.0;
 /// How often what the HUD shows is written down while only the EXP or mesos move.

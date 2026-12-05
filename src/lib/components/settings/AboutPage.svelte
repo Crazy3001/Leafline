@@ -5,6 +5,7 @@
   import { backend } from "$lib/api";
   import { IDEA_URL, reportUrl } from "$lib/feedback";
   import { DROPS_URL, OSMS_URL, WIKI_URL } from "$lib/mapdata.svelte";
+  import { MAPLEFM_HOME } from "$lib/maplefm";
   import { can, isWeb } from "$lib/platform";
   import { changeSettings, display } from "$lib/settings.svelte";
   import type { UpdateStatus } from "$lib/types";
@@ -88,6 +89,7 @@
     { what: "Map, monster, NPC, quest, skill and equipment data", who: "OSMS Data Explorer", licence: "CC BY 4.0", url: OSMS_URL },
     { what: "Monster drops", who: "StrategyWiki contributors", licence: "CC BY-SA 4.0", url: DROPS_URL },
     { what: "Taxi routes and return scrolls", who: "mapleclassic.wiki contributors", licence: "CC BY-NC-SA 4.0", url: WIKI_URL },
+    { what: "Free Market price links; the prices stay on their site", who: "Club FM, maplefm.gg", licence: "Linked with permission", url: MAPLEFM_HOME },
     { what: "Icons", who: "Lucide", licence: "ISC", url: "https://lucide.dev" },
     { what: "App framework", who: "Tauri", licence: "MIT / Apache-2.0", url: "https://tauri.app" },
     { what: "Interface", who: "Svelte", licence: "MIT", url: "https://svelte.dev" },

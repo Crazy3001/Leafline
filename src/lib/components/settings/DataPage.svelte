@@ -22,8 +22,10 @@
     { key: "scrolls", label: "Return scrolls", help: "To a town from any map, if you carry one", scroll: true },
   ];
 
-  function setTravel(change: Partial<TravelChoice>) {
-    changeSettings({ travel: { ...display.travel, ...change } });
+  async function setTravel(change: Partial<TravelChoice>) {
+    await changeSettings({ travel: { ...display.travel, ...change } });
+    // Turning travel on gets the connections at once.
+    if (display.travel.enabled && travel?.origin === "none") travel = await backend.downloadTravel().catch(() => travel);
   }
 
   function loadTravel() {
@@ -64,7 +66,7 @@
         <Switch id="set-{kind.key}" label={kind.label} checked={display.travel[kind.key]} onchange={(on) => setTravel({ [kind.key]: on })} />
       </SettingRow>
     {/each}
-    {#if travel?.origin === "none"}<p class="s-note s-pad">Download the taxis and scrolls in the list above to use them.</p>{/if}
+    {#if travel?.origin === "none"}<p class="s-note s-pad">The taxis and scrolls haven't downloaded yet. Press Check now above.</p>{/if}
   {/if}
   {#if travel?.file}
     <details class="s-pad">

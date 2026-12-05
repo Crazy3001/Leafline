@@ -411,11 +411,6 @@
     sure?: Estimate["sureness"];
     range?: string;
   } {
-    if (sort === "near") {
-      const hops = steps(spot);
-      if (hops == null) return { value: "—", unit: "no route", quiet: true };
-      return { value: String(hops), unit: hops === 0 ? "you are here" : spot.travel ? "with travel" : hops === 1 ? "portal" : "portals", quiet: false };
-    }
     const f = forecast(spot);
     if (f) {
       const mostlyPlayed = f.playedSeconds >= 20 * 60;
@@ -437,6 +432,8 @@
   const SURENESS = { 3: "Fairly sure", 2: "Rough", 1: "A guess" } as const;
 
   const times = (ratio: number) => (ratio >= 10 ? Math.round(ratio) : Math.round(ratio * 10) / 10);
+
+  const portals = (hops: number) => `${hops} ${hops === 1 ? "portal" : "portals"}`;
 
   const percent = (share: number) => `${Math.round(share * 100)}%`;
 
@@ -577,10 +574,33 @@
     {#if spotStore.error}<p class="warn">{spotStore.error}</p>{/if}
 
     <ol class="spots">
+      {#if shown.length}
+        <li class="heads" aria-hidden="true">
+          <div class="line">
+            <div class="row static">
+              <span class="rank"></span>
+              <span class="names">Map</span>
+              <span class="extra">
+                <span class="fact">Distance</span>
+                <span class="fact">Likely EXP / hr</span>
+              </span>
+              <span class="metric">Rate</span>
+              <span class="chevron"><ChevronRight size={12} /></span>
+            </div>
+            <!-- Unseen copies of the row's buttons, so the headings sit over their columns. -->
+            <span class="spacer" inert>
+              <span class="go"><GoButton place={mapPlace(shown[0].map)} /></span>
+              <SaveSpot mapId={shown[0].map.id} name={shown[0].map.name} />
+            </span>
+          </div>
+        </li>
+      {/if}
       {#each shown as spot, i (spot.map.id)}
         {@const m = metric(spot)}
         {@const line = summary(spot)}
         {@const expanded = open === spot.map.id}
+        {@const away = steps(spot)}
+        {@const range = forecast(spot)}
         <li>
           <div class="line">
             <!-- A div, not a button: the map and monster names inside are buttons of their own. -->
@@ -602,8 +622,13 @@
                       class="try"
                       use:tip={"Not played yet, and its range reaches past your best map. Trying it teaches Leafline more."}
                       >Worth a try</span
-                    >{" · "}{/if}{#if steps(spot) === 0}<span class="here">You're here</span>{" · "}{/if}{#if sort === "played" && ownRate(spot)}{formatDuration(ownRate(spot)!.activeSeconds)} played · {/if}{line.levels}{#each line.mobs as mob, n (mob.id)}{n === 0 ? " · " : ", "}<Ref kind="mob" id={mob.id} name={monsterLabel(mob.name)} icon={false} />{/each}
+                    >{" · "}{/if}{#if steps(spot) === 0}<span class="here">You're here</span>{" · "}{/if}{#if sort === "near" && away}<span class="away">{portals(away)}{spot.travel ? " with travel" : ""} · </span>{/if}{#if sort === "played" && ownRate(spot)}{formatDuration(ownRate(spot)!.activeSeconds)} played · {/if}{line.levels}{#each line.mobs as mob, n (mob.id)}{n === 0 ? " · " : ", "}<Ref kind="mob" id={mob.id} name={monsterLabel(mob.name)} icon={false} />{/each}
                 </span>
+              </span>
+              <!-- Wide rows only: what would otherwise be empty space between the map and its rate. -->
+              <span class="extra">
+                <span class="fact num">{!data.from || away == null ? "—" : away === 0 ? "Here" : portals(away)}</span>
+                <span class="fact num">{range ? `${formatCompact(range.low)}–${formatCompact(range.high)}` : "—"}</span>
               </span>
               <span class="metric" use:tip={m.range ?? ""}>
                 <span class="value num">{m.value}</span>
@@ -617,7 +642,8 @@
               </span>
               <span class="chevron" class:open={expanded}><ChevronRight size={12} /></span>
             </div>
-            {#if steps(spot) !== 0}<span class="go"><GoButton place={mapPlace(spot.map)} /></span>{/if}
+            <!-- Kept on the map you're on, unseen, so every row's columns line up. -->
+            <span class="go" class:unseen={steps(spot) === 0} inert={steps(spot) === 0}><GoButton place={mapPlace(spot.map)} /></span>
             <SaveSpot mapId={spot.map.id} name={spot.map.name} />
           </div>
           {#if expanded}
@@ -711,7 +737,7 @@
         </Button>
       {/if}
       <span class="grow"></span>
-      {#if sort === "you" || sort === "saved"}
+      {#if sort !== "played"}
         <Button variant="ghost" size="sm" pressed={editing} onclick={() => (editing = !editing)}>
           Assumptions{isDefault(assumptions.value) ? "" : " *"}
         </Button>
@@ -719,7 +745,7 @@
       {#if logLink}<Button variant="primary" onclick={openTrainingLog}>Training log <ExternalLink size={12} /></Button>{/if}
     </div>
     {/if}
-    {#if editing && (sort === "you" || sort === "saved")}
+    {#if editing && sort !== "played"}
       <div class="assume">
         <p>Estimates take these as given. None is a known fact about the game; change them if you know better.</p>
         <label>
@@ -910,9 +936,85 @@
   }
 
   .spots {
+    container-type: inline-size;
     margin: 0;
     padding: 0;
     list-style: none;
+  }
+
+  .extra {
+    display: none;
+  }
+
+  .fact {
+    font-size: var(--text-md);
+    text-align: right;
+    white-space: nowrap;
+  }
+
+  .spots > li.heads {
+    display: none;
+  }
+
+  .heads .line,
+  .heads .row {
+    font-size: var(--text-xs);
+    color: var(--faint);
+  }
+
+  .heads .row {
+    padding: 0 0 var(--space-1);
+    cursor: default;
+  }
+
+  .heads .fact {
+    font-size: inherit;
+  }
+
+  .heads .metric {
+    align-items: flex-end;
+  }
+
+  .heads .chevron,
+  .spacer,
+  .go.unseen {
+    visibility: hidden;
+  }
+
+  .spacer {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-0-5);
+    height: 0;
+    overflow: hidden;
+  }
+
+  @container (min-width: 820px) {
+    .row .names {
+      flex: 0 1 44%;
+    }
+
+    .extra {
+      display: grid;
+      flex: 1;
+      grid-auto-columns: minmax(0, 1fr);
+      grid-auto-flow: column;
+      gap: var(--space-2);
+      margin-right: var(--space-3);
+    }
+
+    .metric {
+      min-width: 110px;
+    }
+
+    .spots > li.heads {
+      display: list-item;
+    }
+
+    /* The Distance column says it here. */
+    .meta .away {
+      display: none;
+    }
   }
 
   .spots > li {

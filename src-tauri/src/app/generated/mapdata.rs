@@ -25,7 +25,8 @@ use leafline_core::clock::now;
 use leafline_core::mapdata::osms::Dataset;
 use leafline_core::mapdata::pictures::PictureIndex;
 use leafline_core::mapdata::layout::{self, Layouts};
-use leafline_core::mapdata::store::{DROPS_FAILED, LAYOUTS_FAILED, TURN_INS_FAILED};
+use leafline_core::mapdata::prints::{self, Prints};
+use leafline_core::mapdata::store::{DROPS_FAILED, LAYOUTS_FAILED, PRINTS_FAILED, TURN_INS_FAILED};
 use leafline_core::mapdata::{
     Assumptions, Atlas, DataStatus, ItemOrigin, KillSpeed, MapCard, MapMatch, MapPage, MapQuery, MapRef, MeasuredRate,
     MonsterDrops, MonsterFilters, MonsterPage, MonsterQuery, MonsterSheet, NpcPage, NpcQuery, NpcSheet, QuestGuide, QuestPage, QuestQuery, QuestSearch,

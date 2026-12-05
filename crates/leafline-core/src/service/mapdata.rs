@@ -1,7 +1,6 @@
 //! Map data commands: downloading the cache, the map card, routes and drops.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
 use serde::Serialize;
@@ -14,7 +13,7 @@ use crate::mapdata::training::EstimateCheck;
 use crate::build::Catalog;
 use crate::build::catalog::item_group;
 use crate::mapdata::osms::ItemKind;
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::mapdata::fetch::{self, Source};
 pub use crate::clock::now;
 use crate::mapdata::osms::Dataset;
@@ -67,7 +66,8 @@ pub struct MapDataState {
     layouts: RwLock<Arc<Layouts>>,
     /// Every item's picture print, from Leafline's data repository. Empty until downloaded.
     prints: RwLock<Arc<Prints>>,
-    downloading: AtomicBool,
+    /// One map data check at a time; whoever waits then finds it done.
+    checking: Mutex<()>,
     osms: Box<dyn Source + Send + Sync>,
     /// Shared so every wiki request (travel) keeps to its one-a-second pace.
     wiki: Box<dyn Source + Send + Sync>,
@@ -104,7 +104,7 @@ impl MapDataState {
             pictures: RwLock::new(Arc::new(pictures)),
             layouts: RwLock::new(Arc::new(layouts)),
             prints: RwLock::new(Arc::new(prints)),
-            downloading: AtomicBool::new(false),
+            checking: Mutex::new(()),
             osms,
             wiki,
             drops_refresh: Mutex::new(()),
@@ -179,25 +179,19 @@ impl MapDataState {
     }
 
     pub fn refresh(&self, force: bool) -> Result<RefreshReport> {
-        if self.downloading.swap(true, Ordering::SeqCst) {
-            return Err(Error::Invalid("Map data is already being checked. Try again in a moment.".into()));
-        }
-        let result = (|| {
-            let mut store = Store::open(&self.path)?;
-            let report = fetch::refresh_in_order(&mut store, &*self.osms, force, now(), self.mirror_first)?;
-            if !report.downloaded.is_empty() || self.atlas().is_none() {
-                let data = store.load()?;
-                if let Some(data) = &data {
-                    *self.pictures.write().expect("pictures lock") = Arc::new(PictureIndex::new(data));
-                }
-                let (atlas, catalog) = data.map(split).unzip();
-                *self.atlas.write().expect("atlas lock") = atlas;
-                *self.catalog.write().expect("catalog lock") = catalog;
+        let _turn = self.checking.lock().expect("map data check lock");
+        let mut store = Store::open(&self.path)?;
+        let report = fetch::refresh_in_order(&mut store, &*self.osms, force, now(), self.mirror_first)?;
+        if !report.downloaded.is_empty() || self.atlas().is_none() {
+            let data = store.load()?;
+            if let Some(data) = &data {
+                *self.pictures.write().expect("pictures lock") = Arc::new(PictureIndex::new(data));
             }
-            Ok(report)
-        })();
-        self.downloading.store(false, Ordering::SeqCst);
-        result
+            let (atlas, catalog) = data.map(split).unzip();
+            *self.atlas.write().expect("atlas lock") = atlas;
+            *self.catalog.write().expect("catalog lock") = catalog;
+        }
+        Ok(report)
     }
 
     /// Renews the table of who takes each quest in, once a day at most, from Leafline's data
@@ -235,12 +229,6 @@ impl MapDataState {
     pub fn retry(&self, failed: &str) -> Result<()> {
         Store::open(&self.path)?.set_failure(failed, None)
     }
-}
-
-/// Whether there is map data to keep up to date: downloaded already, or asked for.
-pub fn wants_updates(state: &MapDataState) -> bool {
-    let wanted = Store::open(&state.path).and_then(|s| s.wants_maps()).unwrap_or(false);
-    state.atlas().is_some() || wanted
 }
 
 /// Checks OSMS for changes, at most once a day, and renews the turn-in table, layouts, shop file
@@ -287,13 +275,14 @@ pub fn map_data_status(h: &dyn Host) -> Result<DataStatus> {
     Store::open(&h.map().path)?.status()
 }
 
-/// The explicit "Download map data" action: fetches whatever changed on OSMS. Without `force`,
-/// does nothing if the last check was under a day ago.
+/// Fetches whatever changed on OSMS, with the drop list and, with travel on, the taxis and
+/// scrolls. The windows ask as they open; without `force`, anything checked in the last day is
+/// left alone.
 pub fn download_map_data(h: &dyn Host, force: bool) -> Result<Downloaded> {
     let state = h.map();
     let report = state.refresh(force)?;
-    // Quest help still works without it, from what the map data shows. The player asked, so
-    // a recent failure is tried again.
+    // Quest help still works without it, from what the map data shows. A recent failure is tried
+    // again.
     state.retry(TURN_INS_FAILED)?;
     if let Err(err) = state.refresh_turn_ins() {
         eprintln!("turn-in table download failed: {err}");
@@ -308,6 +297,15 @@ pub fn download_map_data(h: &dyn Host, force: bool) -> Result<Downloaded> {
     }
     if let Err(err) = state.refresh_shops() {
         eprintln!("shop file download failed: {err}");
+    }
+    if force {
+        state.retry(DROPS_FAILED)?;
+    }
+    if let Err(err) = state.refresh_drops() {
+        eprintln!("drop table download failed: {err}");
+    }
+    if wants_travel(h, force) && let Err(err) = download_travel(h) {
+        eprintln!("taxi and scroll download failed: {err}");
     }
     let downloaded = Downloaded { report, status: Store::open(&h.map().path)?.status()? };
     emit(h, MAP_DATA_EVENT, &downloaded.status);
@@ -411,8 +409,18 @@ pub fn travel_info(h: &dyn Host) -> TravelInfo {
     TravelInfo { file, origin, path, error, missing }
 }
 
+/// Whether the player turned travel on and the downloaded connections are missing, over a day
+/// old, or asked for again.
+fn wants_travel(h: &dyn Host, force: bool) -> bool {
+    if !h.settings().travel.enabled {
+        return false;
+    }
+    let fetched = h.files().read(TRAVEL_CACHE).and_then(|bytes| TravelFile::parse(&String::from_utf8_lossy(&bytes)).ok()?.fetched_at);
+    force || fetched.is_none_or(|at| now() - at >= fetch::CHECK_INTERVAL)
+}
+
 /// Downloads the taxis and return scrolls players recorded on mapleclassic.wiki and keeps them
-/// beside the settings. Only on the player's request.
+/// beside the settings. Only with travel on, or on the player's request.
 pub fn download_travel(h: &dyn Host) -> Result<TravelInfo> {
     let file = TravelFile::fetch(&*h.map().wiki, now())?;
     write_json(h.files(), TRAVEL_CACHE, &file)?;

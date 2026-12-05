@@ -1,7 +1,6 @@
-// The map data cache's state, shared by the map card and Settings.
-// The program downloads data only when the player presses the button (setup offers it). The
-// website, itself just fetched from the web, gets it on the first visit without asking, so its
-// maps, quests and look-ups work straight away; updates are still checked only on request.
+// The map data cache's state, shared by the map card and Settings. The data downloads by itself:
+// every window asks as it opens, which fetches it the first time and otherwise checks for changes
+// at most once a day.
 
 import { backend } from "./api";
 import type { MapDataStatus } from "./types";
@@ -32,7 +31,7 @@ export function watchMapData() {
     .mapDataStatus()
     .then((s) => {
       mapData.status = s;
-      if (__LEAFLINE_WEB__ && !s.ready) void downloadMapData(false);
+      void downloadMapData(false);
     })
     .catch((e) => {
       mapData.error = String(e);
@@ -50,8 +49,9 @@ export async function downloadMapData(force: boolean) {
   try {
     const { report, status } = await backend.downloadMapData(force);
     mapData.status = status;
-    mapData.message = !report.checked
-      ? "Checked within the last day."
+    // The automatic check has nothing to announce.
+    mapData.message = !force
+      ? null
       : report.downloaded.length
         ? `Updated ${report.downloaded.length} file${report.downloaded.length === 1 ? "" : "s"}.`
         : "Already up to date.";
