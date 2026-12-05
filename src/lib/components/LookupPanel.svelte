@@ -101,6 +101,12 @@
     margin: var(--space-3) var(--space-3) 0;
   }
 
+  /* In a narrow column the kinds wrap instead of running off the side. */
+  .modes :global(.seg) {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+
   .modes.pinned {
     margin: 0 0 var(--space-2);
   }

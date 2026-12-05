@@ -5,6 +5,16 @@ wrong for you, [report it](https://github.com/Crazy3001/Leafline/issues/new?temp
 
 ## Unreleased
 
+- **Settings shows one page at a time.** Reading, Appearance, Game data, Your records and Help &
+  about, plus Hotkeys in the program. Switches are grouped, each says what it does in a line with
+  More for the rest, and a newer release is announced at the top of every page. The website gained
+  Read every and Pause tracking after. Clearing or replacing hotkeys asks first. Fixed: small grey
+  row titles, Check reading pointing to a button that wasn't there, and the menu on narrow screens.
+- **My layout is now boards of cards.** Pick from the pieces of Now, Train, Me, Look up and Quests,
+  put them in one to three columns or across the full width, and name up to three boards. Cards take
+  the height they need and the page scrolls as one. Edit layout lets you drag or nudge cards, set
+  their height and undo. Links to something already on your board show it there. Tabs you had
+  renamed or rearranged come across as boards.
 - **Quests has two views.** On now shows what's ready to hand in and to whom, what the Quest Helper
   tracks, what you follow and the rest of your quest log. All quests is the full list, with the
   region nearest you first, and Can take sorted by distance, EXP or level.

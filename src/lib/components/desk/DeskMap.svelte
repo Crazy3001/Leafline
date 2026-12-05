@@ -29,7 +29,16 @@
 
   const webDesk = $derived(websiteDesk());
 
-  let { ongo, onmaps }: { ongo: (mapId?: number) => void; onmaps: (place: string) => void } = $props();
+  let {
+    ongo,
+    onmaps,
+    onfind,
+  }: {
+    ongo: (mapId?: number) => void;
+    onmaps: (place: string) => void;
+    /** Offered while there is no map to show, to find one by name. */
+    onfind?: () => void;
+  } = $props();
 
   watchRegion();
   watchProfile();
@@ -230,6 +239,7 @@
     <p class="quiet">{who.seenAt != null ? `Last seen ${ago(who.seenAt)}. ` : ""}Its monsters and drops show once the map data has it.</p>
   {:else}
     <p class="quiet">The minimap isn't in view. Its map shows here when it is.</p>
+    {#if onfind}<div><button class="btn sm" onclick={onfind}>Find a map</button></div>{/if}
   {/if}
 </TitledCard>
 

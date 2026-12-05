@@ -4,11 +4,20 @@
     checked,
     label,
     disabled = false,
+    id,
     onchange,
-  }: { checked: boolean; label: string; disabled?: boolean; onchange: (checked: boolean) => void } = $props();
+  }: {
+    checked: boolean;
+    label: string;
+    disabled?: boolean;
+    /** So a `<label for>` can toggle it. */
+    id?: string;
+    onchange: (checked: boolean) => void;
+  } = $props();
 </script>
 
 <button
+  {id}
   class="switch"
   class:on={checked}
   role="switch"
