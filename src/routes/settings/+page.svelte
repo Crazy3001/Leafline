@@ -14,6 +14,7 @@
   import GetStarted from "$lib/components/desk/GetStarted.svelte";
   import { saveView } from "$lib/desk";
   import HotkeysPage from "$lib/components/settings/HotkeysPage.svelte";
+  import PrivacyPage from "$lib/components/settings/PrivacyPage.svelte";
   import ReadingPage from "$lib/components/settings/ReadingPage.svelte";
   import RecordsPage from "$lib/components/settings/RecordsPage.svelte";
   import UpdateNotice from "$lib/components/settings/UpdateNotice.svelte";
@@ -32,6 +33,7 @@
     { id: "hotkeys", title: "Hotkeys", also: [], shown: can.hotkeys },
     { id: "data", title: "Game data", also: ["routes"], shown: true },
     { id: "records", title: "Your records", also: [], shown: true },
+    { id: "privacy", title: "Privacy", also: ["drops"], shown: true },
     { id: "about", title: "Help & about", also: ["feedback"], shown: true },
   ].filter((page) => page.shown);
 
@@ -108,6 +110,7 @@
       {:else if current === "hotkeys"}<HotkeysPage />
       {:else if current === "data"}<DataPage />
       {:else if current === "records"}<RecordsPage />
+      {:else if current === "privacy"}<PrivacyPage />
       {:else}<AboutPage {version} bind:update />{/if}
     </div>
   </main>
