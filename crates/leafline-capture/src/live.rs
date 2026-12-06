@@ -912,8 +912,6 @@ impl LiveReader {
         if !self.choice.quest_log || self.text.is_none() {
             return;
         }
-        // Without a name nothing could be kept, and the view would pass as read.
-        let Some(name) = self.windows.who.0.clone() else { return };
         let scale = self.windows.scale;
         let glance = questlog::glance(frame, scale);
         if glance.is_none() {
@@ -924,12 +922,18 @@ impl LiveReader {
         } else {
             self.windows.quest_closed = None;
         }
-        if self.windows.quest_log.settled(glance)
-            && let Some(reading) = self.read_quest_window(frame, scale)
-        {
-            let fresh = std::mem::take(&mut self.windows.quest_fresh);
-            self.windows.reads.quest_log = Some(QuestLogSeen { name, reading, fresh });
-            self.sight.saw(Reader::QuestWindow, at);
+        if !self.windows.quest_log.settled(glance) {
+            return;
+        }
+        // Without a name nothing could be kept, so the view isn't marked as read.
+        let name = self.windows.who.0.clone();
+        match name.zip(self.read_quest_window(frame, scale)) {
+            Some((name, reading)) => {
+                let fresh = std::mem::take(&mut self.windows.quest_fresh);
+                self.windows.reads.quest_log = Some(QuestLogSeen { name, reading, fresh });
+                self.sight.saw(Reader::QuestWindow, at);
+            }
+            None => self.windows.quest_log.retry(),
         }
     }
 

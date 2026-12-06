@@ -45,7 +45,10 @@ impl QuestLogFollow {
             return;
         }
         // The log is kept per character, so the name has to be known.
-        let Some(name) = analysis.hud.as_ref().and_then(|hud| hud.name.clone()) else { return };
+        let Some(name) = analysis.hud.as_ref().and_then(|hud| hud.name.clone()) else {
+            self.watch.retry();
+            return;
+        };
         match questlog::read(frame, scale, ocr) {
             Ok(Some(reading)) => {
                 super::live::see(app, crate::sight::Reader::QuestWindow);
@@ -53,8 +56,11 @@ impl QuestLogFollow {
                     report::note(format!("Couldn't keep the quest log: {err}"));
                 }
             }
-            Ok(None) => {}
-            Err(err) => report::note(format!("Couldn't read the Quest window: {err}")),
+            Ok(None) => self.watch.retry(),
+            Err(err) => {
+                self.watch.retry();
+                report::note(format!("Couldn't read the Quest window: {err}"));
+            }
         }
     }
 }
