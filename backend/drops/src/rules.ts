@@ -5,8 +5,8 @@
 
 /** Limits a session must stay inside to count. Tuned on purpose to be generous to real play. */
 export const LIMITS = {
-  /** Item pickups (all items together) one kill can plausibly explain. */
-  itemsPerKill: 2,
+  /** Item pickups (all items together) one kill can plausibly explain: one kill can drop an etc, a use and an equip. */
+  itemsPerKill: 3,
   /** Pickups of one item one kill can plausibly explain. */
   sameItemPerKill: 1,
   /** Pickups allowed on top, for drops left by others, a kill missed by the reader and the like. */

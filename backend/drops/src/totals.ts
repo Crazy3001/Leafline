@@ -39,6 +39,49 @@ export async function cleanup(env: Env): Promise<void> {
   ]);
 }
 
+/** A reporter's key as map_reports stores it: 'i:<install id>' or 'a:<account id>'. */
+export const reporterKey = (kind: string, subject: string) => (kind === 'install' ? `i:${subject}` : `a:${subject}`);
+
+async function bannedKeys(env: Env): Promise<Set<string>> {
+  const bans = await env.DB.prepare('SELECT kind, subject FROM bans').all<{ kind: string; subject: string }>();
+  return new Set(bans.results.map((b) => reporterKey(b.kind, b.subject)));
+}
+
+export interface ReporterSummary {
+  ok: number;
+  rejected: number;
+  first: number;
+  last: number;
+  /** The trust weight the totals use; 0 when banned. */
+  weight: number;
+  banned: boolean;
+}
+
+/**
+ * Every map reporter's record and trust weight, from their whole history. `only` limits it to one
+ * reporter (for the moderators' look-up).
+ */
+export async function reporterRecords(env: Env, t: number, only?: string): Promise<Map<string, ReporterSummary>> {
+  const banned = await bannedKeys(env);
+  const sql = `SELECT reporter, SUM(status = 'ok') AS ok, SUM(status = 'rejected') AS rejected,
+                      MIN(received_at) AS first, MAX(received_at) AS last
+               FROM map_reports ${only ? 'WHERE reporter = ?1' : ''} GROUP BY reporter`;
+  const stmt = env.DB.prepare(sql);
+  const rows = await (only ? stmt.bind(only) : stmt).all<{ reporter: string; ok: number; rejected: number; first: number; last: number }>();
+  const out = new Map<string, ReporterSummary>();
+  for (const r of rows.results) {
+    const isBanned = banned.has(r.reporter);
+    const weight = isBanned
+      ? 0
+      : reporterWeight(
+          { kind: r.reporter.startsWith('a:') ? 'account' : 'install', okSessions: r.ok, rejectedSessions: r.rejected, firstSeenAt: r.first },
+          t,
+        );
+    out.set(r.reporter, { ok: r.ok, rejected: r.rejected, first: r.first, last: r.last, weight, banned: isBanned });
+  }
+  return out;
+}
+
 export interface BuildResult {
   maps: number;
   monsters: number;
@@ -50,27 +93,11 @@ export async function buildTotals(env: Env): Promise<BuildResult> {
   const t = now();
   const db = env.DB;
 
-  const bans = await db.prepare('SELECT kind, subject FROM bans').all<{ kind: string; subject: string }>();
-  const banned = new Set(bans.results.map((b) => (b.kind === 'install' ? `i:${b.subject}` : `a:${b.subject}`)));
-
-  // Trust weight per reporter, from their whole record.
-  const records = await db
-    .prepare(
-      `SELECT reporter, SUM(status = 'ok') AS ok, SUM(status = 'rejected') AS rejected, MIN(received_at) AS first
-       FROM map_reports GROUP BY reporter`,
-    )
-    .all<{ reporter: string; ok: number; rejected: number; first: number }>();
+  // Trust weight per reporter, from their whole record; banned reporters are left out.
+  const banned = await bannedKeys(env);
+  const records = await reporterRecords(env, t);
   const weights = new Map<string, number>();
-  for (const r of records.results) {
-    if (banned.has(r.reporter)) continue;
-    weights.set(
-      r.reporter,
-      reporterWeight(
-        { kind: r.reporter.startsWith('a:') ? 'account' : 'install', okSessions: r.ok, rejectedSessions: r.rejected, firstSeenAt: r.first },
-        t,
-      ),
-    );
-  }
+  for (const [key, r] of records) if (!r.banned) weights.set(key, r.weight);
 
   // Each reporter's latest sessions per map, so no one reporter outweighs the rest.
   const capped = `WITH r AS (

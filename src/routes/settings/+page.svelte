@@ -14,11 +14,14 @@
   import GetStarted from "$lib/components/desk/GetStarted.svelte";
   import { saveView } from "$lib/desk";
   import HotkeysPage from "$lib/components/settings/HotkeysPage.svelte";
+  import ModeratePage from "$lib/components/settings/ModeratePage.svelte";
   import PrivacyPage from "$lib/components/settings/PrivacyPage.svelte";
   import ReadingPage from "$lib/components/settings/ReadingPage.svelte";
   import RecordsPage from "$lib/components/settings/RecordsPage.svelte";
   import UpdateNotice from "$lib/components/settings/UpdateNotice.svelte";
   import "$lib/components/settings/settings.css";
+  import { whoAmI } from "$lib/communityDrops";
+  import { community } from "$lib/communityShare.svelte";
   import { can, isWeb } from "$lib/platform";
   import { RECORDS_NOTE } from "$lib/recordsfile";
   import { watchSettings } from "$lib/settings.svelte";
@@ -37,8 +40,12 @@
     { id: "about", title: "Help & about", also: ["feedback"], shown: true },
   ].filter((page) => page.shown);
 
+  /** Moderation: reached only at #moderate, never listed, and only for an account the server calls admin. */
+  const MODERATE = { id: "moderate", title: "Moderate drops", also: [] as string[], shown: true };
+  let admin = $state(false);
+
   let current = $state(PAGES[0].id);
-  const title = $derived(PAGES.find((page) => page.id === current)?.title);
+  const title = $derived([...PAGES, MODERATE].find((page) => page.id === current)?.title);
 
   /** The website's address, as the way back goes: the dev mock keeps its `?web` switches. */
   const home = () => (import.meta.env.DEV && !__LEAFLINE_WEB__ ? `${base}/desk${location.search}` : `${base}/`);
@@ -55,7 +62,11 @@
   /** Shows the page the address names. */
   async function open() {
     const hash = location.hash.slice(1);
-    const next = PAGES.find((p) => p.id === hash || p.also.includes(hash))?.id ?? PAGES[0].id;
+    if (hash === MODERATE.id && !admin && community.token) {
+      admin = Boolean((await whoAmI(community.token).catch(() => null))?.admin);
+    }
+    const pages = admin ? [...PAGES, MODERATE] : PAGES;
+    const next = pages.find((p) => p.id === hash || p.also.includes(hash))?.id ?? PAGES[0].id;
     const changed = next !== current;
     current = next;
     await tick();
@@ -111,6 +122,7 @@
       {:else if current === "data"}<DataPage />
       {:else if current === "records"}<RecordsPage />
       {:else if current === "privacy"}<PrivacyPage />
+      {:else if current === "moderate" && admin}<ModeratePage />
       {:else}<AboutPage {version} bind:update />{/if}
     </div>
   </main>
