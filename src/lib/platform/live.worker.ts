@@ -127,6 +127,8 @@ export type FromLive =
   | { type: "aside"; tracker: string }
   | { type: "ended" }
   | { type: "error"; message: string }
+  /** Every few seconds: pictures received so far, and how long the read now running has taken. */
+  | { type: "beat"; frames: number; busyFor: number }
   /** Text reading is missing a download: the model (names and maps) or the map data (maps). */
   | { type: "unread"; readers: ("name" | "map")[]; message: string }
   /** The last picture fully read, for "This misread"; null before any. */
@@ -148,6 +150,29 @@ let reading: ReturnType<typeof followTrack> | null = null;
 
 /** Milliseconds since 1970, by this PC's clock. */
 const now = () => performance.timeOrigin + performance.now();
+
+/** Pictures received, when the last came, and since when a read has been running (0 when none). */
+let framesIn = 0;
+let lastFrameAt = 0;
+let busySince = 0;
+let track: MediaStreamTrack | null = null;
+let followedAt = 0;
+/** A stream that goes quiet is picked up again this often at most. */
+const REFOLLOW_AFTER = 10_000;
+
+// Tells the page the worker is alive and what it sees. A worker stuck in one read can't, which
+// the page notices. A stream that has gone quiet (some browsers stop sending after a while) is
+// picked up again.
+setInterval(() => {
+  const at = now();
+  post({ type: "beat", frames: framesIn, busyFor: busy && busySince ? at - busySince : 0 });
+  if (track && reading && lastFrameAt && at - lastFrameAt > REFOLLOW_AFTER && at - followedAt > REFOLLOW_AFTER) {
+    followedAt = at;
+    reading.cancel();
+    reading = followTrack(track, handle);
+    void reading.done.then(() => post({ type: "ended" }), (err) => post({ type: "error", message: String(err) }));
+  }
+}, 3000);
 
 /** The last full read's picture signature, and how many full reads in a row have had it. */
 let lastSig = -1;
@@ -179,11 +204,14 @@ function glance(rgba: Uint8Array): { dark: boolean; sig: number } {
 async function handle(frame: VideoFrame) {
   try {
     const at = now();
+    framesIn++;
+    lastFrameAt = at;
     // One frame at a time: a frame arriving while one is read is let go.
     if (!live || busy) return;
     const full = at >= nextRead;
     if (!full && at < nextLook) return;
     busy = true;
+    busySince = at;
     // On fixed grids, so uneven frame times don't drift the rates down.
     nextLook = nextLook + LOOK_EVERY > at ? nextLook + LOOK_EVERY : at + LOOK_EVERY;
     if (full) nextRead = nextRead + interval > at ? nextRead + interval : at + interval;
@@ -252,6 +280,8 @@ self.onmessage = async ({ data }: MessageEvent<ToLive>) => {
       }
       break;
     case "track":
+      track = data.track;
+      followedAt = now();
       reading = followTrack(data.track, handle);
       void reading.done.then(() => post({ type: "ended" }), (err) => post({ type: "error", message: String(err) }));
       break;

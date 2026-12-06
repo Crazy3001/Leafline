@@ -428,7 +428,38 @@ function onWorker({ data }: MessageEvent<FromLive>) {
     case "error":
       console.error("Live reading:", data.message);
       break;
+    case "beat":
+      lastBeat = Date.now();
+      if (data.frames !== beatFrames) {
+        beatFrames = data.frames;
+        framesChangedAt = Date.now();
+      }
+      break;
   }
+}
+
+/** The worker's last beat, the pictures it had then, and when that count last grew. */
+let lastBeat = 0;
+let beatFrames = 0;
+let framesChangedAt = 0;
+let watchdog: ReturnType<typeof setInterval> | null = null;
+const STALLED_AFTER_MS = 20_000;
+const STUCK = "Reading has stopped: one picture is taking far too long. Stop and share the game window again.";
+const NO_PICTURES = "Reading has stopped: the browser isn't sending pictures of the game. Stop and share the game window again.";
+
+/** Says so when reading goes quiet, instead of leaving the last reading up as if it were live. */
+function watch() {
+  lastBeat = framesChangedAt = Date.now();
+  beatFrames = 0;
+  if (watchdog) clearInterval(watchdog);
+  watchdog = setInterval(() => {
+    if (!worker || status.state !== "reading") return;
+    const at = Date.now();
+    const reason = at - lastBeat > STALLED_AFTER_MS ? STUCK : at - framesChangedAt > STALLED_AFTER_MS ? NO_PICTURES : null;
+    if (!reason) return;
+    console.error("Live reading:", reason);
+    setStatus({ state: "waiting", reason });
+  }, 5000);
 }
 
 /** Which windows these reads came from, for the page's reading marks and the checklist. */
@@ -552,6 +583,7 @@ export async function startLive(): Promise<void> {
   const w = new Worker(new URL("./live.worker.ts", import.meta.url), { type: "module" });
   w.onmessage = onWorker;
   worker = w;
+  watch();
   setStatus({ state: "waiting", reason: "Pick the MapleStory window in your browser's list." });
   let got: SharedWindow | null = null;
   try {
@@ -626,6 +658,8 @@ export async function stopLive(): Promise<void> {
   if (!worker) return;
   const w = worker;
   worker = null;
+  if (watchdog) clearInterval(watchdog);
+  watchdog = null;
   unlistenSettings?.();
   unlistenSettings = null;
   shared?.stop();
