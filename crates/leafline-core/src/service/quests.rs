@@ -6,7 +6,8 @@ use crate::mapdata::questlog::RegionTotal;
 use crate::clock::now as unix_now;
 use crate::mapdata::wholelog::{Hero, WholeLog, stamp};
 use crate::readers::hud::job_code;
-use crate::userdata::questlog::QuestLog;
+use crate::readers::questlog::DetailCounter;
+use crate::userdata::questlog::{HelperSeen, Mark, QuestLog};
 
 /// Emitted to every window when a character's quest log changes, with the character's name.
 pub const QUEST_LOG_EVENT: &str = "quest-log";
@@ -55,4 +56,68 @@ pub fn whole_quest_log(
         atlas.add_giver_hops(&mut whole, from, &super::mapdata::travel(h, &atlas));
     }
     Ok(whole)
+}
+
+/// One quest as the Quest Helper shows it, sent by the window that reads it.
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HelperQuest {
+    pub title: String,
+    #[serde(default)]
+    pub objectives: Vec<HelperObjective>,
+}
+
+/// One count line under a Quest Helper quest.
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HelperObjective {
+    pub target: String,
+    pub current: u32,
+    pub required: u32,
+    #[serde(default)]
+    pub unread: bool,
+}
+
+/// Keeps what the Quest Helper shows now in a character's quest log: each quest there is under
+/// way, and one that was there and has gone may be ready to hand in. The window sends it only when
+/// what the Helper shows has changed and held for a moment. Titles that fit no quest in
+/// the data are left out; counts are kept only when every line read.
+pub fn keep_quest_helper(h: &dyn Host, name: String, quests: Vec<HelperQuest>) -> Result<()> {
+    let Some(atlas) = h.map().atlas() else { return Ok(()) };
+    let seen: Vec<HelperSeen> = quests
+        .iter()
+        .filter_map(|quest| {
+            let readings = [quest.title.as_str()];
+            let (title, quest_id) = match atlas.log_quest(&readings, false, None) {
+                Some(id) => (atlas.quest_name(id)?, Some(id)),
+                None => match atlas.log_series(&readings, false, None)? {
+                    (_, ids) if ids.len() == 1 => (atlas.quest_name(ids[0])?, Some(ids[0])),
+                    (series, _) => (series, None),
+                },
+            };
+            let read = !quest.objectives.is_empty() && quest.objectives.iter().all(|o| !o.unread && o.required > 0);
+            let counters = read.then(|| {
+                quest.objectives.iter().map(|o| DetailCounter { name: o.target.clone(), have: o.current, need: o.required }).collect()
+            });
+            Some(HelperSeen { title, quest_id, counters })
+        })
+        .collect();
+    h.records().with(|db| db.record_quest_helper(&name, &seen, unix_now()))?;
+    emit(h, QUEST_LOG_EVENT, &name);
+    Ok(())
+}
+
+/// Marks a quest done, not done or under way for a character, or clears the mark (`None`). A mark
+/// holds until the game shows something newer about the quest.
+pub fn set_quest_mark(h: &dyn Host, name: String, quest_id: Option<u32>, title: String, mark: Option<Mark>) -> Result<()> {
+    h.records().with(|db| db.set_quest_mark(&name, quest_id, &title, mark, unix_now()))?;
+    emit(h, QUEST_LOG_EVENT, &name);
+    Ok(())
+}
+
+/// Follows a quest for a character, or stops following it.
+pub fn set_quest_follow(h: &dyn Host, name: String, quest_id: Option<u32>, title: String, follow: bool) -> Result<()> {
+    h.records().with(|db| db.set_quest_follow(&name, quest_id, &title, follow, unix_now()))?;
+    emit(h, QUEST_LOG_EVENT, &name);
+    Ok(())
 }

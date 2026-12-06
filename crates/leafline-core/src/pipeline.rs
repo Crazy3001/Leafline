@@ -100,7 +100,7 @@ pub fn read_character(frame: &Frame, ocr: &Ocr) -> Result<CharacterScan> {
     let (layout, reading) = located.unzip();
     let mut reading = reading.unwrap_or_default();
     if let Some(layout) = &layout {
-        hud::settle_name(&mut reading, layout, &overview(frame, ocr)?);
+        hud::settle_identity(frame, &mut reading, layout, &overview(frame, ocr)?);
     }
     let windows = character::read(frame, layout.as_ref(), ocr)?;
     Ok(CharacterScan { name: reading.name, level: reading.level, windows })
@@ -122,7 +122,7 @@ fn read(frame: &Frame, ocr: &Ocr, items: bool) -> Result<Analysis> {
     let overview = kept(&mut failed, "text", overview(frame, ocr)).unwrap_or_default();
     timed("Overview OCR", started);
     if let (Some(hud), Some(layout)) = (hud.as_mut(), hud_layout.as_ref()) {
-        hud::settle_name(hud, layout, &overview);
+        hud::settle_identity(frame, hud, layout, &overview);
     }
 
     let mut tooltips = Vec::new();
@@ -198,7 +198,9 @@ fn read_quests(frame: &Frame, scale: Option<f32>, overview: &[Line], ocr: &Ocr) 
     let (Some(scale), Some((header, panel))) = (scale, quest::panel(overview)) else {
         return quest::read(frame, overview, ocr);
     };
-    let smoothed = ui::smoothed(frame, panel).unwrap_or(false);
+    // Judged where a Helper of a few quests stands: further down is mostly scenery.
+    let short = Rect { h: panel.h.min(quest::SHORT_IN_LINES * header.rect.h), ..panel };
+    let smoothed = ui::smoothed(frame, short).unwrap_or(false);
     // The header and the panel under it, with room for the panel's edges.
     let margin = header.rect.h;
     let area =

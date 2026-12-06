@@ -122,6 +122,25 @@ impl Atlas {
         })
     }
 
+    /// Whether a reading of a row's title is surely right: a quest's or series' name letter for
+    /// letter, or, cut short, the start of just one.
+    pub fn quest_title_sure(&self, read: &str, cut: bool) -> bool {
+        let read = fold(read);
+        if read.is_empty() || (cut && read.chars().count() < SHORTEST_CUT) {
+            return false;
+        }
+        let mut found = self
+            .quests
+            .values()
+            .flat_map(|q| std::iter::once(q.name.as_str()).chain(q.chain.as_deref()))
+            .map(fold)
+            .filter(|name| if cut { name.starts_with(&read) } else { *name == read });
+        match found.next() {
+            Some(first) => found.all(|other| other == first),
+            None => false,
+        }
+    }
+
     /// A quest's name as the data has it.
     pub fn quest_name(&self, id: u32) -> Option<String> {
         self.quests.get(&id).map(|q| q.name.clone())

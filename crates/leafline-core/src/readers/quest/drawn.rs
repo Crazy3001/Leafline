@@ -112,9 +112,11 @@ fn header_at(frame: &Frame, button: Rect) -> Option<Rect> {
 
 /// Where the whole panel is around a minimise button found at another UI size, with room to
 /// spare: the part of the window to redraw on the design grid before [`header`] can place it.
+/// The button stands about a header text height tall, so the panel's full height fits under it.
 pub fn around(button: Rect) -> Rect {
     let h = button.h;
-    Rect::from_edges(button.x - (HEADER_START + 2.0) * h, button.y - 1.5 * h, button.x + 4.0 * h, button.bottom() + 28.0 * h)
+    let bottom = button.bottom() + (HEIGHT_IN_LINES + 2.0) * h;
+    Rect::from_edges(button.x - (HEADER_START + 2.0) * h, button.y - 1.5 * h, button.x + 4.0 * h, bottom)
 }
 
 /// The panel under a header found by [`header`], as [`super::panel`] places it.
@@ -243,7 +245,7 @@ pub fn page(text: &str) -> Option<(u32, u32)> {
 
 /// Runs of rows in `panel` holding the panel's pure black text, each at least half a line tall.
 /// Rows a few pixels apart (a title's bold strokes thinned by scaling) stay one run.
-fn text_rows(frame: &Frame, panel: Rect, text_height: f32) -> Vec<(u32, u32)> {
+pub(super) fn text_rows(frame: &Frame, panel: Rect, text_height: f32) -> Vec<(u32, u32)> {
     let (x, y, w, h) = panel.to_pixels(frame.width(), frame.height());
     let inked = |py: u32| (x..x + w).any(|px| is_text(frame.get_pixel(px, py)));
     let join = (0.2 * text_height).max(1.0) as u32;

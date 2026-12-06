@@ -201,6 +201,7 @@ impl UserData {
             ("quest_log", "character"),
             ("quest_log_regions", "character"),
             ("quest_log_looks", "character"),
+            ("quest_marks", "character"),
             ("potion_slots", "character"),
             ("drops", "character"),
         ] {

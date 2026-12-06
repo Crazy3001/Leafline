@@ -16,7 +16,10 @@
     sheet,
     from,
     tracked = null,
+    pays = true,
   }: {
+    /** What it pays, here; off where the card shows it up top. */
+    pays?: boolean;
     sheet: QuestSheet;
     /** The map the character is on, when known. */
     from: MapRef | null;
@@ -56,9 +59,7 @@
   const finished = $derived(sheet.objectives.length > 0 && sheet.objectives.every((o) => done(o.guide.target)));
 </script>
 
-{#each sheet.story as line (line)}<p class="story">{line}</p>{/each}
-
-<h4>Steps</h4>
+<h4 class="main">Steps</h4>
 <ol class="steps">
   {#if !tracked && info.giver}
     <li>
@@ -97,7 +98,7 @@
   </li>
 </ol>
 
-{#if sheet.row.exp || sheet.row.mesos || sheet.rewards.length}
+{#if pays && (sheet.row.exp || sheet.row.mesos || sheet.rewards.length)}
   <h4>Pays</h4>
   <dl class="pay">
     {#if sheet.row.exp}<div><dt>EXP</dt><dd class="tabular exp">{formatNumber(sheet.row.exp)}</dd></div>{/if}
@@ -150,7 +151,32 @@
   {/if}
 {/if}
 
+<!-- The story last and folded: the steps say what to do; this is the flavour around them. -->
+{#if sheet.story.length}
+  <details class="story-box">
+    <summary>Story</summary>
+    {#each sheet.story as line (line)}<p class="story">{line}</p>{/each}
+  </details>
+{/if}
+
 <style>
+  .story-box {
+    margin-top: var(--space-4);
+    padding-top: var(--space-3);
+    border-top: 1px solid var(--border);
+  }
+
+  .story-box summary {
+    color: var(--muted);
+    font-size: var(--text-md);
+    font-weight: var(--weight-strong);
+    cursor: pointer;
+  }
+
+  .story-box summary:hover {
+    color: var(--text);
+  }
+
   .chain-at {
     display: flex;
     flex-wrap: wrap;
@@ -182,15 +208,21 @@
   }
 
   h4 {
-    margin: var(--space-2) 0 var(--space-1);
-    color: var(--muted);
-    font-size: var(--text-xs);
+    margin: var(--space-4) 0 var(--space-1-5);
+    color: var(--text);
+    font-size: var(--text-md);
     font-weight: var(--weight-strong);
+  }
+
+  h4.main {
+    margin-bottom: var(--space-2);
+    font-family: var(--font-display);
+    font-size: var(--text-lg);
   }
 
   .steps {
     display: grid;
-    gap: var(--space-1-5);
+    gap: var(--space-3);
     margin: 0;
     padding: 0;
     list-style: none;
@@ -199,23 +231,43 @@
 
   .steps li {
     position: relative;
-    padding-left: 18px;
+    padding-left: 30px;
     counter-increment: step;
   }
 
+  /* Each step's number in a round badge, so the steps read as a numbered path. */
   .steps li::before {
     content: counter(step);
     position: absolute;
+    top: 0;
     left: 0;
-    color: var(--faint);
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: var(--surface-3);
+    color: var(--muted);
     font-size: var(--text-xs);
+    font-weight: var(--weight-strong);
     font-variant-numeric: tabular-nums;
+  }
+
+  .steps li.done::before {
+    background: color-mix(in srgb, var(--good) 20%, transparent);
+    color: var(--good);
+  }
+
+  .steps li.next::before {
+    background: color-mix(in srgb, var(--good) 28%, transparent);
+    color: var(--good);
   }
 
   .step {
     margin: 0;
-    font-size: var(--text-md);
+    font-size: var(--text-lg);
     font-weight: var(--weight-strong);
+    line-height: 20px;
   }
 
   .done .step,

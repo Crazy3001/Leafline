@@ -9,7 +9,7 @@
   import { backend } from "$lib/api";
   import { formatAgo } from "$lib/format";
   import { followedQuests } from "$lib/quests.svelte";
-  import { fold, questLog, watchQuestLog } from "$lib/questlog.svelte";
+  import { fold, ownMark, questLog, watchQuestLog } from "$lib/questlog.svelte";
   import type { LoggedQuest, MapReading, Quest, QuestReading, QuestSheet, SessionSummary } from "$lib/types";
 
   let {
@@ -39,7 +39,14 @@
   const followedIds = $derived(new Set(followedQuests().map((f) => f.id)));
   const shown = $derived(
     (questLog.log?.quests ?? []).filter(
-      (q) => q.state === "inProgress" && q.questId != null && !inHelper.has(fold(q.title)) && !followedIds.has(q.questId) && !skip?.has(q.questId),
+      (q) =>
+        q.state === "inProgress" &&
+        q.questId != null &&
+        !inHelper.has(fold(q.title)) &&
+        !followedIds.has(q.questId) &&
+        !skip?.has(q.questId) &&
+        // Marked done or not done since: the player's word stands over this older reading.
+        !["done", "notDone"].includes(ownMark(q.questId) ?? ""),
     ),
   );
   const ids = $derived(shown.map((q) => q.questId!));

@@ -12,7 +12,10 @@
     id,
     helper = null,
     onpick,
+    inside = false,
   }: {
+    /** Inside the quest's own card: a framed box instead of a card of its own. */
+    inside?: boolean;
     whole: WholeLog | null;
     /** The quest open in the pane. */
     id: number;
@@ -42,10 +45,7 @@
   }
 </script>
 
-{#if steps.length > 1}
-  <Card title="Questline">
-    {#snippet aside()}<span class="tabular">{done} of {steps.length} done</span>{/snippet}
-    <h3 class="line-name">{name}</h3>
+{#snippet list()}
     <ol class="steps">
       {#each steps as q, i (q.questId)}
         {@const stand = standOf(q.stand, isReady(q, helper))}
@@ -67,10 +67,59 @@
         </li>
       {/each}
     </ol>
-  </Card>
+{/snippet}
+
+{#if steps.length > 1}
+  {#if inside}
+    <section class="inside" aria-label="Questline">
+      <header>
+        <span class="kicker">Questline</span>
+        <span class="inside-name">{name}</span>
+        <span class="count tabular">{done} of {steps.length} done</span>
+      </header>
+      {@render list()}
+    </section>
+  {:else}
+    <Card title="Questline">
+      {#snippet aside()}<span class="tabular">{done} of {steps.length} done</span>{/snippet}
+      <h3 class="line-name">{name}</h3>
+      {@render list()}
+    </Card>
+  {/if}
 {/if}
 
 <style>
+  .inside {
+    margin: 0 0 var(--space-3);
+    padding: var(--space-2) var(--space-2) var(--space-1);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md, 8px);
+  }
+
+  .inside header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 var(--space-2);
+    padding: 0 var(--space-2) var(--space-1);
+  }
+
+  .kicker {
+    color: var(--faint);
+    font-size: var(--text-xs);
+  }
+
+  .inside-name {
+    font-size: var(--text-md);
+    font-weight: var(--weight-strong);
+  }
+
+  .inside .count {
+    margin-left: auto;
+    color: var(--muted);
+    font-size: var(--text-xs);
+  }
+
   .line-name {
     margin: 0 0 var(--space-2);
     font-family: var(--font-display);

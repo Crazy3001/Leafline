@@ -15,7 +15,10 @@
     detail,
     empty,
     split = $bindable(false),
+    narrow = false,
   }: {
+    /** The card side keeps a card's width, sized to what it says; the list takes the rest. */
+    narrow?: boolean;
     /** Whether a result is open. */
     open: boolean;
     onback: () => void;
@@ -114,7 +117,7 @@
 
 <div class="host" bind:this={host} bind:clientWidth={width}>
   {#if split}
-    <div class="split" class:solo class:fill={fill != null} style:height={fill != null ? `${fill}px` : null}>
+    <div class="split" class:solo class:narrow class:fill={fill != null} style:height={fill != null ? `${fill}px` : null}>
       <div class="pane list-side" bind:this={listBox}>{@render list()}</div>
       {#if !solo}
         <div class="pane detail-side" bind:this={detailBox} style:max-height={fill == null && paneHeight ? `${paneHeight - 16}px` : null}>
@@ -144,6 +147,10 @@
     grid-template-columns: minmax(300px, 2fr) minmax(380px, 3fr);
     align-items: start;
     gap: var(--space-3);
+  }
+
+  .split.narrow {
+    grid-template-columns: minmax(300px, 1fr) minmax(380px, 600px);
   }
 
   .split.solo {
