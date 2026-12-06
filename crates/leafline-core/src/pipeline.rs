@@ -100,7 +100,7 @@ pub fn read_character(frame: &Frame, ocr: &Ocr) -> Result<CharacterScan> {
     let (layout, reading) = located.unzip();
     let mut reading = reading.unwrap_or_default();
     if let Some(layout) = &layout {
-        hud::settle_name(&mut reading, layout, &overview(frame, ocr)?);
+        hud::settle_identity(frame, &mut reading, layout, &overview(frame, ocr)?);
     }
     let windows = character::read(frame, layout.as_ref(), ocr)?;
     Ok(CharacterScan { name: reading.name, level: reading.level, windows })
@@ -122,7 +122,7 @@ fn read(frame: &Frame, ocr: &Ocr, items: bool) -> Result<Analysis> {
     let overview = kept(&mut failed, "text", overview(frame, ocr)).unwrap_or_default();
     timed("Overview OCR", started);
     if let (Some(hud), Some(layout)) = (hud.as_mut(), hud_layout.as_ref()) {
-        hud::settle_name(hud, layout, &overview);
+        hud::settle_identity(frame, hud, layout, &overview);
     }
 
     let mut tooltips = Vec::new();

@@ -128,6 +128,29 @@ pub fn settle_name(reading: &mut HudReading, layout: &HudLayout, overview: &[Lin
     }
 }
 
+/// [`settle_name`], then the name as the game's own font reads it, where the font knows every
+/// glyph: Windows OCR misreads the small name font even over the whole frame (`zX` as `nD{`, or `y`
+/// as `v`, more often below 2x), while the font reader was never wrong on the website's saved
+/// frames. Only after OCR read a name, so a reader without Windows OCR, which reads the name by the
+/// font itself, doesn't read it twice.
+pub fn settle_identity(frame: &Frame, reading: &mut HudReading, layout: &HudLayout, overview: &[Line]) {
+    settle_name(reading, layout, overview);
+    if reading.name.is_some()
+        && let Some(name) = font_name(frame, layout)
+    {
+        reading.name = Some(name);
+    }
+}
+
+/// The name line read by the game's font, when it reads in full as a name can be: 2 to 13
+/// letters and digits.
+fn font_name(frame: &Frame, layout: &HudLayout) -> Option<String> {
+    let lines = identity_lines(frame, layout);
+    let [_, (name, _)] = lines.as_slice() else { return None };
+    let fits = (2..=13).contains(&name.len()) && name.chars().all(|c| c.is_ascii_alphanumeric());
+    fits.then(|| name.clone())
+}
+
 /// The job and name lines read by the game's own font, unknown glyphs as `?`, for readers without
 /// Windows OCR. The HUD draws them in the Pickup Log's font; at a UI size that isn't
 /// 2x they are read from the HUD redrawn on the design grid. Each line comes with its font pixels,
