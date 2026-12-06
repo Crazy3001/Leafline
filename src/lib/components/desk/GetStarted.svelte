@@ -92,6 +92,8 @@
     name: string;
     /** The game's default key, which a player may have changed. */
     key: string | null;
+    /** Shown in place of a key when the window has none. */
+    opens?: string;
     parts: { part: WindowPart; label: string; needed: boolean }[];
     unlocks: string;
     how: string;
@@ -106,9 +108,10 @@
       id: "look",
       name: "Character Info",
       key: null,
+      opens: "double-click your character, or Shortcut",
       parts: [{ part: "look", label: "Character Info", needed: true }],
       unlocks: "Your character's picture shows at the top of the page.",
-      how: "Double-click your character, or open Shortcut, then Character Info. Use your own, not another player's, and leave it open a moment.",
+      how: "Use Shortcut, then Character Info, if double-clicking doesn't work. Open your own, not another player's, and leave it open a moment.",
       setting: "characterLook",
       optional: true,
     },
@@ -308,7 +311,7 @@
                     <div class="row">
                       <span class="tick" aria-hidden="true">{#if row.done}<Check size={12} strokeWidth={3.5} />{/if}</span>
                       <span class="what">
-                        <b>{row.name}</b>{#if row.key}<span class="key">, <kbd>{row.key}</kbd> by default</span>{/if}{#if row.optional}<span class="key">{" · "}optional</span>{/if}
+                        <b>{row.name}</b>{#if row.key}<span class="key">, <kbd>{row.key}</kbd> by default</span>{:else if row.opens}<span class="key">, {row.opens}</span>{/if}{#if row.optional}<span class="key">{" · "}optional</span>{/if}
                         <span class="sr">{row.done ? "(read)" : "(not read yet)"}</span>
                       </span>
                       {#if row.parts.length === 1}
