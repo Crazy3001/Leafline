@@ -21,11 +21,13 @@ pub struct QuestLogFollow {
     watch: Watch,
     window: QuestWindow,
     closed: u32,
+    /// The last name the HUD read, kept through frames that miss it.
+    name: Option<String>,
 }
 
 impl Default for QuestLogFollow {
     fn default() -> Self {
-        Self { watch: Watch::default(), window: QuestWindow::new(Strictness::AsRead), closed: 0 }
+        Self { watch: Watch::default(), window: QuestWindow::new(Strictness::AsRead), closed: 0, name: None }
     }
 }
 
@@ -45,7 +47,10 @@ impl QuestLogFollow {
             return;
         }
         // The log is kept per character, so the name has to be known.
-        let Some(name) = analysis.hud.as_ref().and_then(|hud| hud.name.clone()) else {
+        if let Some(name) = analysis.hud.as_ref().and_then(|hud| hud.name.clone()) {
+            self.name = Some(name);
+        }
+        let Some(name) = self.name.clone() else {
             self.watch.retry();
             return;
         };
