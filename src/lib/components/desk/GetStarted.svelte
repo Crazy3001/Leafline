@@ -1,3 +1,8 @@
+<script module lang="ts">
+  /** When this page was opened, unix seconds. */
+  const VISIT_START = Date.now() / 1000 - 1;
+</script>
+
 <script lang="ts">
   // The website's first-time checklist. It ticks itself off as Leafline really reads things; every
   // step can be skipped, the whole of it put away, and nothing on the site waits for it. It only
@@ -83,8 +88,11 @@
     return null;
   }
 
+  /** Reads from before this visit don't tick a row: each window is opened again, so the list shows it works now. */
+  const fresh = (at: number | null) => (at != null && at >= VISIT_START ? at : null);
+
   /** Anyone's read in this browser ticks a row: the list is about getting going, not one character. */
-  const readAt = (part: WindowPart) => latest([notedAt(part, null), recorded(part)]);
+  const readAt = (part: WindowPart) => fresh(latest([notedAt(part, null), recorded(part)]));
   const wasRead = (part: WindowPart) => readAt(part) != null;
 
   interface Row {
@@ -169,7 +177,7 @@
   const rows = $derived(
     ROWS.map((row) => ({
       ...row,
-      parts: row.parts.map((p) => ({ ...p, read: wasRead(p.part), at: recorded(p.part) })),
+      parts: row.parts.map((p) => ({ ...p, read: wasRead(p.part), at: fresh(recorded(p.part)) })),
     })).map((row) => ({ ...row, done: row.parts.every((p) => !p.needed || p.read), off: display.live[row.setting] === false })),
   );
   const windowsDone = $derived(rows.every((r) => r.done || r.optional || r.off));

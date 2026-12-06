@@ -81,16 +81,27 @@ export function keptBag(): BagCheck | null {
 }
 
 let asked = 0;
+/** Whose kept checks `bag.known` holds. */
+let knownFor = "";
 
 function loadKnown(name: string | null) {
   const ask = ++asked;
+  const who = characterKey(name);
+  // Each read of the game saves again; a load that lands mid-save, or fails, must not blank what is
+  // kept of the same character (Get started's ticks flashed off every read).
+  const same = who === knownFor;
   backend
     .knownBags(name)
     .then((checks) => {
-      if (ask === asked) bag.known = checks;
+      if (ask !== asked || (same && !checks.length && bag.known.length)) return;
+      bag.known = checks;
+      knownFor = who;
     })
     .catch(() => {
-      if (ask === asked) bag.known = [];
+      if (ask === asked && !same) {
+        bag.known = [];
+        knownFor = who;
+      }
     });
 }
 
@@ -105,7 +116,7 @@ export function watchBag(keepRecent = false) {
       const name = characters.active;
       bag.knownClosed = false;
       bag.knownTab = null;
-      if (keepRecent) bag.known = [];
+      if (keepRecent && characterKey(name) !== knownFor) bag.known = [];
       loadKnown(name);
     });
   });
