@@ -1,14 +1,23 @@
 // Typed client for the community drop lists backend (backend/drops). A stub for now: nothing in the
 // app or website calls it yet. The UI and the opt-in come in later sessions.
 //
+// Sharing must stay off until the player turns it on, and the Privacy page (Settings #privacy) must say
+// what it sends before it does. Reading the public totals sends nothing about the player.
+//
 // Privacy (CLAUDE.md hard rule): a shared session carries only item, map, count, kills, session
 // length and client version, anonymous or signed in. Never the character name, chat or pictures.
 //
 // Map names: the loot tally keys maps by "street : name" (MapLoot.map). Resolve each to its numeric
 // map ID with the map data before sending; leave out a map that cannot be resolved.
 
-/** Where the Worker answers. Set when it is deployed; local `wrangler dev` until then. */
-export const DROPS_API = 'http://127.0.0.1:8787';
+/** Where the Worker answers. For local `wrangler dev`, use http://127.0.0.1:8787. */
+export const DROPS_API = 'https://leafline-drops.leaflinemsc.workers.dev';
+
+/** Show this wherever the community totals are shown. */
+export const DROPS_ATTRIBUTION = 'Leafline community drop reports, CC BY-SA 4.0';
+
+/** Sharing reports is opt-in: the setting that turns it on must default to this. */
+export const DROPS_SHARING_DEFAULT = false;
 
 /** Every submission is shared under this licence; the server refuses one without it. */
 export const DROPS_LICENCE = 'CC-BY-SA-4.0';

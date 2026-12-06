@@ -88,6 +88,7 @@
   const credits = [
     { what: "Map, monster, NPC, quest, skill and equipment data", who: "OSMS Data Explorer", licence: "CC BY 4.0", url: OSMS_URL },
     { what: "Monster drops", who: "StrategyWiki contributors", licence: "CC BY-SA 4.0", url: DROPS_URL },
+    { what: "Community drop lists, once they are shown", who: "Leafline community drop reports", licence: "CC BY-SA 4.0", url: "https://creativecommons.org/licenses/by-sa/4.0/" },
     { what: "Taxi routes and return scrolls", who: "mapleclassic.wiki contributors", licence: "CC BY-NC-SA 4.0", url: WIKI_URL },
     { what: "Free Market price links; the prices stay on their site", who: "Club FM, maplefm.gg", licence: "Linked with permission", url: MAPLEFM_HOME },
     { what: "Icons", who: "Lucide", licence: "ISC", url: "https://lucide.dev" },

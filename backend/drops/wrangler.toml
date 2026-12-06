@@ -10,18 +10,18 @@ crons = ["17 * * * *"]
 [[d1_databases]]
 binding = "DB"
 database_name = "leafline-drops"
-# Replace with the ID `wrangler d1 create leafline-drops` prints. Local dev ignores it.
-database_id = "00000000-0000-0000-0000-000000000000"
+# The live database. Local dev ignores it and uses .wrangler/state.
+database_id = "6e92dba1-c6c6-4c5d-be9a-36c816fed8ef"
 migrations_dir = "migrations"
 
 [vars]
-# Replace with the deployed Worker's address (or a custom domain) before deploying.
-PUBLIC_URL = "http://127.0.0.1:8787"
+# The deployed Worker's address. `wrangler dev` reads it too; sign-in callbacks then point at the live Worker.
+PUBLIC_URL = "https://leafline-drops.leaflinemsc.workers.dev"
 WEB_RETURN_PREFIXES = "https://crazy3001.github.io/Leafline/"
 # Moderators, as Leafline account IDs (the "id" /auth/me shows after signing in), comma-separated.
-ADMIN_ACCOUNTS = ""
-# Public Turnstile site key (clients read it from GET /v1/config). This is Cloudflare's test key; replace it.
-TURNSTILE_SITE_KEY = "1x00000000000000000000AA"
+ADMIN_ACCOUNTS = "1"
+# Public Turnstile site key (clients read it from GET /v1/config). Cloudflare's test key is 1x00000000000000000000AA.
+TURNSTILE_SITE_KEY = "0x4AAAAAAGiOJrrfTkPz-vuv"
 REF_MONSTERS_URL = "https://raw.githubusercontent.com/Crazy3001/Leafline-data/main/merged/v1/monsters.json"
 REF_DROPS_URL = "https://raw.githubusercontent.com/Crazy3001/Leafline-data/main/drops/signature.json"
 
