@@ -58,9 +58,15 @@ fn is_false(value: &bool) -> bool {
     !value
 }
 
-/// Panel size in header text heights, measured on Classic's Quest Helper.
+/// Panel size in header text heights, measured on Classic's Quest Helper. The height is the
+/// most it can grow to, five quests of up to five objectives; the text ends it sooner (see
+/// [`MAX_GAP`]). 26 cut off the last quest of a full Helper (five quests, 14 lines).
 const WIDTH_IN_LINES: f32 = 21.0;
-const HEIGHT_IN_LINES: f32 = 26.0;
+const HEIGHT_IN_LINES: f32 = 50.0;
+/// How far below the header OCR always looks, in header text heights: a Helper of a few quests,
+/// and room for rows the pure-black test misses (the UI drawn smoothed). Further down, only as
+/// far as the panel's own rows go, so scenery under a short Helper isn't read as quests.
+pub(crate) const SHORT_IN_LINES: f32 = 26.0;
 /// Distance between lines, in header text heights.
 const PITCH: f32 = 1.6;
 /// How far `Helper` starts right of `Quest` in the header, in line heights (66 px at 20).
@@ -108,8 +114,9 @@ pub fn read(frame: &Frame, overview: &[Line], ocr: &Ocr) -> Result<Option<QuestR
 /// [`read`], cutting the counters' digits out of `digits`, the same view drawn to keep thin
 /// strokes (see `Canonical::inked`).
 pub fn read_with_digits(frame: &Frame, digits: &Frame, overview: &[Line], ocr: &Ocr) -> Result<Option<QuestReading>> {
-    let Some((header, panel)) = panel(overview) else { return Ok(None) };
+    let Some((header, whole)) = panel(overview) else { return Ok(None) };
     let h = header.rect.h;
+    let panel = Rect::from_edges(whole.x, whole.y, whole.right(), text_bottom(frame, &header, whole));
     const SCALE: f32 = 2.0;
     let enlarge = |img: &Frame, filter| {
         let (w, h) = ((img.width() as f32 * SCALE) as u32, (img.height() as f32 * SCALE) as u32);
@@ -134,14 +141,18 @@ pub fn read_with_digits(frame: &Frame, digits: &Frame, overview: &[Line], ocr: &
         rows.iter().map(|row| glyph_line(frame, panel, row.y(), h).as_deref().and_then(glyph_objective)).collect();
     // Scenery and name tags under the panel can look like text to OCR, but only the panel's
     // own rows are drawn in pure black. A speech bubble's text stands on plain white; so can the
-    // panel's own over bright clouds, where an objective read by its glyphs, and the title just
-    // above one, are still the panel's.
+    // panel's own over bright clouds, where an objective read by its glyphs or starting with a
+    // counter cut out by shape, and the title just above one, are still the panel's.
+    let objective: Vec<bool> = rows
+        .iter()
+        .zip(&drawn)
+        .map(|(row, drawn)| drawn.is_some() || CounterGlyphs::read(frame, panel, row.y(), h).is_some())
+        .collect();
     let keep: Vec<bool> = (0..rows.len())
         .map(|i| {
             let y = rows[i].y();
-            let titles_one = drawn.get(i + 1).is_some_and(Option::is_some) && rows[i + 1].y() - y <= 1.5 * PITCH * h;
-            drawn[i].is_some()
-                || (has_text(frame, panel, y, h) && (titles_one || !on_white(frame, panel, y, h)))
+            let titles_one = objective.get(i + 1).copied().unwrap_or(false) && rows[i + 1].y() - y <= 1.5 * PITCH * h;
+            objective[i] || (has_text(frame, panel, y, h) && (titles_one || !on_white(frame, panel, y, h)))
         })
         .collect();
     let (mut rows, drawn): (Vec<Row>, Vec<_>) =
@@ -189,6 +200,31 @@ pub fn read_with_digits(frame: &Frame, digits: &Frame, overview: &[Line], ocr: &
         quests.truncate(shown as usize);
     }
     Ok(Some(QuestReading { quests, page, panel }))
+}
+
+/// Where OCR should stop looking in `whole`, the panel under `header`: past the last of its rows
+/// in pure black that start at its text margin, each within [`MAX_GAP`] of the one above, and
+/// never short of [`SHORT_IN_LINES`].
+fn text_bottom(frame: &Frame, header: &Line, whole: Rect) -> f32 {
+    let h = header.rect.h;
+    let margin = header.rect.x - 0.25 * h..=header.rect.x + 1.2 * h;
+    // From just left of the margin: scenery dark enough to pass for text can reach the edge.
+    let left = *margin.start();
+    let mut previous = header.rect.bottom();
+    let mut end = previous;
+    for (top, bottom) in drawn::text_rows(frame, whole, h) {
+        let y = (top + bottom) as f32 / 2.0;
+        if y - previous > MAX_GAP * PITCH * h {
+            break;
+        }
+        let band = Rect::from_edges(left, top as f32, whole.right(), bottom as f32);
+        let starts = ink_columns(frame, band, is_text).first().is_some_and(|&(first, _)| margin.contains(&(first as f32)));
+        if starts && has_text(frame, whole, y, h) {
+            previous = y;
+            end = bottom as f32;
+        }
+    }
+    (end + h).max(header.rect.bottom() + SHORT_IN_LINES * h).min(whole.bottom())
 }
 
 /// The panel's text is pure black, a shade the scenery seen through the panel never reaches.

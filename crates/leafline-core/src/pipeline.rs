@@ -198,7 +198,9 @@ fn read_quests(frame: &Frame, scale: Option<f32>, overview: &[Line], ocr: &Ocr) 
     let (Some(scale), Some((header, panel))) = (scale, quest::panel(overview)) else {
         return quest::read(frame, overview, ocr);
     };
-    let smoothed = ui::smoothed(frame, panel).unwrap_or(false);
+    // Judged where a Helper of a few quests stands: further down is mostly scenery.
+    let short = Rect { h: panel.h.min(quest::SHORT_IN_LINES * header.rect.h), ..panel };
+    let smoothed = ui::smoothed(frame, short).unwrap_or(false);
     // The header and the panel under it, with room for the panel's edges.
     let margin = header.rect.h;
     let area =
