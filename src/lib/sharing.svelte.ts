@@ -21,6 +21,22 @@ export const SHARE_TIP =
 const READING_TIP =
   "Keep the HUD and minimap in view. Mesos are read while your inventory is open, quests from the Quest Helper and loot from the lines at the bottom right. The session saves itself after 5 minutes.";
 
+/**
+ * Whether the browser says the screen this page is on is in HDR, kept up to date if HDR is turned
+ * on or off. Only this page's screen: on two screens the game's may differ, and some browsers
+ * never say.
+ */
+export const screenHdr = $state({ on: false });
+if (typeof matchMedia === "function") {
+  const query = matchMedia("(dynamic-range: high)");
+  screenHdr.on = query.matches;
+  query.addEventListener?.("change", (e) => (screenHdr.on = e.matches));
+}
+
+/** Before sharing, when this screen is HDR. */
+export const HDR_AHEAD =
+  "Windows HDR looks on for this screen. It washes the game's picture out and Leafline may read nothing: turn HDR off in Windows display settings, then restart the game.";
+
 /** Why starting failed before the browser got as far as a status. */
 const started = $state<{ problem: string | null }>({ problem: null });
 
@@ -32,6 +48,8 @@ export type ShareState = {
   detail: string;
   /** Reading, but less well (Windows HDR, Default Ratio): the pill turns amber. */
   note: string | null;
+  /** Windows HDR is on while reading: the banner says so. */
+  hdr?: boolean;
 };
 
 export function shareState(): ShareState {
@@ -48,7 +66,7 @@ export function shareState(): ShareState {
   const note =
     pictureNotes()[0] ??
     (status.wholeScreen ? "You're sharing a whole screen, so anything over the game is read too. Stop, then share the MapleStory window if it comes through." : null);
-  return { tone: "reading", label: "Reading live", detail: note ?? READING_TIP, note };
+  return { tone: "reading", label: "Reading live", detail: note ?? READING_TIP, note, hdr: !!sight.value?.picture?.hdr };
 }
 
 /** Asks the browser for the game window; a refusal is kept to say. */

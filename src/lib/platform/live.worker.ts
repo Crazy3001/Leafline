@@ -103,7 +103,18 @@ export interface LiveRead {
 }
 
 export type FromLive =
-  | { type: "read"; read: LiveRead; width: number; height: number; frames: number; other: boolean; dark: boolean; still: boolean }
+  | {
+      type: "read";
+      read: LiveRead;
+      width: number;
+      height: number;
+      frames: number;
+      other: boolean;
+      dark: boolean;
+      still: boolean;
+      /** The frames come in an HDR colour space (PQ or HLG): Windows HDR is on for the shared screen. */
+      hdr: boolean;
+    }
   /** The session as it was before another character's frames started a new one. */
   | { type: "other"; before: SessionSummary }
   | { type: "summary"; session: SessionSummary }
@@ -143,6 +154,9 @@ let lastSig = -1;
 /** The last picture fully read, kept until the next, for "This misread". Only in memory. */
 let lastPicture: { data: Uint8Array; width: number; height: number } | null = null;
 let stillFor = 0;
+/** Whether the last frame came in an HDR colour space. Most browsers tone-map to SDR, so false
+ *  says nothing; true is sure. */
+let hdrFrames = false;
 
 /**
  * About 4,000 pixels spread over a picture: whether it is (nearly) all black, and a signature
@@ -173,6 +187,9 @@ async function handle(frame: VideoFrame) {
     // On fixed grids, so uneven frame times don't drift the rates down.
     nextLook = nextLook + LOOK_EVERY > at ? nextLook + LOOK_EVERY : at + LOOK_EVERY;
     if (full) nextRead = nextRead + interval > at ? nextRead + interval : at + interval;
+    // TypeScript's DOM types lack the HDR values the WebCodecs spec gives.
+    const transfer = frame.colorSpace?.transfer as string | null | undefined;
+    hdrFrames = transfer === "pq" || transfer === "hlg";
     const { data, width, height } = frameRgba(frame);
     frame.close();
     if (!full) {
@@ -200,7 +217,7 @@ async function handle(frame: VideoFrame) {
     const look = glance(data);
     stillFor = look.sig === lastSig ? stillFor + 1 : 0;
     lastSig = look.sig;
-    post({ type: "read", read, width, height, frames: reads, other, dark: !read.hud && look.dark, still: stillFor >= 3 });
+    post({ type: "read", read, width, height, frames: reads, other, dark: !read.hud && look.dark, still: stillFor >= 3, hdr: hdrFrames });
   } catch (err) {
     busy = false;
     post({ type: "error", message: err instanceof Error ? err.message : String(err) });
