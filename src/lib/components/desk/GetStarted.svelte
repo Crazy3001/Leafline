@@ -103,6 +103,16 @@
 
   const ROWS: Row[] = [
     {
+      id: "look",
+      name: "Character Info",
+      key: null,
+      parts: [{ part: "look", label: "Character Info", needed: true }],
+      unlocks: "Your character's picture shows at the top of the page.",
+      how: "Double-click your character, or open Shortcut, then Character Info. Use your own, not another player's, and leave it open a moment.",
+      setting: "characterLook",
+      optional: true,
+    },
+    {
       id: "stat",
       name: "Character Stat",
       key: "S",
@@ -153,16 +163,6 @@
       unlocks: "Quests now shows what you're on, what you've done and what you can take.",
       how: "Look at the In Progress and Completed tabs, and scroll through long lists.",
       setting: "questWindow",
-    },
-    {
-      id: "look",
-      name: "Character Info",
-      key: null,
-      parts: [{ part: "look", label: "Character Info", needed: true }],
-      unlocks: "Your character's picture now shows at the top of the page.",
-      how: "Open your own, not another player's, and leave it open a moment.",
-      setting: "characterLook",
-      optional: true,
     },
   ];
 
