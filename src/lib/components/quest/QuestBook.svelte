@@ -103,6 +103,13 @@
     filter = next;
     keep(FILTER_KEY, next);
   }
+  /** Citizenship quests are many and rarely what you're after, so the list leaves them out until asked. */
+  const CITIZEN_KEY = "leafline.quests.citizenship";
+  let showCitizenship = $state(stored<string>(CITIZEN_KEY, (v) => v === "1" || v === "0", "0") === "1");
+  function setCitizenship(next: boolean) {
+    showCitizenship = next;
+    keep(CITIZEN_KEY, next ? "1" : "0");
+  }
   /** Questlines fold into one row each, unless the filters show every quest flat. */
   const grouped = $derived(questLines.on);
 
@@ -218,11 +225,11 @@
   };
   /** Regions in the order the game's Quest window lists them: Event, the job, Citizenship and
    *  Crafting, then the towns by name. */
-  const GAME_ORDER: Record<string, number> = { Event: 0, Beginner: 1, Warrior: 1, Magician: 1, Bowman: 1, Thief: 1, Pirate: 1, Citizenship: 2, Crafting: 3 };
+  const GAME_ORDER: Record<string, number> = { Event: 0, Beginner: 1, Warrior: 1, Magician: 1, Bowman: 1, Thief: 1, Pirate: 1, Crafting: 3, Citizenship: 5 };
   const gameOrder = (a: string, b: string) => (GAME_ORDER[a] ?? 4) - (GAME_ORDER[b] ?? 4) || a.localeCompare(b);
   /** The fewest maps to any giver in a region: the smallest is the region you're in or next to. */
   const nearness = (quests: WholeQuest[]) => Math.min(Number.MAX_SAFE_INTEGER, ...quests.map((q) => q.giverHops ?? Number.MAX_SAFE_INTEGER));
-  const regions = $derived.by(() => {
+  const everyRegion = $derived.by(() => {
     const listed = filtered
       .map((r) => {
         const items: Item[] = [];
@@ -244,6 +251,8 @@
     if (here && closest !== Number.MAX_SAFE_INTEGER) here.here = true;
     return listed;
   });
+  const citizenship = $derived(everyRegion.find((r) => r.region === "Citizenship"));
+  const regions = $derived(showCitizenship ? everyRegion : everyRegion.filter((r) => r.region !== "Citizenship"));
 
   // How far through a region you are, the way the game's Completed tab counts with questlines on:
   // a line once, done when every step is; flat, every quest. Done is what the Quest window showed;
@@ -465,6 +474,13 @@
       {:else}
         <p class="lead">No quests here.</p>
       {/each}
+      {#if citizenship}
+        <p class="lead">
+          <button class="link" onclick={() => setCitizenship(!showCitizenship)}>
+            {showCitizenship ? "Hide" : "Show"} Citizenship quests ({citizenship.items.length + citizenship.settled.length})
+          </button>
+        </p>
+      {/if}
     {/if}
 
     {#if hasLog()}
