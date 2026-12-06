@@ -263,6 +263,8 @@ struct Windows {
     /// Since when the Quest window hasn't shown.
     quest_closed: Option<f64>,
     quest_fresh: bool,
+    /// The last name the HUD read, kept through reads that miss it: the Quest window is kept under it.
+    quest_name: Option<String>,
     look: charinfo::LookWatch,
     worn: WornWatch,
     /// The character on the HUD at the last full read, for a worn item's tooltip.
@@ -865,6 +867,9 @@ impl LiveReader {
         let level = hud.and_then(|h| h.level);
         let scale = analysis.hud_layout.as_ref().map(|layout| ui::hud_scale(frame, layout));
         self.windows.who = (name.clone(), level);
+        if name.is_some() {
+            self.windows.quest_name.clone_from(&name);
+        }
         // A tooltip hides slots and may be one of the window's own: the window is read when none shows.
         let tooltip_shown = (self.choice.bag || self.choice.worn) && !tooltip::name_lines(frame).is_empty();
         if self.choice.worn && !tooltip_shown
@@ -926,7 +931,7 @@ impl LiveReader {
             return;
         }
         // Without a name nothing could be kept, so the view isn't marked as read.
-        let name = self.windows.who.0.clone();
+        let name = self.windows.quest_name.clone();
         match name.zip(self.read_quest_window(frame, scale)) {
             Some((name, reading)) => {
                 let fresh = std::mem::take(&mut self.windows.quest_fresh);
