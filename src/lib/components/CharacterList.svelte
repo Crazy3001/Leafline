@@ -12,6 +12,7 @@
 
   import { backend } from "$lib/api";
   import { forgetCharacterViews } from "$lib/bag.svelte";
+  import { forgetReads } from "$lib/readNotes.svelte";
   import { characters } from "$lib/characters.svelte";
   import { splitMapLabel } from "$lib/format";
   import { history } from "$lib/history.svelte";
@@ -92,6 +93,7 @@
       if (__LEAFLINE_WEB__) await (await import("$lib/platform/live")).forgetLiveCharacter(name);
       await backend.deleteCharacter(name);
       forgetCharacterViews(name);
+      forgetReads(name);
       read.delete(keyOf(name));
       if (same(name, characters.active)) characters.choose(null);
       removing = null;

@@ -18,7 +18,15 @@
   const HAS_READ = "leafline.share.hasRead";
 
   if (can.readWindow) watchSight();
-  let { slim = false }: { /** One line, for a page whose results need the height. */ slim?: boolean } = $props();
+  let {
+    slim = false,
+    invite = true,
+  }: {
+    /** One line, for a page whose results need the height. */
+    slim?: boolean;
+    /** Off where the page already asks for the share itself (the Get started checklist). */
+    invite?: boolean;
+  } = $props();
 
   const s = $derived(shareState());
 
@@ -72,7 +80,7 @@
 
   const shown = $derived(
     can.readWindow &&
-      ((s.tone === "off" && !notNow && (!hasRead || screenHdr.on)) ||
+      ((s.tone === "off" && invite && !notNow && (!hasRead || screenHdr.on)) ||
         s.tone === "picking" ||
         s.tone === "failed" ||
         (s.tone === "stuck" && stuckLong) ||

@@ -16,9 +16,12 @@
 
   import type { Tab } from "./tabs";
   import Welcome from "./Welcome.svelte";
+  import GetStarted from "$lib/components/desk/GetStarted.svelte";
+  import { started } from "$lib/getStarted.svelte";
+  import { openPlanner } from "$lib/nav.svelte";
   import TypedSessionCard from "$lib/components/TypedSessionCard.svelte";
   import ReadWindowCard from "$lib/components/ReadWindowCard.svelte";
-  import { can } from "$lib/platform";
+  import { can, isWeb } from "$lib/platform";
   import { live } from "$lib/readings.svelte";
   import { untrack } from "svelte";
 
@@ -136,6 +139,7 @@
 </script>
 
 <div class="now" class:desk>
+  {#if isWeb && !desk && can.readWindow && !started.dismissed}<GetStarted onplanner={() => openPlanner()} />{/if}
   <!-- The website reads the game only from a window the player shares with it. -->
   {#if can.readWindow && !desk}<ReadWindowCard compact />{/if}
   {#if desk}

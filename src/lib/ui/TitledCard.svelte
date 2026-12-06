@@ -11,6 +11,7 @@
     more = null,
     onmore,
     aside,
+    mark,
     children,
     class: extra = "",
   }: {
@@ -23,6 +24,8 @@
     onmore?: () => void;
     /** Instead of the link: something quiet on the right. */
     aside?: Snippet;
+    /** Beside the title: how fresh what the card shows is (ReadMark). */
+    mark?: Snippet;
     children: Snippet;
     class?: string;
   } = $props();
@@ -34,6 +37,7 @@
   <header class="t">
     <span class="badge-ic {tone}" aria-hidden="true"><Icon size={17} /></span>
     <h2>{title}</h2>
+    {@render mark?.()}
     {#if aside}<span class="aside">{@render aside()}</span>{:else if more && onmore}<button class="more" onclick={onmore}>{more}<ChevronRight size={15} /></button>{/if}
   </header>
   {@render children()}

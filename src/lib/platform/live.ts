@@ -8,6 +8,7 @@
 // this PC.
 
 import { base } from "$lib/base";
+import { noteReads, type WindowPart } from "$lib/readNotes.svelte";
 import { page } from "$app/state";
 import type { Analysis, LiveStatus, QuickSlotUse, SessionSummary, SessionTurn, Sight } from "../types";
 import { emit, listen } from "./bus";
@@ -430,6 +431,22 @@ function onWorker({ data }: MessageEvent<FromLive>) {
   }
 }
 
+/** Which windows these reads came from, for the page's reading marks and the checklist. */
+function noteWindows(reads: WindowReads) {
+  const character = reads.character as { name?: string | null; windows?: { stats?: unknown; skills?: unknown; detail?: unknown } } | undefined;
+  if (character) {
+    const parts: WindowPart[] = [];
+    if (character.windows?.stats || character.windows?.detail) parts.push("stat");
+    if (character.windows?.skills) parts.push("skills");
+    noteReads(parts, character.name);
+  }
+  const bag = reads.bag as { tab?: string | null; character?: string | null } | undefined;
+  if (bag?.tab) noteReads([`bag:${bag.tab}` as WindowPart], bag.character);
+  if (reads.worn) noteReads(["equip"], reads.worn.character);
+  if (reads.questLog) noteReads(["quests"], reads.questLog.name);
+  if (reads.look) noteReads(["look"], reads.look.name);
+}
+
 // Carry out each Desk bag check in capture order, even when its pictures take longer to load.
 let bagChecks = Promise.resolve();
 
@@ -447,6 +464,7 @@ async function keepWindows(reads: WindowReads) {
       console.error(`Couldn't keep the ${what}:`, err);
     }
   };
+  noteWindows(reads);
   const desk = page.route.id === "/desk";
   const readBag = async (bag: NonNullable<WindowReads["bag"]>) =>
     run("bag check", "check_bag", { bag, ...(await fetchBagPictures({ bag })) });

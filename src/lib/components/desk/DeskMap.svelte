@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ReadMark from "$lib/ui/ReadMark.svelte";
   import { websiteDesk } from "$lib/website/desk.svelte";
   // The desk view's map card on Now: the map you're on, its picture, the level of what lives there,
   // its monsters and their drops as pictures with names, and the ways out. Everything opens its own
@@ -141,6 +142,7 @@
 </script>
 
 <TitledCard title={webDesk ? "Current map" : "This map"} icon={MapPin} tone="violet" more={webDesk ? "Inspect" : "Map"} onmore={() => ongo(card?.map.id)}>
+  {#snippet mark()}<ReadMark part="map" compact />{/snippet}
   {#if card}
     {#snippet placed(name: string)}
       <!-- On the website the region and street open the list of their maps. -->

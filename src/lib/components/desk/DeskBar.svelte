@@ -1,4 +1,6 @@
 <script lang="ts">
+  import ReadMark from "$lib/ui/ReadMark.svelte";
+  import { flash } from "$lib/flash";
   import { websiteDesk } from "$lib/website/desk.svelte";
   // The desk view's player bar, over every view: who you are and whether Leafline is reading (on
   // the website, the Share button on the top row says that), how far through the level and when
@@ -127,7 +129,7 @@
           {#if !can.readWindow}<span class="status {status.tone}" use:tip={status.tip}><span class="dot" aria-hidden="true"></span>{status.text}</span>{/if}
         </div>
       {/if}
-      <div class="sub" class:stale={who.seenAt != null} use:tip={seenTip}>
+      <div class="sub" class:stale={who.seenAt != null} use:tip={seenTip} use:flash={[name, level]}>
         {#if level != null}Lv {level}{job ? ` ${job}` : ""}{:else}Level not read yet{/if}
       </div>
       <!-- The map on a line of its own, whole: it wraps rather than being cut off. -->
@@ -142,8 +144,8 @@
   <div class="cell level">
     {#if webDesk}
       <div class="level-row" class:stale={who.percent.at != null}>
-        <span class="label">EXP</span>
-        <span class="num pct" class:dim={!reading}>{percent != null ? `${percent.toFixed(percent >= 100 ? 0 : 1)}%` : "—"}</span>
+        <span class="label">EXP <ReadMark part="hud" compact /></span>
+        <span class="num pct" class:dim={!reading} use:flash={[name, percent]}>{percent != null ? `${percent.toFixed(percent >= 100 ? 0 : 1)}%` : "—"}</span>
       </div>
       <div class="track" aria-hidden="true"><span class:dim={!reading} style:width="{Math.max(0, Math.min(100, percent ?? 0))}%"></span></div>
       {#if points != null}

@@ -2,7 +2,9 @@
   // The build plan's part of the Character tab: what the plan says at the character's level. It
   // moves on with the level, and catches up with what was really spent whenever the stat and
   // skill windows are read. The level itself is shown once, in the character's header above.
-  import { can } from "$lib/platform";
+  import ReadMark from "$lib/ui/ReadMark.svelte";
+  import { lastRead } from "$lib/gameReads.svelte";
+  import { can, isWeb } from "$lib/platform";
   import { clipped, tip } from "$lib/tip.svelte";
   import Pic from "$lib/ui/Pic.svelte";
   import Ref from "$lib/components/Ref.svelte";
@@ -481,12 +483,14 @@
 {/snippet}
 
 {#snippet skillsView()}
+  <!-- Skills kept from before reads were noted have no date: no mark then, rather than "never". -->
+  {#if isWeb && (!skillsRead || lastRead("skills") != null)}<div class="skills-mark"><ReadMark part="skills" hint={!skillsRead} /></div>{/if}
   {#if !skillsRead}
     <p class="quiet-line">Not read yet. Open your Skill window in the game and Leafline reads it, or press Read stats.</p>
   {/if}
   {#each skillGroups as group (group.title)}
     <h4 class="sub skill-group">{group.title}<span class="count tabular">{skillsRead ? group.spent : "—"} / {group.total} points spent</span></h4>
-    <ul class="skills">
+    <ul class="skills" class:unread={isWeb && !skillsRead}>
       {#each group.rows as skill (skill.id)}
         {@const max = skill.max ?? Math.max(skill.goal, skill.level, 1)}
         {@const done = isMaxed(skill)}
@@ -1002,6 +1006,15 @@
 {/if}
 
 <style>
+  .skills.unread {
+    opacity: 0.6;
+  }
+
+  .skills-mark {
+    display: flex;
+    margin-bottom: var(--space-1-5);
+  }
+
   /* The desk view's Me page: two columns that stack on their own, so a tall card leaves no hole. */
   .me-frame {
     container-type: inline-size;
