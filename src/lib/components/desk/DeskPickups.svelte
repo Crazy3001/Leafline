@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Coins, PackageOpen, ShoppingBag } from "@lucide/svelte";
   import PickupWhere from "$lib/components/PickupWhere.svelte";
+  import CommunityOffer from "$lib/components/community/CommunityOffer.svelte";
   import Ref from "$lib/components/Ref.svelte";
   import { formatNumber, formatTimeOfDay, sessionCoverage } from "$lib/format";
   import { clearMark, markOf, setMark, sinceMark } from "$lib/pickupMark.svelte";
@@ -32,6 +33,7 @@
 
 <TitledCard title="Session pickups" icon={ShoppingBag} more="Session details" onmore={ongo}>
   {#if loot?.watched && shown}
+    <CommunityOffer />
     {#if cover || mark}
       <p class="cover">
         {#if mark}Since {formatTimeOfDay(mark.at / 1000)}{:else if cover}{cover.line}{/if}

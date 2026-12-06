@@ -7,6 +7,7 @@
 
   import Card from "./Card.svelte";
   import MonsterDropList from "./monster/MonsterDropList.svelte";
+  import CommunityDrops from "$lib/components/community/CommunityDrops.svelte";
   import YourFight from "./monster/YourFight.svelte";
   import PlaceList from "./map/PlaceList.svelte";
   import Section from "./map/Section.svelte";
@@ -229,6 +230,10 @@
           ><ExternalLink size={11} />Drops on MeowDB</button
         >
       </div>
+    </Section>
+
+    <Section title="Community drops">
+      <CommunityDrops kind="monster" id={sheet.id} name={sheet.name} drops={sheet.drops} />
     </Section>
 
     {#if sheet.quests.length && !compact}

@@ -1560,6 +1560,9 @@ export interface LootSummary {
   recent?: PickupEntry[];
   /** Items by the map they were picked up on. Missing from older builds. */
   byMap?: MapLoot[];
+  /** Of `byMap`, those picked up soon after a kill on the same map: what community drop
+   *  sharing sends. Missing from older builds. */
+  afterKill?: MapLoot[];
 }
 
 /** How many of one item were picked up on one map. */

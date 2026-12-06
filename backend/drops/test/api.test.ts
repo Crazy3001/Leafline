@@ -33,7 +33,7 @@ const fetchStub = vi.fn(async (input: RequestInfo | URL, init?: RequestInit): Pr
   if (url === 'https://discord.com/api/users/@me') return Response.json({ id: '555000555' });
   if (url === 'https://ref.test/monsters.json') {
     return Response.json([
-      { id: MOB_A, spawns: [{ map_id: MAP_A, count: 5 }] },
+      { id: MOB_A, exp: 20, spawns: [{ map_id: MAP_A, count: 5 }] },
       { id: MOB_B, spawns: [{ map_id: MAP_B, count: 5 }] },
     ]);
   }
@@ -339,6 +339,61 @@ describe('desktop sign-in', () => {
   it('says plainly when a provider is not set up', async () => {
     const challenge = await sha256Base64url(verifier);
     expect((await call('GET', `/auth/google/start?return_to=${encodeURIComponent('http://127.0.0.1:53111/x')}&state=app-state-1&challenge=${challenge}`)).status).toBe(503);
+  });
+});
+
+describe('training rates', () => {
+  const stretch = (extra: Record<string, unknown> = {}) => ({
+    levelBand: 30,
+    party: false,
+    job: 'thief',
+    activeMinutes: 30,
+    exp: 200 * 20,
+    mesos: 6000,
+    kills: 200,
+    ...extra,
+  });
+  const withRates = (n: number, rates: unknown[]) => session(n, [], { maps: [{ mapId: MAP_A, kills: 200, items: [], rates }] });
+  const rates = async () => ((await call('GET', `/v1/totals/maps/${MAP_A}`)).body as { rates: Record<string, unknown>[] }).rates;
+
+  it('shows a band only once 3 reporters are in it, as a middle value and range', async () => {
+    await post(withRates(1, [stretch({ exp: 3000, mesos: 5000 })]), '198.51.100.1');
+    await post(withRates(2, [stretch({ exp: 4000, mesos: 6000 })]), '198.51.100.2');
+    await buildTotals(env);
+    expect(await rates()).toEqual([]);
+    await post(withRates(3, [stretch({ exp: 5000, mesos: 7000 })]), '198.51.100.3');
+    await buildTotals(env);
+    const [band] = await rates();
+    expect(band).toMatchObject({
+      levelBand: 30,
+      party: false,
+      reporters: 3,
+      expPerHour: { mid: 8000, low: 7000, high: 9000 },
+      killsPerHour: { mid: 400, low: 400, high: 400 },
+      mesosPerKill: { overall: 30, sessions: { mid: 30, low: 27.5, high: 32.5 } },
+    });
+    expect(JSON.stringify(band)).not.toMatch(/thief|job/);
+  });
+
+  it('keeps solo and party apart, with no kills or mesos per kill for a party', async () => {
+    for (const n of [1, 2, 3]) {
+      await post(withRates(n, [stretch({ party: true, kills: null })]), `198.51.100.${n}`);
+    }
+    await buildTotals(env);
+    const [band] = await rates();
+    expect(band).toMatchObject({ party: true, killsPerHour: null, mesosPerKill: null });
+  });
+
+  it("throws out EXP the map's monsters couldn't give", async () => {
+    await post(withRates(1, [stretch({ exp: 200 * 20 * 5 })]), '198.51.100.1');
+    const row = await d1.prepare('SELECT status, reject_reason FROM map_reports').first<{ status: string; reject_reason: string }>();
+    expect(row).toEqual({ status: 'rejected', reject_reason: "more EXP than the map's monsters could give" });
+  });
+
+  it('refuses fields it does not know and exact levels', async () => {
+    expect((await post(withRates(1, [stretch({ level: 33 })]))).status).toBe(400);
+    expect((await post(withRates(1, [stretch({ levelBand: 33 })]))).status).toBe(400);
+    expect((await post(withRates(1, [stretch({ job: 'Night Lord' })]))).status).toBe(400);
   });
 });
 

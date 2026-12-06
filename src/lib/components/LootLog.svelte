@@ -7,6 +7,10 @@
 
   import { backend } from "$lib/api";
   import PickupWhere from "$lib/components/PickupWhere.svelte";
+  import CommunityOffer from "$lib/components/community/CommunityOffer.svelte";
+  import ReportPicker from "$lib/components/community/ReportPicker.svelte";
+  import { community } from "$lib/communityShare.svelte";
+  import { mapMonsters } from "$lib/pickupSource.svelte";
   import Ref from "$lib/components/Ref.svelte";
   import { formatCompact, formatDuration, formatNumber, formatTimeOfDay } from "$lib/format";
   import { lootPerHour, lootValue, valued, wantPrices } from "$lib/loot.svelte";
@@ -67,6 +71,20 @@
   const recent = $derived(loot && "recent" in loot ? (loot.recent ?? []) : []);
   const FEW = 8;
   let allRecent = $state(false);
+  /** The pickup whose "Which monster?" is open, and that map's monsters once looked up. */
+  let asking = $state<string | null>(null);
+  let askPlace = $state<{ mapId: number; mobs: { id: number; name: string }[] } | null | undefined>(undefined);
+  const entryKey = (entry: { at: number; id: number; map: string | null }) => `${entry.at}:${entry.id}:${entry.map}`;
+  function ask(entry: { at: number; id: number; map: string | null }) {
+    const key = entryKey(entry);
+    if (asking === key) {
+      asking = null;
+      return;
+    }
+    asking = key;
+    askPlace = undefined;
+    if (entry.map) void mapMonsters(entry.map).then((found) => asking === key && (askPlace = found));
+  }
   const shownRecent = $derived(allRecent ? recent : recent.slice(0, FEW));
 
   async function exportCsv() {
@@ -157,6 +175,7 @@
         {/if}
         {#if recent.length}
           <div class="recent">
+            <CommunityOffer />
             <h4>Picked up</h4>
             <ul>
               {#each shownRecent as entry (`${entry.at}:${entry.id}:${entry.map}`)}
@@ -165,7 +184,21 @@
                   <span class="what">
                     <span class="item"><Ref kind="item" id={entry.id} name={entry.name} />{#if entry.count > 1}<span class="count tabular">×{formatNumber(entry.count)}</span>{/if}</span>
                     {#if entry.map}<PickupWhere {entry} time={false} />{/if}
+                    {#if asking === entryKey(entry)}
+                      <ReportPicker
+                        pick="monster"
+                        item={{ id: entry.id, name: entry.name }}
+                        mapId={askPlace?.mapId ?? null}
+                        first={askPlace?.mobs.map((m) => ({ id: m.id, name: m.name })) ?? []}
+                        search={false}
+                        loading={askPlace === undefined}
+                        onclose={() => (asking = null)}
+                      />
+                    {/if}
                   </span>
+                  {#if community.token && entry.map}
+                    <button type="button" class="link which" aria-expanded={asking === entryKey(entry)} onclick={() => ask(entry)}>Which monster?</button>
+                  {/if}
                 </li>
               {/each}
             </ul>
@@ -352,6 +385,16 @@
     padding: var(--space-0-5) 0;
     border-top: 1px solid var(--border);
     font-size: var(--text-md);
+  }
+
+  .which {
+    flex: none;
+    margin-left: auto;
+    font-size: var(--text-xs);
+  }
+
+  .what {
+    flex: 1;
   }
 
   .when {

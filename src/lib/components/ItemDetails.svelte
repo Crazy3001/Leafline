@@ -7,6 +7,7 @@
   import ItemCraftingView from "./item/ItemCrafting.svelte";
   import ItemSources from "./item/ItemSources.svelte";
   import ScrollOdds from "./item/ScrollOdds.svelte";
+  import ItemReport from "./community/ItemReport.svelte";
   import Section from "./map/Section.svelte";
   import { backend } from "$lib/api";
   import { buildState, watchBuilds } from "$lib/builds.svelte";
@@ -224,6 +225,7 @@
       <p class="note"><span class="spin"><LoaderCircle size={13} /></span> Looking it up…</p>
     {/if}
     <ItemCraftingView id={shown.id} part="made" />
+    <ItemReport item={{ id: shown.id, name: shown.name }} />
   </Section>
 
   {#if shown.kind === "scroll" && shown.scroll}

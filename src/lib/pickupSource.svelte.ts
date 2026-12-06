@@ -56,3 +56,24 @@ export function droppers(map: string | null, item: string): MobRow[] {
   }
   return known[map]?.[fold(item)] ?? [];
 }
+
+const places = new Map<string, Promise<{ mapId: number; mobs: MobRow[] } | null>>();
+
+/** The map labelled `label` ("Street : Name") and its monsters, the most common first; null when
+ *  the map data can't name it for sure. Asked once per label. */
+export function mapMonsters(label: string): Promise<{ mapId: number; mobs: MobRow[] } | null> {
+  let found = places.get(label);
+  if (!found) {
+    const at = label.indexOf(" : ");
+    found = backend
+      .findMap(mapName(label), at >= 0 ? label.slice(0, at) : null, null)
+      .then((match) =>
+        match && match.score >= 0.85 ? { mapId: match.card.map.id, mobs: [...match.card.mobs].sort((a, b) => b.count - a.count) } : null,
+      )
+      .catch(() => null);
+    places.set(label, found);
+    // An answer of nothing (data not downloaded yet) is asked again next time.
+    void found.then((value) => value || places.delete(label));
+  }
+  return found;
+}

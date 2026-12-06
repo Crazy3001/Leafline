@@ -1,5 +1,5 @@
-// Typed client for the community drop lists backend (backend/drops). A stub for now: nothing in the
-// app or website calls it yet. The UI and the opt-in come in later sessions.
+// Typed client for the community drop lists backend (backend/drops). The opt-in, the send queue and
+// sign-in live in communityShare.svelte.ts; the pages read totals through it too.
 //
 // Sharing must stay off until the player turns it on, and the Privacy page (Settings #privacy) must say
 // what it sends before it does. Reading the public totals sends nothing about the player.
@@ -12,6 +12,18 @@
 
 /** Where the Worker answers. For local `wrangler dev`, use http://127.0.0.1:8787. */
 export const DROPS_API = 'https://leafline-drops.leaflinemsc.workers.dev';
+
+/**
+ * The address calls go to: the live Worker, or in a dev build a local `wrangler dev` named by
+ * localStorage `leafline.drops.api` (http://127.0.0.1:8787).
+ */
+export function dropsApi(): string {
+  if (import.meta.env.DEV && typeof localStorage !== 'undefined') {
+    const local = localStorage.getItem('leafline.drops.api');
+    if (local?.startsWith('http://127.0.0.1:')) return local;
+  }
+  return DROPS_API;
+}
 
 /** Show this wherever the community totals are shown. */
 export const DROPS_ATTRIBUTION = 'Leafline community drop reports, CC BY-SA 4.0';
@@ -27,10 +39,30 @@ export interface MapSessionItem {
   count: number;
 }
 
+export const JOB_BRANCHES = ['beginner', 'warrior', 'magician', 'bowman', 'thief', 'pirate'] as const;
+export type JobBranch = (typeof JOB_BRANCHES)[number];
+
+/**
+ * One stretch of training on a map at one level band, solo or in a party, with one job branch: at
+ * least 10 active minutes. Quest EXP is never in `exp`. `kills` is null in a party, where the app
+ * can't tell whose kill it was.
+ */
+export interface RateStretch {
+  /** The band's lowest level: 1 (levels 1–4), then 5, 10, 15, … (5 levels wide). */
+  levelBand: number;
+  party: boolean;
+  job: JobBranch | null;
+  activeMinutes: number;
+  exp: number;
+  mesos: number;
+  kills: number | null;
+}
+
 export interface MapSessionMap {
   mapId: number;
   kills: number;
   items: MapSessionItem[];
+  rates?: RateStretch[];
 }
 
 /** One play session, sent once when it ends. Repeats of the same sessionId count once. */
@@ -84,12 +116,34 @@ interface PublishedHeader {
   attribution?: string;
 }
 
+/** A middle value and the range most players fall in (the middle half). */
+export interface Spread {
+  mid: number;
+  low: number;
+  high: number;
+}
+
+/** Training rates for one level band on a map, solo or party: shown only with 3+ reporters. */
+export interface BandRates {
+  levelBand: number;
+  party: boolean;
+  reporters: number;
+  sessions: number;
+  expPerHour: Spread;
+  mesosPerHour: Spread;
+  /** Solo only. */
+  killsPerHour: Spread | null;
+  /** Solo only: total mesos over total kills, and the spread of each session's own average. */
+  mesosPerKill: { overall: number; sessions: Spread } | null;
+}
+
 export interface MapTotals extends PublishedHeader {
   kind: 'map';
   sessions?: number;
   reporters?: number;
   kills?: number;
   items: MapItemTotal[];
+  rates?: BandRates[];
 }
 
 export interface MonsterTotals extends PublishedHeader {
@@ -113,7 +167,7 @@ export class DropsApiError extends Error {
   }
 }
 
-async function call<T>(path: string, init: RequestInit = {}, token?: string, base = DROPS_API): Promise<T> {
+async function call<T>(path: string, init: RequestInit = {}, token?: string, base = dropsApi()): Promise<T> {
   const headers = new Headers(init.headers);
   if (init.body) headers.set('Content-Type', 'application/json');
   if (token) headers.set('Authorization', `Bearer ${token}`);
@@ -185,13 +239,18 @@ export async function newSignIn(): Promise<SignInStart> {
   return { verifier, challenge: base64url(digest), state: randomUrlSafe(16) };
 }
 
-export function signInUrl(provider: 'discord' | 'google', returnTo: string, start: SignInStart, base = DROPS_API): string {
+export function signInUrl(provider: 'discord' | 'google', returnTo: string, start: SignInStart, base = dropsApi()): string {
   const q = new URLSearchParams({ return_to: returnTo, state: start.state, challenge: start.challenge });
   return `${base}/auth/${provider}/start?${q}`;
 }
 
 export async function exchangeCode(code: string, verifier: string): Promise<string> {
   return (await call<{ token: string }>('/auth/exchange', { method: 'POST', body: JSON.stringify({ code, verifier }) })).token;
+}
+
+/** Who the token belongs to; a 401 when it has run out or was signed out. */
+export function whoAmI(token: string): Promise<{ id: string; provider: 'discord' | 'google' }> {
+  return call('/auth/me', {}, token);
 }
 
 export function signOut(token: string): Promise<{ ok: true }> {

@@ -10,6 +10,7 @@
   import { followTheme } from "$lib/ui/theme.svelte";
   import { watchWorn } from "$lib/builds.svelte";
   import { watchMapData } from "$lib/mapdata.svelte";
+  import { finishWebSignIn } from "$lib/communityShare.svelte";
 
   let { children } = $props();
 
@@ -23,6 +24,9 @@
   watchWorn();
   // The website fetches the community data on a first visit (see mapdata.svelte.ts).
   if (__LEAFLINE_WEB__ && !page.route.id?.startsWith("/test/")) watchMapData();
+
+  // Back from the community drop lists' sign-in page with a code to trade.
+  if (__LEAFLINE_WEB__ || import.meta.env.DEV) onMount(() => void finishWebSignIn());
 
   // Records replaced from a file, from this window or another: everything shown is out of date.
   onMount(() => {
