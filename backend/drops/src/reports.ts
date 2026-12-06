@@ -1,0 +1,167 @@
+// The two kinds of report: automatic map sessions and manual monster marks.
+
+import { RATES, accountFrom, ipKey, isBanned, rateLimit, requireAccount, verifyTurnstile } from './guard';
+import { MapPart, checkSession } from './rules';
+import { Env, HttpError, SUBMISSION_LICENCE, dayOf, isCount, isId, json, now, readJson, sha256Hex } from './util';
+
+const MAX_MAPS = 40;
+const MAX_ITEMS_PER_MAP = 200;
+const MAX_KILLS = 1_000_000;
+const MAX_COUNT = 100_000;
+
+function requireLicence(body: Record<string, unknown>) {
+  if (body.licence !== SUBMISSION_LICENCE) {
+    throw new HttpError(400, `reports are published under ${SUBMISSION_LICENCE}; send licence: "${SUBMISSION_LICENCE}" to agree`);
+  }
+}
+
+export interface MapSessionBatch {
+  sessionId: string;
+  clientVersion: string;
+  seconds: number;
+  maps: MapPart[];
+}
+
+/** Validates the shape of a map session batch; throws 400 with what is wrong. */
+export function parseBatch(body: Record<string, unknown>): MapSessionBatch {
+  const { sessionId, clientVersion, seconds, maps } = body;
+  if (typeof sessionId !== 'string' || !/^[A-Za-z0-9_-]{8,64}$/.test(sessionId)) throw new HttpError(400, 'bad sessionId');
+  if (typeof clientVersion !== 'string' || !/^[0-9A-Za-z.+-]{1,32}$/.test(clientVersion)) {
+    throw new HttpError(400, 'bad clientVersion');
+  }
+  if (!isCount(seconds, 10 * 86400)) throw new HttpError(400, 'bad seconds');
+  if (!Array.isArray(maps) || maps.length === 0 || maps.length > MAX_MAPS) throw new HttpError(400, 'bad maps');
+  const seenMaps = new Set<number>();
+  const parts: MapPart[] = maps.map((m) => {
+    if (!m || typeof m !== 'object') throw new HttpError(400, 'bad map entry');
+    const { mapId, kills, items } = m as Record<string, unknown>;
+    if (!isId(mapId) || seenMaps.has(mapId)) throw new HttpError(400, 'bad or repeated mapId');
+    seenMaps.add(mapId);
+    if (!isCount(kills, MAX_KILLS)) throw new HttpError(400, 'bad kills');
+    if (!Array.isArray(items) || items.length > MAX_ITEMS_PER_MAP) throw new HttpError(400, 'bad items');
+    const seenItems = new Set<number>();
+    const list = items.map((i) => {
+      const { itemId, count } = (i ?? {}) as Record<string, unknown>;
+      if (!isId(itemId) || seenItems.has(itemId)) throw new HttpError(400, 'bad or repeated itemId');
+      seenItems.add(itemId);
+      if (!isCount(count, MAX_COUNT) || count === 0) throw new HttpError(400, 'bad count');
+      return { itemId, count };
+    });
+    return { mapId, kills, items: list };
+  });
+  return { sessionId, clientVersion, seconds, maps: parts };
+}
+
+/**
+ * POST /v1/map-sessions: one shared session, sent once when it ends.
+ * Signed in: a bearer token. Anonymous: `installSecret` (random, kept by the app) and a
+ * Turnstile token. The answer is the same whether the session counted or was thrown out,
+ * so the rules can't be probed.
+ */
+export async function postMapSession(request: Request, env: Env): Promise<Response> {
+  await rateLimit(env, await ipKey(request, env), RATES.mapSessionPerIp);
+  const body = await readJson(request);
+  requireLicence(body);
+  const batch = parseBatch(body);
+  const t = now();
+
+  let reporter: string;
+  const account = await accountFrom(request, env);
+  if (account) {
+    if (await isBanned(env, 'account', String(account.id))) throw new HttpError(403, 'this account may not report');
+    await rateLimit(env, `acct-map:${account.id}`, RATES.mapSessionPerAccount);
+    reporter = `a:${account.id}`;
+  } else {
+    const secret = body.installSecret;
+    if (typeof secret !== 'string' || !/^[A-Za-z0-9_-]{32,128}$/.test(secret)) {
+      throw new HttpError(401, 'sign in, or send installSecret with a Turnstile token');
+    }
+    if (!(await verifyTurnstile(env, body.turnstileToken, request))) throw new HttpError(403, 'Turnstile check failed');
+    const installId = await sha256Hex(secret);
+    if (await isBanned(env, 'install', installId)) throw new HttpError(403, 'this install may not report');
+    await rateLimit(env, `inst-map:${installId}`, RATES.mapSessionPerInstall);
+    await env.DB.prepare(
+      `INSERT INTO installs (id, created_at, last_seen_at) VALUES (?1, ?2, ?2)
+       ON CONFLICT (id) DO UPDATE SET last_seen_at = ?2`,
+    )
+      .bind(installId, t)
+      .run();
+    reporter = `i:${installId}`;
+  }
+
+  const verdict = checkSession(batch.seconds, batch.maps);
+  const status = verdict.ok ? 'ok' : 'rejected';
+  const reason = verdict.ok ? null : verdict.reason;
+  const day = dayOf(t);
+  let stored = 0;
+  for (const part of batch.maps) {
+    const row = await env.DB.prepare(
+      `INSERT INTO map_reports (reporter, session_key, map_id, kills, seconds, client_version, received_at, day, status, reject_reason)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+       ON CONFLICT (reporter, session_key, map_id) DO NOTHING
+       RETURNING id`,
+    )
+      .bind(reporter, batch.sessionId, part.mapId, part.kills, batch.seconds, batch.clientVersion, t, day, status, reason)
+      .first<{ id: number }>();
+    if (!row) continue; // already sent: once per session
+    stored++;
+    if (status === 'ok' && part.items.length > 0) {
+      await env.DB.batch(
+        part.items.map((i) =>
+          env.DB.prepare('INSERT INTO map_report_items (report_id, item_id, count) VALUES (?1, ?2, ?3)').bind(
+            row.id,
+            i.itemId,
+            i.count,
+          ),
+        ),
+      );
+    }
+  }
+  return json({ received: true, duplicate: stored === 0 });
+}
+
+/** PUT /v1/monster-reports: set (or update) the account's mark on a monster+item pair. */
+export async function putMonsterReport(request: Request, env: Env): Promise<Response> {
+  const account = await requireAccount(request, env);
+  await rateLimit(env, `acct-mon:${account.id}`, RATES.monsterReportPerAccount);
+  const body = await readJson(request, 4096);
+  requireLicence(body);
+  const { monsterId, itemId } = body;
+  const mapId = body.mapId ?? null;
+  if (!isId(monsterId) || !isId(itemId)) throw new HttpError(400, 'bad monsterId or itemId');
+  if (mapId !== null && !isId(mapId)) throw new HttpError(400, 'bad mapId');
+  const t = now();
+  await env.DB.prepare(
+    `INSERT INTO monster_reports (account_id, monster_id, item_id, map_id, created_at, day)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+     ON CONFLICT (account_id, monster_id, item_id) DO UPDATE SET map_id = excluded.map_id`,
+  )
+    .bind(account.id, monsterId, itemId, mapId, t, dayOf(t))
+    .run();
+  return json({ ok: true, monsterId, itemId, mapId });
+}
+
+/** DELETE /v1/monster-reports?monsterId=&itemId=: take the mark back. */
+export async function deleteMonsterReport(request: Request, env: Env, url: URL): Promise<Response> {
+  const account = await requireAccount(request, env);
+  await rateLimit(env, `acct-mon:${account.id}`, RATES.monsterReportPerAccount);
+  const monsterId = Number(url.searchParams.get('monsterId'));
+  const itemId = Number(url.searchParams.get('itemId'));
+  if (!isId(monsterId) || !isId(itemId)) throw new HttpError(400, 'bad monsterId or itemId');
+  const res = await env.DB.prepare('DELETE FROM monster_reports WHERE account_id = ?1 AND monster_id = ?2 AND item_id = ?3')
+    .bind(account.id, monsterId, itemId)
+    .run();
+  return json({ ok: true, removed: (res.meta?.changes ?? 0) > 0 });
+}
+
+/** GET /v1/monster-reports/mine: the account's own marks, so the app can show them as set. */
+export async function myMonsterReports(request: Request, env: Env): Promise<Response> {
+  const account = await requireAccount(request, env);
+  const { results } = await env.DB.prepare(
+    `SELECT monster_id AS monsterId, item_id AS itemId, map_id AS mapId, day
+     FROM monster_reports WHERE account_id = ?1 ORDER BY created_at DESC LIMIT 2000`,
+  )
+    .bind(account.id)
+    .all();
+  return json({ reports: results });
+}

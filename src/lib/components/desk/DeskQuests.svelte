@@ -2,6 +2,8 @@
   // The desk view's quest card on Now: the quests the Quest Helper tracks that still have something
   // to do, then those followed by hand, each with its first step and how far along it is. Finished
   // ones are Next up's to say.
+  import ReadMark from "$lib/ui/ReadMark.svelte";
+  import { flash } from "$lib/flash";
   import { Flag } from "@lucide/svelte";
 
   import { objectiveProgress, questTitle } from "$lib/format";
@@ -63,6 +65,7 @@
 </script>
 
 <TitledCard title="Tracked quests" tone="rose" icon={Flag} more="Quest list" onmore={ongo}>
+  {#snippet mark()}<ReadMark part="questHelper" compact />{/snippet}
   {#if rows.length}
     {#if stopped}<p class="asof">Not reading now: counts as last read{live.readAt != null ? ` ${ago(live.readAt)}` : ""}.</p>{/if}
     <ul class="rows" class:stopped>
@@ -71,7 +74,7 @@
           <div class="top">
             <span class="name">{r.title}</span>
             {#if r.tag}<span class="badge">{r.tag}</span>{/if}
-            {#if r.current != null}<span class="count num">{r.current}<span class="of"> / {r.required}</span></span>{/if}
+            {#if r.current != null}<span class="count num" use:flash={[r.key, r.current]}>{r.current}<span class="of"> / {r.required}</span></span>{/if}
           </div>
           <div class="line">{r.line}</div>
           {#if r.current != null}

@@ -1,4 +1,8 @@
 <script lang="ts">
+  import ReadMark from "$lib/ui/ReadMark.svelte";
+  import { flash } from "$lib/flash";
+  import GhostSlots from "$lib/ui/GhostSlots.svelte";
+  import { isWeb } from "$lib/platform";
   import { CircleHelp, ScanLine, Shirt } from "@lucide/svelte";
   import Card from "../Card.svelte";
   import Ref from "../Ref.svelte";
@@ -117,13 +121,13 @@
   {#if check?.problem}<p class="hint warning" role="status">{check.problem}</p>{/if}
   {#if check || outfit}
     <div class="equipment">
-      <ol class="window" aria-label="Equipment window" onpointerleave={() => (hovered = null)}>
+      <ol class="window" class:unread={isWeb && !check} aria-label="Equipment window" onpointerleave={() => (hovered = null)}>
         {#each slots as s (s.slot)}
           <li class="cell" style:grid-column={s.col} style:grid-row={s.row}>
             {#if !s.filled && !s.gear}
               <span class="empty-cell" aria-label={`${s.label}, nothing worn`}><span class="slot-name">{s.label}</span></span>
             {:else}
-              <button class:active={active?.slot === s.slot} class:read={s.seen} class:vacant={!s.filled}
+              <button use:flash={[characters.active, s.name]} class:active={active?.slot === s.slot} class:read={s.seen} class:vacant={!s.filled}
                 aria-label={`${s.label}: ${s.filled ? (s.name ?? "Unrecognized item") : "nothing worn"}${s.gear?.next ? ", the plan has a next piece" : ""}`}
                 aria-pressed={picked === s.slot}
                 onpointerenter={() => (hovered = s.slot)}
@@ -198,23 +202,31 @@
     </div>
     <p class="footnote">{check ? "" : "Open your Equipment window (Equip tab) in game and hold it still to fill this in. "}Rings, pendant, face and eye slots aren’t read yet.</p>
   {:else}
+    {#if isWeb}<GhostSlots count={10} columns={5} />{/if}
     <p class="hint">Open your Equipment window (Equip tab) in game and hold it still. Leafline fills in what you wear and keeps your build in step.</p>
   {/if}
 {/snippet}
 
 {#if bare}
-  {#if check}<p class="muted age">Read {ago(check.at)} <ReadAgain window="worn" ondone={() => (read = null)} /></p>{/if}
+  {#if check || isWeb}<p class="muted age">{#if isWeb}<ReadMark part="equip" at={check?.at} hint />{:else if check}Read {ago(check.at)}{/if} {#if check}<ReadAgain window="worn" ondone={() => (read = null)} />{/if}</p>{/if}
   {@render body()}
 {:else}
   <Card title="Equipment">
     {#snippet aside()}
-      {#if check}<span class="muted">Read {ago(check.at)}</span> <ReadAgain window="worn" ondone={() => (read = null)} />{/if}
+      {#if isWeb}<ReadMark part="equip" at={check?.at} />{:else if check}<span class="muted">Read {ago(check.at)}</span>{/if}
+      {#if check}<ReadAgain window="worn" ondone={() => (read = null)} />{/if}
     {/snippet}
     {@render body()}
   </Card>
 {/if}
 
 <style>
+  /* Not read from the game yet: what shows is the build's, greyed. */
+  .window.unread {
+    filter: grayscale(1);
+    opacity: 0.65;
+  }
+
   .equipment {
     display: flex;
     flex-wrap: wrap;

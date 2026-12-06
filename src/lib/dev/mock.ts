@@ -58,6 +58,7 @@ import type {
   SessionSummary,
   Sight,
 } from "../types";
+import { noteReads, type WindowPart } from "../readNotes.svelte";
 import type { BuffRow, PlayerDamage, SessionTurn, SkillEffects, StatSheet, StatsView } from "../types";
 import sample from "./sample-analysis.json";
 import {
@@ -784,7 +785,8 @@ function changeNav(next: NavState): NavState {
  * `login("Fernwick")` reads the game as another character, as after logging in on them,
  * `picture({ still: true, statusBar: false })` makes the picture a bad one (`picture({})` mends it),
  * `live({ state: "failed", message: "…" })` sets where live reading stands,
- * `turn("break")` starts a new session as a break would, `session({...})` changes the session.
+ * `turn("break")` starts a new session as a break would, `session({...})` changes the session,
+ * `read("equip", "bag:use")` notes those game windows as just read.
  */
 let liveAnalysis: Analysis = sampleAnalysis;
 function emitAnalysis(change: Partial<Analysis>) {
@@ -793,6 +795,9 @@ function emitAnalysis(change: Partial<Analysis>) {
 }
 if (typeof window !== "undefined") {
   (window as unknown as { __leafline: object }).__leafline = {
+    read(...parts: WindowPart[]) {
+      noteReads(parts);
+    },
     walk(name: string | null) {
       const map = name == null ? null : { street: "Fern Road", name, collapsed: false, rect: { x: 0, y: 0, w: 100, h: 20 }, twin: null };
       emitAnalysis({ map });
