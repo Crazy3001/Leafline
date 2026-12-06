@@ -6,7 +6,7 @@
   // It reads what the overlay reads and follows the overlay's "Go here" trip. A link opens its
   // view here, with a Back button that retraces the links followed.
   import { tip } from "$lib/tip.svelte";
-  import { ArrowLeft, PictureInPicture2, Pin, PinOff } from "@lucide/svelte";
+  import { ArrowLeft, CircleUserRound, CloudCheck, PictureInPicture2, Pin, PinOff } from "@lucide/svelte";
   import { onMount, tick, untrack } from "svelte";
 
   import { backend } from "$lib/api";
@@ -20,6 +20,9 @@
   import DeskToday from "$lib/components/desk/DeskToday.svelte";
   import SessionTurnNotice from "$lib/components/desk/SessionTurnNotice.svelte";
   import DeskBar from "$lib/components/desk/DeskBar.svelte";
+  import AccountDialog from "$lib/components/desk/AccountDialog.svelte";
+  import { account, accountLine } from "$lib/accountBackup.svelte";
+  import { community } from "$lib/communityShare.svelte";
   import DeskSidebar from "$lib/components/desk/DeskSidebar.svelte";
   import DeskTools from "$lib/components/desk/DeskTools.svelte";
   import DeskMap from "$lib/components/desk/DeskMap.svelte";
@@ -98,6 +101,10 @@
 
   let zoom = $state(loadZoom());
   let view = $state<DeskView>(loadView(isWeb));
+  // The website's account: sign in, and the encrypted copy of the records (see AccountDialog).
+  let accountOpen = $state(false);
+  const signedIn = $derived(!!community.token);
+  const accountNeedsYou = $derived(signedIn && (account.phase === "off" || account.phase === "locked" || account.phase === "behind"));
   /** Which page of Train shows. */
   let trainPage = $state<DeskTrain>(loadTrain());
   function pickTrain(page: DeskTrain) {
@@ -467,6 +474,8 @@
   {/if}
 {/snippet}
 
+{#if accountOpen}<AccountDialog onclose={() => (accountOpen = false)} />{/if}
+
 <div class="desk" class:small class:expanded={small && smallExpanded}>
   <DeskSidebar
     {view}
@@ -502,6 +511,14 @@
         <span class="spacer"></span>
       {/if}
       <div class="trail">
+        {#if isWeb}<button
+          class="pill"
+          class:due={accountNeedsYou}
+          aria-label={accountLine()}
+          use:tip={signedIn ? `${accountLine()}. Your account keeps an encrypted copy of your records.` : "Sign in to keep a copy of your records on your account"}
+          onclick={() => (accountOpen = true)}
+          >{#if signedIn}<CloudCheck size={14} />{:else}<CircleUserRound size={14} />{/if}{signedIn ? "Account" : "Sign in"}</button
+        >{/if}
         {#if can.popOut}<button
           class="pill"
           aria-pressed={poppedOut}
@@ -778,6 +795,10 @@
     width: var(--control-h);
     justify-content: center;
     padding: 0;
+  }
+
+  .pill.due {
+    border-color: var(--accent);
   }
 
   .pill:hover {
