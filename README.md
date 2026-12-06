@@ -31,7 +31,7 @@
 - **Where to get it:** every monster players have seen drop it, each with the maps it lives on and a route there, the NPC shops that sell it, the quests that give it, and the recipe that crafts it.
 - **Sell or keep:** open an inventory tab and hold it still, or press your hotkey. Leafline names each item by its picture, says which to keep (a quest you're doing needs it, crafting uses it, your build will wear it, you're tracking it, or it's a supply or scroll), which to check first (gear, items another quest asks for, unknown prices) and which to sell, and what the slots read fetch from an NPC. On the website, scrolling through a tab joins what it reads into one bag.
 - **Tracked items:** star an item to keep it listed with who drops it, the best map to hunt it and a shop when one sells it.
-- **Drop log:** log an item as a drop from a monster on your map, and send it on to MeowDB's community drop lists with one click if you like.
+- **Drop log:** log an item as a drop from a monster on your map, and send it on to MeowDB's community drop lists with one click if you like. You can also share your map pickup counts anonymously (opt-in) to build Leafline's own community drop lists and training rates, shown on each monster and map.
 - **Your own notes** on any item, kept on your PC.
 
 ![Item check: an item hovered in game and Leafline's reading of it, with its stats, requirements, upgrade slots and whether the build can use it](https://github.com/user-attachments/assets/42d09ee0-da2e-4b64-9b6a-22e009952e03)
@@ -77,16 +77,17 @@ Leafline only looks at the game window, the way OBS or Discord capture it, and r
 - It never reads or changes the game's memory, files or network traffic.
 - It never injects into the game or draws inside it. The overlay is its own window.
 - It never presses keys or clicks for you. Nothing is automated: no botting, macros or auto-potions.
-- It never saves pictures of your game unless you press **Save frame**, and never uploads screenshots, readings or records.
+- It never saves pictures of your game unless you press **Save frame**, and never uploads screenshots, readings or records. The one thing it can share is opt-in: see [Privacy](#privacy).
 - It ships no Nexon assets: no sprites, icons or extracted game data. Item, monster, NPC and map pictures are downloaded from OSMS Data Explorer the first time each is shown and kept on your PC; turn them off in **Settings → Data**.
 
 ### Privacy
 
-Nothing read from the game leaves your PC. Leafline only goes online to:
+Screenshots, chat, your character's name and your records never leave your PC. Leafline only goes online to:
 
 - download the community map, monster, quest and drop data (on first launch, then checked once a day), plus taxi routes if you turn travel on,
 - download a game picture from OSMS Data Explorer the first time it is shown, if game pictures are on (they start on), and
-- ask GitHub for the latest version number at startup, if you turn the update check on (it starts off). That request carries Leafline's name and version and nothing else. A new version is downloaded only when you press **Download and install**: Leafline fetches the release's installer and its `SHA256SUMS.txt` from this repository, runs the installer only if its SHA-256 matches, and closes so it can install.
+- ask GitHub for the latest version number at startup, if you turn the update check on (it starts off). That request carries Leafline's name and version and nothing else. A new version is downloaded only when you press **Download and install**: Leafline fetches the release's installer and its `SHA256SUMS.txt` from this repository, runs the installer only if its SHA-256 matches, and closes so it can install, and
+- share your drop reports, only if you turn **Share** on (it starts off). After a play session of 10 active minutes or more it sends the map, the items picked up right after kills and how many, kills, mesos, EXP from kills, active minutes, solo or party, a 5-level band, your job branch, the Leafline version and a random session ID, plus a random install ID or your sign-in ID if you sign in. Never your character's name, exact level, chat, screenshots or the time you played. The totals are public under CC BY-SA 4.0. Details are in **Settings → Privacy**.
 
 Your sessions, notes, drop log, builds and settings stay in `%APPDATA%\app.leafline.overlay`, with a daily backup of the last 7 days. **Settings → Data → Backups** lists them with what each holds beside your records now, and restores one, keeping your current records aside first so a restore can be undone. **Settings → Data** also opens the folder.
 
@@ -225,7 +226,7 @@ A download is genuine if it comes from this repository's [Releases](https://gith
 - Committers and reviewers: [Crazy3001](https://github.com/Crazy3001)
 - Release approvers: [Crazy3001](https://github.com/Crazy3001)
 
-**Privacy policy:** this program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. In detail: it downloads the community data from [OSMS Data Explorer](https://osmsdataexplorer.com) and [mapleclassic.wiki](https://mapleclassic.wiki), and Leafline's own data files from GitHub, on first launch (then checks them for changes once a day; taxi routes only with travel on), asks GitHub for the latest version number only if you turn the update check on, and downloads a new version's installer from this repository only when you press Download and install. Nothing read from the game, and none of your records, is ever sent anywhere. See [Privacy](#privacy).
+**Privacy policy:** this program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. In detail: it downloads the community data from [OSMS Data Explorer](https://osmsdataexplorer.com) and [mapleclassic.wiki](https://mapleclassic.wiki), and Leafline's own data files from GitHub, on first launch (then checks them for changes once a day; taxi routes only with travel on), asks GitHub for the latest version number only if you turn the update check on, and downloads a new version's installer from this repository only when you press Download and install. Screenshots, chat, character names and your records are never sent anywhere. The one opt-in exception, off until you turn Share on, is anonymous drop counts from your play sessions (map, items and counts, kills, mesos, EXP from kills, active minutes), which become public community drop lists. See [Privacy](#privacy).
 
 ## Building from source
 

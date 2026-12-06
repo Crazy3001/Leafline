@@ -4,8 +4,8 @@ A Cloudflare Worker with a D1 (SQLite) database and Turnstile. It takes opt-in d
 Leafline, applies the abuse rules on the server, and publishes per-map and per-monster totals as
 public JSON under CC BY-SA 4.0.
 
-Nothing here is deployed yet, and no accounts have been created. Everything below marked **you**
-needs the project owner's own accounts.
+The Worker is deployed. The setup steps below marked **you** need the project owner's own
+accounts.
 
 ## What is stored, and what is not
 
@@ -98,7 +98,7 @@ Moderators are the account IDs in `ADMIN_ACCOUNTS`. Two ways in, doing the same 
 - **Terminal:** `node scripts/moderate.mjs <queue|approve|reject|reporter|ban|unban|rejected|rebuild|stats>`
   against the live D1 through wrangler (logged in). Read-only unless `--yes`; `--local` for
   `wrangler dev`'s database. It cannot rebuild totals (that is Worker code); the hourly job or the
-  website's button does. Claude uses it through the `moderate-drops` skill (`.claude/skills`).
+  website's button does.
 
 Approving a pair lets it show once it has enough reports; rejecting keeps it out for good, however
 many report it. Bans and unbans need a reason. Every decision, ban, unban and rebuild is written to
