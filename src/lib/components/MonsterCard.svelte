@@ -2,7 +2,7 @@
   // One monster from the search: its numbers, what it is weak to, where it lives, what players
   // saw it drop, and the quests that want it. The numbers are the data's base values.
   import { tip } from "$lib/tip.svelte";
-  import { LoaderCircle, Skull } from "@lucide/svelte";
+  import { ExternalLink, LoaderCircle, Skull } from "@lucide/svelte";
   import { untrack } from "svelte";
 
   import Card from "./Card.svelte";
@@ -14,6 +14,7 @@
   import { formatCompact, formatDuration, formatNumber, monsterLabel } from "$lib/format";
   import { measuredRates, watchHistory } from "$lib/history.svelte";
   import { WIKI_URL } from "$lib/mapdata.svelte";
+  import { meowdbMonster } from "$lib/drops.svelte";
   import Ref from "./Ref.svelte";
   import PicFrame from "$lib/ui/PicFrame.svelte";
   import { travelKey } from "$lib/settings.svelte";
@@ -223,6 +224,11 @@
 
     <Section title="Drops">
       <MonsterDropList drops={sheet.drops} name={sheet.name} />
+      <div class="links">
+        <button class="out" use:tip={"What players have reported it dropping, in your browser"} onclick={() => backend.openLink(meowdbMonster(sheet!.name))}
+          ><ExternalLink size={11} />Drops on MeowDB</button
+        >
+      </div>
     </Section>
 
     {#if sheet.quests.length && !compact}

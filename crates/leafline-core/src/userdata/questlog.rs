@@ -1,6 +1,11 @@
 //! Each character's quest log, as the game's Quest window last showed it. It is only true as of
 //! the last time the window was open, so everything carries when it was seen. Reading never
 //! forgets a done quest: the Completed tab only ever adds.
+//!
+//! The Quest Helper adds what it shows: those quests are under way, with its counts. And the
+//! player's own word is kept beside the readings: a quest they marked done, not done, or the one
+//! they're on, and the quests they follow. A mark holds until a newer reading says otherwise
+//! (see [`crate::mapdata::wholelog`]).
 
 use rusqlite::{OptionalExtension, params};
 use serde::Serialize;
@@ -32,6 +37,66 @@ impl LogState {
             "gone" => LogState::Gone,
             _ => LogState::None,
         }
+    }
+}
+
+/// What the player said of a quest themselves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Mark {
+    /// Done, or handed in.
+    Done,
+    /// Not done, or dropped.
+    NotDone,
+    /// The step of its line they're on now.
+    Doing,
+}
+
+impl Mark {
+    fn key(self) -> &'static str {
+        match self {
+            Mark::Done => "done",
+            Mark::NotDone => "notDone",
+            Mark::Doing => "doing",
+        }
+    }
+
+    fn from_key(key: &str) -> Option<Self> {
+        match key {
+            "done" => Some(Mark::Done),
+            "notDone" => Some(Mark::NotDone),
+            "doing" => Some(Mark::Doing),
+            _ => None,
+        }
+    }
+}
+
+/// The player's own word on one quest: a mark, and whether they follow it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuestMark {
+    pub key: String,
+    pub quest_id: Option<u32>,
+    pub title: String,
+    pub mark: Option<Mark>,
+    /// Unix seconds.
+    pub marked_at: Option<i64>,
+    pub follow: bool,
+    pub follow_at: Option<i64>,
+}
+
+/// A quest the Quest Helper shows, ready to keep.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HelperSeen {
+    pub title: String,
+    pub quest_id: Option<u32>,
+    /// Its counts, when every one of them read.
+    pub counters: Option<Vec<DetailCounter>>,
+}
+
+impl HelperSeen {
+    pub fn key(&self) -> String {
+        log_key(self.quest_id, &self.title)
     }
 }
 
@@ -88,6 +153,9 @@ pub struct LoggedQuest {
     pub reward_exp: Option<u32>,
     pub reward_mesos: Option<u32>,
     pub detail_seen_at: Option<i64>,
+    /// When the Quest Helper stopped showing it while it was under way: handed in, or only
+    /// taken off the Helper.
+    pub left_helper_at: Option<i64>,
 }
 
 /// When a tab was last looked at, and last looked through from top to end.
@@ -116,6 +184,8 @@ pub struct QuestLog {
     pub looks: Vec<TabLook>,
     pub quests: Vec<LoggedQuest>,
     pub regions: Vec<RegionCount>,
+    /// The player's own marks and followed quests.
+    pub marks: Vec<QuestMark>,
 }
 
 impl UserData {
@@ -149,7 +219,7 @@ impl UserData {
                     params![character, key, now, icon],
                 )?,
                 QuestTab::InProgress => tx.execute(
-                    "UPDATE quest_log SET state = 'inProgress', state_seen_at = ?3, icon = ?4, on_helper = ?5
+                    "UPDATE quest_log SET state = 'inProgress', state_seen_at = ?3, icon = ?4, on_helper = ?5, left_helper_at = NULL
                      WHERE character = ?1 AND key = ?2",
                     params![character, key, now, icon, quest.on_helper],
                 )?,
@@ -235,6 +305,62 @@ impl UserData {
         Ok(())
     }
 
+    /// Keeps what the Quest Helper shows: each quest under way, with its counts when they read.
+    /// A quest kept as on the Helper that it no longer shows has left it.
+    pub fn record_quest_helper(&mut self, character: &str, quests: &[HelperSeen], now: i64) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        for quest in quests {
+            let key = quest.key();
+            let counters = quest.counters.as_ref().map(|c| serde_json::to_string(c).unwrap_or_default());
+            tx.execute(
+                "INSERT INTO quest_log (character, key, title, quest_id) VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT (character, key) DO NOTHING",
+                params![character, key, quest.title, quest.quest_id],
+            )?;
+            tx.execute(
+                "UPDATE quest_log SET state = 'inProgress', state_seen_at = ?3, on_helper = 1, left_helper_at = NULL,
+                     counters = COALESCE(?4, counters)
+                 WHERE character = ?1 AND key = ?2",
+                params![character, key, now, counters],
+            )?;
+        }
+        let keys: Vec<String> = quests.iter().map(HelperSeen::key).collect();
+        tx.execute(
+            "UPDATE quest_log SET on_helper = 0, left_helper_at = ?2
+             WHERE character = ?1 AND on_helper = 1 AND state = 'inProgress' AND key NOT IN (SELECT value FROM json_each(?3))",
+            params![character, now, serde_json::to_string(&keys).unwrap_or_default()],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Keeps the player's mark on a quest, or takes it away (`None`).
+    pub fn set_quest_mark(&mut self, character: &str, quest_id: Option<u32>, title: &str, mark: Option<Mark>, now: i64) -> Result<()> {
+        let key = log_key(quest_id, title);
+        self.conn.execute(
+            "INSERT INTO quest_marks (character, key, quest_id, title, mark, marked_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT (character, key) DO UPDATE SET mark = excluded.mark, marked_at = excluded.marked_at",
+            params![character, key, quest_id, title, mark.map(Mark::key), mark.map(|_| now)],
+        )?;
+        self.drop_empty_marks(character)
+    }
+
+    /// Follows a quest, or stops following it.
+    pub fn set_quest_follow(&mut self, character: &str, quest_id: Option<u32>, title: &str, follow: bool, now: i64) -> Result<()> {
+        let key = log_key(quest_id, title);
+        self.conn.execute(
+            "INSERT INTO quest_marks (character, key, quest_id, title, follow, follow_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT (character, key) DO UPDATE SET follow = excluded.follow, follow_at = excluded.follow_at",
+            params![character, key, quest_id, title, follow, follow.then_some(now)],
+        )?;
+        self.drop_empty_marks(character)
+    }
+
+    fn drop_empty_marks(&mut self, character: &str) -> Result<()> {
+        self.conn.execute("DELETE FROM quest_marks WHERE character = ?1 AND mark IS NULL AND follow = 0", [character])?;
+        Ok(())
+    }
+
     /// The character whose Quest window was read last.
     pub fn last_quest_log_character(&self) -> Result<Option<String>> {
         Ok(self
@@ -252,7 +378,7 @@ impl UserData {
         let Some(name) = character.clone() else { return Ok(QuestLog::default()) };
         let mut stmt = self.conn.prepare(
             "SELECT key, title, cut, quest_id, region, state, state_seen_at, done, done_on, done_seen_at, on_helper,
-                    icon, level, counters, talk_to, rewards, reward_exp, reward_mesos, detail_seen_at
+                    icon, level, counters, talk_to, rewards, reward_exp, reward_mesos, detail_seen_at, left_helper_at
              FROM quest_log WHERE character = ?1 ORDER BY title",
         )?;
         let quests = stmt
@@ -279,6 +405,7 @@ impl UserData {
                     reward_exp: row.get(16)?,
                     reward_mesos: row.get(17)?,
                     detail_seen_at: row.get(18)?,
+                    left_helper_at: row.get(19)?,
                 })
             })?
             .collect::<std::result::Result<Vec<_>, _>>()?;
@@ -300,15 +427,34 @@ impl UserData {
                 Some(RegionCount { tab: QuestTab::from_key(&tab)?, region, count, seen_at })
             })
             .collect();
-        Ok(QuestLog { character, looks, quests, regions })
+        let mut stmt = self.conn.prepare(
+            "SELECT key, quest_id, title, mark, marked_at, follow, follow_at FROM quest_marks WHERE character = ?1 ORDER BY title",
+        )?;
+        let marks = stmt
+            .query_map([&name], |row| {
+                Ok(QuestMark {
+                    key: row.get(0)?,
+                    quest_id: row.get(1)?,
+                    title: row.get(2)?,
+                    mark: row.get::<_, Option<String>>(3)?.as_deref().and_then(Mark::from_key),
+                    marked_at: row.get(4)?,
+                    follow: row.get(5)?,
+                    follow_at: row.get(6)?,
+                })
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        Ok(QuestLog { character, looks, quests, regions, marks })
     }
 
-    /// Forgets `character`'s quest log, for a player who wants to start it over.
+    /// Forgets `character`'s quest log and marks, for a player who wants to start it over. The
+    /// quests they follow stay followed.
     pub fn forget_quest_log(&mut self, character: &str) -> Result<()> {
         let tx = self.conn.transaction()?;
         for table in ["quest_log", "quest_log_regions", "quest_log_looks"] {
             tx.execute(&format!("DELETE FROM {table} WHERE character = ?1"), [character])?;
         }
+        tx.execute("UPDATE quest_marks SET mark = NULL, marked_at = NULL WHERE character = ?1", [character])?;
+        tx.execute("DELETE FROM quest_marks WHERE character = ?1 AND follow = 0", [character])?;
         tx.commit()?;
         Ok(())
     }
@@ -405,6 +551,47 @@ mod tests {
         let kept = state(&db.quest_log(Some("Mossbank")).unwrap(), "Pebble Patrol");
         assert!(kept.done);
         assert_eq!(kept.done_on.as_deref(), Some("2026-10-25"));
+    }
+
+    #[test]
+    fn the_quest_helper_keeps_quests_under_way_and_says_when_one_leaves_it() {
+        let mut db = UserData::open_in_memory().unwrap();
+        let counted = |have| Some(vec![DetailCounter { name: "Pebble".into(), have, need: 30 }]);
+        let pebbles = HelperSeen { title: "Pebble Patrol".into(), quest_id: Some(1), counters: counted(12) };
+        let owl = HelperSeen { title: "Owl Feathers".into(), quest_id: Some(2), counters: None };
+        db.record_quest_helper("Mossbank", &[pebbles.clone(), owl.clone()], 100).unwrap();
+        let log = db.quest_log(Some("Mossbank")).unwrap();
+        let kept = state(&log, "Pebble Patrol");
+        assert_eq!((kept.state, kept.on_helper, kept.counters[0].have), (LogState::InProgress, Some(true), 12));
+
+        db.record_quest_helper("Mossbank", &[HelperSeen { counters: counted(30), ..pebbles }], 110).unwrap();
+        let log = db.quest_log(Some("Mossbank")).unwrap();
+        assert_eq!(state(&log, "Pebble Patrol").counters[0].have, 30);
+        let gone = state(&log, "Owl Feathers");
+        assert_eq!((gone.on_helper, gone.left_helper_at, gone.state), (Some(false), Some(110), LogState::InProgress));
+
+        // Seen on the In Progress tab again, it hasn't been handed in.
+        db.record_quest_tab("Mossbank", QuestTab::InProgress, &[seen("Owl Feathers", Some(2))], &[], false, 120).unwrap();
+        assert_eq!(state(&db.quest_log(Some("Mossbank")).unwrap(), "Owl Feathers").left_helper_at, None);
+    }
+
+    #[test]
+    fn marks_and_follows_are_kept_per_character_and_forgetting_keeps_the_follows() {
+        let mut db = UserData::open_in_memory().unwrap();
+        db.set_quest_mark("Mossbank", Some(1), "Pebble Patrol", Some(Mark::Done), 100).unwrap();
+        db.set_quest_follow("Mossbank", Some(2), "Owl Feathers", true, 110).unwrap();
+        db.set_quest_follow("Mossbank", Some(1), "Pebble Patrol", true, 120).unwrap();
+        let log = db.quest_log(Some("Mossbank")).unwrap();
+        assert_eq!(log.marks.len(), 2);
+        let pebble = log.marks.iter().find(|m| m.quest_id == Some(1)).unwrap();
+        assert_eq!((pebble.mark, pebble.marked_at, pebble.follow), (Some(Mark::Done), Some(100), true));
+        assert!(db.quest_log(Some("Fernwick")).unwrap().marks.is_empty());
+
+        db.set_quest_follow("Mossbank", Some(2), "Owl Feathers", false, 130).unwrap();
+        assert_eq!(db.quest_log(Some("Mossbank")).unwrap().marks.len(), 1, "nothing left to keep of it");
+        db.forget_quest_log("Mossbank").unwrap();
+        let log = db.quest_log(Some("Mossbank")).unwrap();
+        assert_eq!((log.marks.len(), log.marks[0].mark, log.marks[0].follow), (1, None, true));
     }
 
     #[test]

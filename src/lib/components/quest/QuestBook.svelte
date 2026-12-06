@@ -206,15 +206,20 @@
     return out;
   });
 
-  /** The step a line's row names: where you are, or under a filter the first step that passes it. */
+  /** The step a line's row names: where you are, or under a filter the first step that passes it.
+   *  Done keeps where you are, so a line only partly done isn't ticked. */
   const pill = (line: Line) =>
-    filter === "all" || (line.current && passes(line.current)) ? line.current : filter === "done" ? null : (line.shown[0] ?? null);
+    filter === "all" || filter === "done" || (line.current && passes(line.current)) ? line.current : (line.shown[0] ?? null);
   const PILL: Record<Stand, string> = { ready: "On", inProgress: "On", canTake: "Next", notYet: "Later", done: "Done", gone: "Done" };
   const itemOrder = (item: Item) => {
     if (item.kind === "quest") return ORDER[standOf(item.q)];
     const step = pill(item.line);
     return step ? ORDER[standOf(step)] : ORDER.done;
   };
+  /** Regions in the order the game's Quest window lists them: Event, the job, Citizenship and
+   *  Crafting, then the towns by name. */
+  const GAME_ORDER: Record<string, number> = { Event: 0, Beginner: 1, Warrior: 1, Magician: 1, Bowman: 1, Thief: 1, Pirate: 1, Citizenship: 2, Crafting: 3 };
+  const gameOrder = (a: string, b: string) => (GAME_ORDER[a] ?? 4) - (GAME_ORDER[b] ?? 4) || a.localeCompare(b);
   /** The fewest maps to any giver in a region: the smallest is the region you're in or next to. */
   const nearness = (quests: WholeQuest[]) => Math.min(Number.MAX_SAFE_INTEGER, ...quests.map((q) => q.giverHops ?? Number.MAX_SAFE_INTEGER));
   const regions = $derived.by(() => {
@@ -225,16 +230,19 @@
         for (const { line, home } of lines.values()) if (home === r.region && line.shown.length) items.push({ kind: "line", line });
         items.sort((a, b) => itemOrder(a) - itemOrder(b));
         const active = r.quests.filter((q) => GROUP[standOf(q)] === "inProgress").length;
-        return { ...r, items, active, near: nearness(r.quests), here: false, tally: tallyRegion(r.region, r.quests) };
+        // Under All, what's finished folds away under its own link, so the open quests read first.
+        const fold = filter === "all";
+        const settled = fold ? items.filter((i) => itemOrder(i) >= ORDER.gone) : [];
+        const open = fold ? items.filter((i) => itemOrder(i) < ORDER.gone) : items;
+        return { ...r, items: open, settled, active, near: nearness(r.quests), here: false, tally: tallyRegion(r.region, r.quests) };
       })
-      .filter((r) => r.items.length)
-      .sort((a, b) => b.active - a.active || a.region.localeCompare(b.region));
+      .filter((r) => r.items.length || r.settled.length)
+      .sort((a, b) => gameOrder(a.region, b.region));
     const closest = Math.min(...listed.map((r) => r.near));
-    if (closest === Number.MAX_SAFE_INTEGER) return listed;
-    // The nearest region leads; of two as near, the one with more under way.
-    const first = listed.find((r) => r.near === closest)!;
-    first.here = true;
-    return [first, ...listed.filter((r) => r !== first)];
+    // The nearest region starts open; of two as near, the one with more under way.
+    const here = [...listed].sort((a, b) => b.active - a.active).find((r) => r.near === closest);
+    if (here && closest !== Number.MAX_SAFE_INTEGER) here.here = true;
+    return listed;
   });
 
   // How far through a region you are, the way the game's Completed tab counts with questlines on:
@@ -273,6 +281,8 @@
   const regionOpen = (r: { region: string; active: number; here: boolean }) =>
     opened[`r:${r.region}`] ?? (filter !== "all" || r.active > 0 || r.here);
   const lineOpen = (line: Line) => opened[`l:${line.head}`] ?? line.steps.some((q) => q.questId != null && q.questId === selected);
+  const holdsPick = (items: Item[]) =>
+    selected != null && items.some((i) => (i.kind === "quest" ? i.q.questId === selected : i.line.steps.some((q) => q.questId === selected)));
   function toggle(key: string, now: boolean) {
     opened = { ...opened, [key]: !now };
   }
@@ -324,6 +334,8 @@
         {#if q.notYet?.after.length && !inLine}<span>After {q.notYet.after.map((b) => b.name).join(", ")}</span>{/if}
         {#if q.notYet?.notOfferedAt != null}<span>Not on your Available tab {ago(q.notYet.notOfferedAt)}</span>{/if}
         {#if q.inferred}<span>Probably done: a later quest is</span>{/if}
+        {#if q.marked}<span>Your mark</span>{/if}
+        {#if q.followed && stand !== "done"}<span class="good">Following</span>{/if}
         {#if q.questId == null && q.line}<span>The game's name for {q.line.name}</span>{:else if q.questId == null}<span>Not in the quest data</span>{/if}
         {#if q.levelMin != null && q.notYet?.level == null && stand !== "done"}<span>Lv {q.levelMin}</span>{/if}
         {#if q.giver && (stand === "canTake" || stand === "notYet") && !inLine}<span>From {q.giver}</span>{/if}
@@ -336,6 +348,40 @@
       </span>
     </button>
   </li>
+{/snippet}
+
+{#snippet entry(item: Item)}
+                {#if item.kind === "quest"}
+                  {@render row(item.q, false)}
+                {:else}
+                  {@const line = item.line}
+                  {@const lopen = lineOpen(line)}
+                  {@const cur = pill(line)}
+                  {@const stand = cur ? standOf(cur) : "done"}
+                  <li class="line stand-{stand}">
+                    {@render icon(stand)}
+                    <div class="line-body">
+                      <button class="line-head" aria-expanded={lopen} onclick={() => toggle(`l:${line.head}`, lopen)}>
+                        <span class="name">{line.name}</span>
+                        <span class="line-count tabular">{line.done}<span class="faint">{` of ${line.of}`}</span></span>
+                        {#if lopen}<ChevronDown size={13} />{:else}<ChevronRight size={13} />{/if}
+                      </button>
+                      {#if cur && cur.questId != null}
+                        <button class="on-now" class:picked={cur.questId === selected} onclick={() => onpick(cur.questId!)}>
+                          <span class="faint">{PILL[stand]}</span>
+                          {cur.title}
+                        </button>
+                      {:else if !line.current}
+                        <span class="sub">All done</span>
+                      {/if}
+                      {#if lopen}
+                        <ul class="rows steps">
+                          {#each line.shown as q (key(q))}{@render row(q, true)}{/each}
+                        </ul>
+                      {/if}
+                    </div>
+                  </li>
+                {/if}
 {/snippet}
 
 <Card title="Every quest">
@@ -353,20 +399,20 @@
   {:else if !whole.regions.length}
     <p class="lead">Every quest shows here once the map data is downloaded.</p>
   {:else}
+    <div class="bar-row">
+      <div class="chips"><Segmented label="Which quests" size="sm" {options} value={filter} onchange={setFilter} /></div>
+    </div>
+    {@render below?.()}
     <!-- Only while something is still to be read: otherwise the list starts at the top. -->
     {#if !hasLog()}
-      <p class="lead">{can.liveReading ? "Open your Quest window in game" : "Share the game window and open your Quest window"}: Leafline marks what you've done and what you're on.</p>
+      <p class="lead note">{can.liveReading ? "Open your Quest window in game" : "Share the game window and open your Quest window"}: Leafline marks what you've done and what you're on.</p>
     {:else if unseenTabs.length}
-      <p class="lead">
+      <p class="lead note">
         Scroll {unseenTabs.length > 1 ? `${unseenTabs.slice(0, -1).join(", ")} and ${unseenTabs.at(-1)}` : unseenTabs[0]} to the end in your Quest
         window to see every quest.
       </p>
     {/if}
 
-    <div class="bar-row">
-      <div class="chips"><Segmented label="Which quests" size="sm" {options} value={filter} onchange={setFilter} /></div>
-    </div>
-    {@render below?.()}
     {#if filter === "canTake" && !matches}
       <div class="sort">
         <span class="faint">Sort</span>
@@ -401,39 +447,18 @@
           </button>
           {#if open}
             <ul class="rows">
-              {#each r.items as item (item.kind === "quest" ? key(item.q) : `l:${item.line.head}`)}
-                {#if item.kind === "quest"}
-                  {@render row(item.q, false)}
-                {:else}
-                  {@const line = item.line}
-                  {@const lopen = lineOpen(line)}
-                  {@const cur = pill(line)}
-                  {@const stand = cur ? standOf(cur) : "done"}
-                  <li class="line stand-{stand}">
-                    {@render icon(stand)}
-                    <div class="line-body">
-                      <button class="line-head" aria-expanded={lopen} onclick={() => toggle(`l:${line.head}`, lopen)}>
-                        <span class="name">{line.name}</span>
-                        <span class="line-count tabular">{line.done}<span class="faint">{` of ${line.of}`}</span></span>
-                        {#if lopen}<ChevronDown size={13} />{:else}<ChevronRight size={13} />{/if}
-                      </button>
-                      {#if cur && cur.questId != null}
-                        <button class="on-now" class:picked={cur.questId === selected} onclick={() => onpick(cur.questId!)}>
-                          <span class="faint">{PILL[stand]}</span>
-                          {cur.title}
-                        </button>
-                      {:else if !line.current}
-                        <span class="sub">All done</span>
-                      {/if}
-                      {#if lopen}
-                        <ul class="rows steps">
-                          {#each line.shown as q (key(q))}{@render row(q, true)}{/each}
-                        </ul>
-                      {/if}
-                    </div>
-                  </li>
+              {#each r.items as item (item.kind === "quest" ? key(item.q) : `l:${item.line.head}`)}{@render entry(item)}{/each}
+              {#if r.settled.length}
+                {@const dopen = opened[`d:${r.region}`] ?? holdsPick(r.settled)}
+                <li class="fold">
+                  <button class="link" aria-expanded={dopen} onclick={() => toggle(`d:${r.region}`, dopen)}>
+                    {dopen ? "Hide" : "Show"} {r.settled.length} done
+                  </button>
+                </li>
+                {#if dopen}
+                  {#each r.settled as item (item.kind === "quest" ? key(item.q) : `l:${item.line.head}`)}{@render entry(item)}{/each}
                 {/if}
-              {/each}
+              {/if}
             </ul>
           {/if}
         </section>
@@ -461,6 +486,11 @@
     margin: 0 0 var(--space-2);
     color: var(--muted);
     font-size: var(--text-md);
+  }
+
+  .lead.note {
+    color: var(--faint);
+    font-size: var(--text-xs);
   }
 
   .help {
@@ -527,14 +557,14 @@
     display: grid;
     grid-template-columns: auto 1fr auto 64px;
     align-items: center;
-    gap: var(--space-1-5);
+    gap: var(--space-2);
     width: 100%;
-    padding: var(--space-1-5) 0;
+    padding: var(--space-2-5, 10px) 0;
     border: 0;
     background: transparent;
     color: var(--text);
     font: inherit;
-    font-size: var(--text-md);
+    font-size: var(--text-lg);
     text-align: left;
     cursor: pointer;
   }
@@ -550,6 +580,7 @@
   }
 
   .region-name {
+    font-family: var(--font-display);
     font-weight: var(--weight-strong);
   }
 
@@ -582,21 +613,24 @@
   }
 
   .rows {
-    margin: 0 0 var(--space-1-5);
+    display: grid;
+    gap: var(--space-1);
+    margin: 0 0 var(--space-3);
     padding: 0 0 0 19px;
     list-style: none;
   }
 
   .rows.steps {
-    margin: var(--space-0-5) 0 0;
+    gap: 0;
+    margin: var(--space-1) 0 0;
     padding: 0;
   }
 
   .rows li {
     display: grid;
     grid-template-columns: 16px minmax(0, 1fr);
-    gap: var(--space-1);
-    padding: var(--space-0-5) var(--space-1);
+    gap: var(--space-1-5);
+    padding: var(--space-1) var(--space-1-5);
     border-radius: var(--radius-sm);
   }
 
@@ -678,7 +712,15 @@
     display: flex;
     flex-wrap: wrap;
     gap: 0 var(--space-2);
+    margin-top: 1px;
     color: var(--muted);
+    font-size: var(--text-xs);
+  }
+
+  /* "Show 3 done": a quiet link where the finished quests fold away. */
+  .rows li.fold {
+    display: block;
+    padding: var(--space-0-5) var(--space-1-5) var(--space-0-5) calc(16px + var(--space-3));
     font-size: var(--text-xs);
   }
 
@@ -759,6 +801,10 @@
 
   .warn {
     color: var(--warn);
+  }
+
+  .good {
+    color: var(--good);
   }
 
   .faint {

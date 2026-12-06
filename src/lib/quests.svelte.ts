@@ -3,7 +3,9 @@
 
 import { backend } from "./api";
 import { formatCompact, formatMesos } from "./format";
-import type { QuestSearch, QuestSheet } from "./types";
+import { characters } from "./characters.svelte";
+import { doneIds, questLog } from "./questlog.svelte";
+import type { QuestMark, QuestSearch, QuestSheet } from "./types";
 
 export const blankSearch = (): QuestSearch => ({ text: "", region: null, repeat: null, atLevel: null, offset: 0 });
 
@@ -43,13 +45,14 @@ export function toggleExpanded(id: number) {
 }
 
 /**
- * A quest the player follows by hand: one the Quest Helper isn't showing, kept in view with its
- * hints but no counts. Kept in this PC's storage, which every Leafline window shares.
+ * A quest the player follows by hand: kept in view with its hints, whether or not the Quest
+ * Helper shows it. Kept in each character's quest log; a quest followed before any character was
+ * read waits in this PC's storage until one is, then joins that character's log.
  */
 export interface FollowedQuest {
   id: number;
   name: string;
-  /** Whose quest log it's in, when a character was read; null shows it for everyone. */
+  /** Whose quest log it's in; null for one followed before any character was read. */
   character: string | null;
 }
 
@@ -74,32 +77,94 @@ function store(key: string, value: unknown) {
 }
 
 export const following = $state<{ list: FollowedQuest[]; character: string | null }>({
+  /** Quests followed before a character was read, and those from before follows were kept per character. */
   list: stored<FollowedQuest[]>(FOLLOW_KEY, []),
   /** The character read last, so their quests stay in view while the HUD is hidden. */
   character: stored<string | null>(CHARACTER_KEY, null),
 });
 
-const mine = (f: FollowedQuest, character = following.character) =>
-  f.character == null || character == null || f.character === character;
+/** Whose quests are followed and marked: the character looked at, else the one read last. */
+export const questOwner = () => characters.active ?? following.character;
 
-/** The quests the current character follows, oldest first. */
-export function followedQuests(character = following.character): FollowedQuest[] {
-  return following.list.filter((q) => mine(q, character));
+const same = (a: string | null, b: string | null) => a != null && b != null && a.toLowerCase() === b.toLowerCase();
+
+const mine = (f: FollowedQuest, character: string | null) => f.character == null || character == null || same(f.character, character);
+
+/** The marks kept in the quest log shown, when it is this character's. */
+function marksOf(character: string | null): QuestMark[] {
+  const log = questLog.log;
+  if (!log || character == null || !same(log.character, character)) return [];
+  return log.marks ?? [];
+}
+
+/** Whether the player has a quest done, by their own mark or else the log. */
+function doneForThem(id: number, marks: QuestMark[]): boolean {
+  const mark = marks.find((m) => m.questId === id)?.mark;
+  if (mark) return mark === "done";
+  return doneIds().includes(id);
+}
+
+/**
+ * The quests a character follows, oldest first. One they have done drops out of view, and comes
+ * back if they mark it not done.
+ */
+export function followedQuests(character: string | null = questOwner()): FollowedQuest[] {
+  const marks = marksOf(character);
+  const kept = marks
+    .filter((m) => m.follow && m.questId != null)
+    .sort((a, b) => (a.followAt ?? 0) - (b.followAt ?? 0))
+    .map((m) => ({ id: m.questId!, name: m.title, character }));
+  const waiting = following.list.filter((f) => mine(f, character) && !kept.some((k) => k.id === f.id));
+  return [...kept, ...waiting].filter((f) => !doneForThem(f.id, marks));
 }
 
 export function isFollowed(id: number): boolean {
-  return following.list.some((f) => f.id === id && mine(f));
+  const character = questOwner();
+  return marksOf(character).some((m) => m.follow && m.questId === id) || following.list.some((f) => f.id === id && mine(f, character));
+}
+
+/** Keeps a follow in the log shown at once, ahead of the reload that confirms it. */
+function keepFollow(id: number, name: string, follow: boolean) {
+  const log = questLog.log;
+  if (!log) return;
+  const key = `#${id}`;
+  const at = Math.floor(Date.now() / 1000);
+  const marks = log.marks ?? [];
+  const old = marks.find((m) => m.key === key);
+  const next = old
+    ? { ...old, follow, followAt: follow ? at : null }
+    : { key, questId: id, title: name, mark: null, markedAt: null, follow, followAt: follow ? at : null };
+  log.marks = [...marks.filter((m) => m.key !== key), next].filter((m) => m.mark || m.follow);
 }
 
 export function follow(id: number, name: string) {
   if (isFollowed(id)) return;
-  following.list = [...following.list, { id, name, character: following.character }];
-  store(FOLLOW_KEY, following.list);
+  const character = questOwner();
+  if (character == null) {
+    following.list = [...following.list, { id, name, character: null }];
+    store(FOLLOW_KEY, following.list);
+    return;
+  }
+  if (same(questLog.log?.character ?? null, character)) keepFollow(id, name, true);
+  void backend.setQuestFollow(character, id, name, true).catch(() => {});
 }
 
 export function unfollow(id: number) {
-  following.list = following.list.filter((f) => !(f.id === id && mine(f)));
+  const character = questOwner();
+  following.list = following.list.filter((f) => !(f.id === id && mine(f, character)));
   store(FOLLOW_KEY, following.list);
+  if (character == null) return;
+  if (same(questLog.log?.character ?? null, character)) keepFollow(id, "", false);
+  void backend.setQuestFollow(character, id, "", false).catch(() => {});
+}
+
+/** Moves quests followed in this PC's storage into a character's log, once one is known. */
+async function settleFollows(character: string) {
+  const theirs = following.list.filter((f) => mine(f, character));
+  if (!theirs.length) return;
+  following.list = following.list.filter((f) => !theirs.includes(f));
+  store(FOLLOW_KEY, following.list);
+  for (const f of theirs) await backend.setQuestFollow(character, f.id, f.name, true).catch(() => {});
 }
 
 /** Notes whose quests to show. A name not read leaves the last one in place. */
@@ -164,6 +229,12 @@ export function watchQuests() {
   backend.onShowQuest((id) => {
     questView.id = id;
     questView.seen += 1;
+  });
+  $effect.root(() => {
+    $effect(() => {
+      const character = questOwner();
+      if (character) void settleFollows(character);
+    });
   });
   // Another window followed or dropped a quest.
   window.addEventListener("storage", (e) => {

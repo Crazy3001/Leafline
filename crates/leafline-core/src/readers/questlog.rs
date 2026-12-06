@@ -334,14 +334,18 @@ pub fn glance(frame: &Frame, hud_scale: Option<f32>) -> Option<Glance> {
 /// it was found.
 pub fn read(frame: &Frame, hud_scale: Option<f32>, ocr: &Ocr) -> Result<Option<QuestLogReading>> {
     let Some((view, anchor)) = locate(frame, hud_scale) else { return Ok(None) };
-    read_view(view.as_ref().unwrap_or(frame), &anchor, ocr, true).map(Some)
+    read_view(view.as_ref().unwrap_or(frame), &anchor, ocr, true, None).map(Some)
 }
 
+/// Whether a row's title, as one reading made it and cut short or not, is surely right: a name
+/// the data has, letter for letter.
+pub type Sure<'a> = &'a dyn Fn(&str, bool) -> bool;
+
 /// [`read`] without the detail pane: the list alone (the website's, whose OCR misreads the
-/// pane's numbers).
-pub fn read_list_only(frame: &Frame, hud_scale: Option<f32>, ocr: &Ocr) -> Result<Option<QuestLogReading>> {
+/// pane's numbers, and is slow). A row `sure` takes from the first reading isn't read again.
+pub fn read_list_only(frame: &Frame, hud_scale: Option<f32>, ocr: &Ocr, sure: Sure) -> Result<Option<QuestLogReading>> {
     let Some((view, anchor)) = locate(frame, hud_scale) else { return Ok(None) };
-    read_view(view.as_ref().unwrap_or(frame), &anchor, ocr, false).map(Some)
+    read_view(view.as_ref().unwrap_or(frame), &anchor, ocr, false, Some(sure)).map(Some)
 }
 
 /// The window in `frame`: found as drawn when the UI is at the size the distances are measured
@@ -381,8 +385,8 @@ fn locate(frame: &Frame, hud_scale: Option<f32>) -> Option<(Option<Frame>, Ancho
     })
 }
 
-fn read_view(view: &Frame, anchor: &Anchor, ocr: &Ocr, with_detail: bool) -> Result<QuestLogReading> {
-    let (items, unread) = read_list(view, anchor, ocr)?;
+fn read_view(view: &Frame, anchor: &Anchor, ocr: &Ocr, with_detail: bool, sure: Option<Sure>) -> Result<QuestLogReading> {
+    let (items, unread) = read_list(view, anchor, ocr, sure)?;
     let scroll = scroll(view, anchor);
     let detail = match detail_box(view, anchor).filter(|_| with_detail) {
         Some(b) => read_detail(view, anchor, &b, ocr)?,
@@ -565,7 +569,9 @@ fn keyed_list(view: &Frame, anchor: &Anchor, kinds: &[Slot]) -> (Frame, Rect) {
         let i = within.floor() as usize;
         let inside = within.fract() * SLOT_PITCH < SLOT_HEIGHT;
         let ink = inside
-            && kinds.get(i).is_some_and(|&kind| vx as f32 >= starts[i] && ink_of(kind)(view.get_pixel(vx, vy)));
+            && kinds
+                .get(i)
+                .is_some_and(|&kind| kind != Slot::Empty && vx as f32 >= starts[i] && ink_of(kind)(view.get_pixel(vx, vy)));
         if ink { Rgba([0, 0, 0, 255]) } else { Rgba([255, 255, 255, 255]) }
     });
     (keyed, Rect::new(ax as f32, ay as f32, aw as f32, ah as f32))
@@ -579,16 +585,38 @@ fn bar_start(view: &Frame, anchor: &Anchor, i: usize) -> Option<f32> {
     (from..to.min(view.width())).find(|&x| is_picked_row(view.get_pixel(x, y))).map(|x| x as f32)
 }
 
-/// The list's bars and rows, and how many in view didn't read.
-fn read_list(view: &Frame, anchor: &Anchor, ocr: &Ocr) -> Result<(Vec<LogItem>, u32)> {
+/// The list's bars and rows, and how many in view didn't read. Every one is read each way in
+/// [`PASSES`], except that a row `sure` takes from one reading isn't read again.
+fn read_list(view: &Frame, anchor: &Anchor, ocr: &Ocr, sure: Option<Sure>) -> Result<(Vec<LogItem>, u32)> {
     let kinds: Vec<Slot> = (0..SLOTS).map(|i| slot_kind(view, anchor, i)).collect();
     if kinds.iter().all(|&k| k == Slot::Empty) {
         return Ok((Vec::new(), 0));
     }
     let mut unread = 0;
     let (keyed, area) = keyed_list(view, anchor, &kinds);
-    let passes =
-        PASSES.iter().map(|&(scale, filter)| ocr_lines(ocr, &keyed, scale, filter)).collect::<Result<Vec<_>>>()?;
+    // With `sure`, each way reads only the slots no earlier way settled; the others are left out
+    // of its picture. Bars are read every way: their counts are short and easily misread.
+    let mut settled: Vec<Option<(String, bool)>> = vec![None; kinds.len()];
+    let mut passes = Vec::new();
+    for (scale, filter) in PASSES {
+        let left: Vec<Slot> =
+            kinds.iter().zip(&settled).map(|(&kind, done)| if done.is_some() { Slot::Empty } else { kind }).collect();
+        if left.iter().all(|&k| k == Slot::Empty) {
+            break;
+        }
+        let narrowed = settled.iter().any(Option::is_some).then(|| keyed_list(view, anchor, &left).0);
+        let lines = ocr_lines(ocr, narrowed.as_ref().unwrap_or(&keyed), scale, filter)?;
+        if let Some(sure) = sure {
+            for (i, &kind) in left.iter().enumerate() {
+                if matches!(kind, Slot::Row | Slot::Picked) {
+                    settled[i] = line_in(&lines, area, anchor.slot(i))
+                        .map(|text| untruncated(&text, ends_in_dots(view, text_area(anchor, i), ink_of(kind))))
+                        .filter(|(title, cut)| sure(title, *cut));
+                }
+            }
+        }
+        passes.push(lines);
+    }
     let mut items = Vec::new();
     for (i, &kind) in kinds.iter().enumerate() {
         if kind == Slot::Empty {
@@ -608,8 +636,10 @@ fn read_list(view: &Frame, anchor: &Anchor, ocr: &Ocr) -> Result<(Vec<LogItem>, 
             }
             Slot::Row | Slot::Picked => {
                 let dots = ends_in_dots(view, text_area(anchor, i), ink_of(kind));
-                let titles: Vec<(String, bool)> =
-                    texts.iter().map(|t| untruncated(t, dots)).filter(|(t, _)| !t.is_empty()).collect();
+                let titles: Vec<(String, bool)> = match &settled[i] {
+                    Some(title) => vec![title.clone()],
+                    None => texts.iter().map(|t| untruncated(t, dots)).filter(|(t, _)| !t.is_empty()).collect(),
+                };
                 let names: Vec<String> = titles.iter().map(|(t, _)| t.clone()).collect();
                 let Some(title) = agreed(&names) else {
                     unread += 1;

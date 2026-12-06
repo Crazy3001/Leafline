@@ -72,7 +72,7 @@
   import { mapView, npcView, showHereMap, showMapsIn } from "$lib/places.svelte";
   import { deskWindow, logRequest, plannerRequest, tabRequest } from "$lib/nav.svelte";
   import { placeLinks, watchPlaces } from "$lib/places.svelte";
-  import { questLog, watchQuestLog } from "$lib/questlog.svelte";
+  import { questLog, watchQuestHelper, watchQuestLog } from "$lib/questlog.svelte";
   import { questView, watchQuests } from "$lib/quests.svelte";
   import { bag, watchBag } from "$lib/bag.svelte";
   import { live, watchLive } from "$lib/readings.svelte";
@@ -167,6 +167,7 @@
     watchMonsters();
     watchPlaces();
     watchQuests();
+    watchQuestHelper();
     // In the program the overlay window follows the trip and this one shows it; the website has
     // no overlay beside the desk, so the desk follows it itself.
     if (isWeb) startWayfinder();

@@ -6,7 +6,7 @@
 
   import { tip } from "$lib/tip.svelte";
   import { formatAgo } from "$lib/format";
-  import { MARK_LABEL, logged, markOf, markSeenAt, watchQuestLog } from "$lib/questlog.svelte";
+  import { MARK_LABEL, logged, markOf, markSeenAt, ownMark, watchQuestLog } from "$lib/questlog.svelte";
   import type { LoggedQuest } from "$lib/types";
 
   let {
@@ -25,9 +25,11 @@
   watchQuestLog();
 
   const entry = $derived(quest ?? logged(id));
-  const mark = $derived(markOf(entry));
+  const mark = $derived(markOf(entry, id));
+  const byYou = $derived(ownMark(entry?.questId ?? id) != null);
   const seen = $derived(entry ? markSeenAt(entry) : null);
   const words = $derived.by(() => {
+    if (mark && byYou) return `${MARK_LABEL[mark]}, marked by you`;
     if (!mark || !entry) return "";
     const when = seen != null ? `, as of ${formatAgo(Date.now() / 1000 - seen)} in the Quest window` : "";
     const on = mark === "done" && entry.doneOn ? ` on ${entry.doneOn}` : "";
@@ -36,12 +38,12 @@
 </script>
 
 {#if mark}
-  <span class="mark mark-{mark}" class:label use:tip={label ? null : words} aria-label={label ? undefined : words}>
+  <span class="mark mark-{mark}" class:mine={byYou} class:label use:tip={label ? null : words} aria-label={label ? undefined : words}>
     {#if mark === "done"}<Check size={11} strokeWidth={2.6} />
     {:else if mark === "ready"}<CircleCheck size={11} strokeWidth={2.4} />
     {:else if mark === "gone"}<Undo2 size={11} strokeWidth={2.4} />
     {:else if mark === "available"}<span class="bang">!</span>
-    {:else}<CircleDot size={11} strokeWidth={2.4} />{/if}{#if label}<span>{MARK_LABEL[mark]}</span>{/if}
+    {:else}<CircleDot size={11} strokeWidth={2.4} />{/if}{#if label}<span>{MARK_LABEL[mark]}{byYou ? " · your mark" : ""}</span>{/if}
   </span>
 {/if}
 
@@ -85,6 +87,11 @@
 
   .mark-available.label {
     background: var(--warn-soft);
+  }
+
+  /* The player's own word, not the game's: drawn with a dashed edge. */
+  .mark.mine.label {
+    box-shadow: inset 0 0 0 1px var(--border-strong);
   }
 
   .bang {

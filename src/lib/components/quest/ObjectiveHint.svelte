@@ -195,6 +195,14 @@
     cursor: pointer;
   }
 
+  /* Kept to a reading width, so on a wide card the distance, chevron and Go stay next to the
+     map name instead of drifting to the far edge. */
+  .hint-row,
+  .detail,
+  .hint.quiet {
+    max-width: 30rem;
+  }
+
   .hint-row {
     display: flex;
     align-items: center;

@@ -13,7 +13,8 @@ use leafline_core::mapdata::questlog::RegionTotal;
 use leafline_core::clock::now as unix_now;
 use leafline_core::mapdata::wholelog::{Hero, WholeLog, stamp};
 use leafline_core::readers::hud::job_code;
-use leafline_core::userdata::questlog::QuestLog;
+use leafline_core::readers::questlog::DetailCounter;
+use leafline_core::userdata::questlog::{HelperSeen, Mark, QuestLog};
 
 #[tauri::command]
 pub fn quest_log(app: AppHandle, name: Option<String>) -> Result<QuestLog> {
@@ -34,4 +35,19 @@ pub fn quest_region_totals(app: AppHandle) -> Vec<RegionTotal> {
 #[allow(clippy::too_many_arguments)]
 pub fn whole_quest_log(app: AppHandle, name: Option<String>, level: Option<u32>, helper: Vec<String>, map_name: Option<String>, map_street: Option<String>, map_twin: Option<u32>) -> Result<WholeLog> {
     service::quests::whole_quest_log(&AppHost(app), name, level, helper, map_name, map_street, map_twin)
+}
+
+#[tauri::command]
+pub fn keep_quest_helper(app: AppHandle, name: String, quests: Vec<HelperQuest>) -> Result<()> {
+    service::quests::keep_quest_helper(&AppHost(app), name, quests)
+}
+
+#[tauri::command]
+pub fn set_quest_mark(app: AppHandle, name: String, quest_id: Option<u32>, title: String, mark: Option<Mark>) -> Result<()> {
+    service::quests::set_quest_mark(&AppHost(app), name, quest_id, title, mark)
+}
+
+#[tauri::command]
+pub fn set_quest_follow(app: AppHandle, name: String, quest_id: Option<u32>, title: String, follow: bool) -> Result<()> {
+    service::quests::set_quest_follow(&AppHost(app), name, quest_id, title, follow)
 }

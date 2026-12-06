@@ -87,6 +87,8 @@ import type {
   TripMessage,
   PlaceLink,
   QuestLog,
+  HelperQuestSeen,
+  PlayerMark,
   RegionTotal,
   WholeLog,
   QuestPage,
@@ -222,6 +224,12 @@ export interface Backend {
   /** A character's quest log as the game's Quest window last showed it, or the last one read's. */
   questLog(name: string | null): Promise<QuestLog>;
   forgetQuestLog(name: string): Promise<void>;
+  /** Keeps what the Quest Helper shows now in a character's quest log. */
+  keepQuestHelper(name: string, quests: HelperQuestSeen[]): Promise<void>;
+  /** Marks a quest done, not done or under way, or clears the mark (null). */
+  setQuestMark(name: string, questId: number | null, title: string, mark: PlayerMark | null): Promise<void>;
+  /** Follows a quest, or stops following it. */
+  setQuestFollow(name: string, questId: number | null, title: string, follow: boolean): Promise<void>;
   /** How many quests the data files under each region. */
   questRegionTotals(): Promise<RegionTotal[]>;
   /** Every quest in the data with where it stands for a character at `level`, from their quest log and what their Quest Helper shows. */

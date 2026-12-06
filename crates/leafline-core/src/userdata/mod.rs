@@ -289,6 +289,19 @@ CREATE TABLE session_map_loot (
     count INTEGER NOT NULL,
     PRIMARY KEY (started_at, map, item_id));
 ",
+    "
+CREATE TABLE quest_marks (
+    character TEXT NOT NULL COLLATE NOCASE,
+    key TEXT NOT NULL,
+    quest_id INTEGER,
+    title TEXT NOT NULL,
+    mark TEXT,
+    marked_at INTEGER,
+    follow INTEGER NOT NULL DEFAULT 0,
+    follow_at INTEGER,
+    PRIMARY KEY (character, key));
+ALTER TABLE quest_log ADD COLUMN left_helper_at INTEGER;
+",
 ];
 
 /// Daily copies of the records that are kept.

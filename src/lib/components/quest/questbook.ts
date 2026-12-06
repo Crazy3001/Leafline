@@ -30,9 +30,9 @@ export function isReady(q: WholeQuest, helper: QuestReading | null | undefined):
 }
 
 /**
- * What the character is on now, each quest once: those ready to hand in that the Quest Helper
- * doesn't show (it lists its own first), the followed ones it doesn't show, and the rest the
- * quest log has in progress.
+ * What the character is on now, each quest once: those that may have been handed in, to ask
+ * about; those ready to hand in that the Quest Helper doesn't show (it lists its own first); the
+ * followed ones it doesn't show; and the rest the quest log has in progress.
  */
 export function onNow(
   whole: WholeLog | null,
@@ -41,16 +41,29 @@ export function onNow(
   log: QuestLog | null | undefined,
 ) {
   const shown = new Set((helper?.quests ?? []).map((q) => fold(q.title)).filter(Boolean));
-  const handIn = (whole?.regions ?? [])
-    .flatMap((r) => r.quests)
-    .filter((q) => q.questId != null && isReady(q, helper) && !helperQuest(helper, [q.title, q.series]));
-  const ready = new Set(handIn.map((q) => q.questId!));
+  const all = (whole?.regions ?? []).flatMap((r) => r.quests);
+  // Gone from In Progress, or gone from the Quest Helper with every count full: handed in, most
+  // likely, but only the player can say.
+  const asks = all.filter((q) => q.questId != null && q.ask && !q.marked && !helperQuest(helper, [q.title, q.series]));
+  const asked = new Set(asks.map((q) => q.questId!));
+  const handIn = all.filter(
+    (q) => q.questId != null && !asked.has(q.questId) && isReady(q, helper) && !helperQuest(helper, [q.title, q.series]),
+  );
+  const ready = new Set([...handIn.map((q) => q.questId!), ...asked]);
   const kept = followed.filter((f) => !ready.has(f.id) && !shown.has(fold(f.name)));
-  const taken = new Set([...ready, ...followed.map((f) => f.id)]);
+  // The whole log has the player's marks applied: one they marked done or not done is off this list.
+  const settled = new Set(all.filter((q) => q.questId != null && q.stand !== "inProgress" && q.stand !== "ready").map((q) => q.questId!));
+  const taken = new Set([...ready, ...followed.map((f) => f.id), ...settled]);
   const logged = (log?.quests ?? []).filter(
     (q) => q.state === "inProgress" && q.questId != null && !taken.has(q.questId) && !shown.has(fold(q.title)),
   );
-  return { handIn, followed: kept, logged, total: handIn.length + (helper?.quests.length ?? 0) + kept.length + logged.length };
+  return {
+    asks,
+    handIn,
+    followed: kept,
+    logged,
+    total: asks.length + handIn.length + (helper?.quests.length ?? 0) + kept.length + logged.length,
+  };
 }
 
 /** A line's quests in step order; a row the game listed by the line's name goes last. */

@@ -10,9 +10,14 @@
 //! citizenship or crafting level, which Leafline can't read: those count as held only when the
 //! quest log shows a quest that asks as much taken, offered or done.
 //!
-//! Quests the data chains together are put in questlines: a series' steps, or quests of no series
-//! that lead one to the next. A series stays apart from other series and from a quest that leads
-//! into it from outside, as the game's Quest window lists them.
+//! The player's own marks count as readings made when they marked: a quest marked done is done,
+//! one marked not done (or dropped) isn't, even where a later quest suggests it, and the step
+//! they say they're on is under way. A newer reading that says otherwise wins. A quest gone from
+//! In Progress isn't taken as done until the Completed tab or the player says it was handed in.
+//!
+//! The quests of a series the data names make a questline. Quests of no series stay apart even
+//! when one needs another first, and so does a quest leading into a series, as the game's Quest
+//! window lists and counts them.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -22,7 +27,7 @@ use super::atlas::{Atlas, QuestRef, STARTING_REGION, fold};
 use super::osms::QuestRecord;
 use super::travel::Travel;
 use crate::readers::questlog::{DetailCounter, QuestTab, RowIcon};
-use crate::userdata::questlog::{LogState, LoggedQuest, QuestLog};
+use crate::userdata::questlog::{LogState, LoggedQuest, Mark, QuestLog, log_key};
 
 /// Where a quest stands for the character.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -177,6 +182,13 @@ pub struct WholeQuest {
     pub line: Option<LineStep>,
     /// The counts the Quest window's detail pane last showed, while it is in progress.
     pub counters: Vec<DetailCounter>,
+    /// The player's own mark, while no newer reading says otherwise.
+    pub marked: Option<Mark>,
+    /// Worth asking the player whether they handed it in: it left In Progress, or left the Quest
+    /// Helper with every count full, and they haven't said.
+    pub ask: bool,
+    /// The player follows it.
+    pub followed: bool,
 }
 
 /// A quest's place in its questline.
@@ -192,36 +204,6 @@ pub struct LineStep {
     pub step: usize,
     /// How many steps the line has.
     pub of: usize,
-}
-
-/// Joins quests into lines, keeping a series the data names apart from everything outside it.
-struct Lines {
-    parent: HashMap<u32, u32>,
-    /// A line's series key (its folded name and region), by its root.
-    series: HashMap<u32, String>,
-}
-
-impl Lines {
-    fn root(&mut self, mut id: u32) -> u32 {
-        while let Some(&up) = self.parent.get(&id).filter(|&&up| up != id) {
-            let top = self.parent.get(&up).copied().unwrap_or(up);
-            self.parent.insert(id, top);
-            id = up;
-        }
-        id
-    }
-
-    fn join(&mut self, a: u32, b: u32) {
-        let (ra, rb) = (self.root(a), self.root(b));
-        if ra == rb {
-            return;
-        }
-        let (sa, sb) = (self.series.get(&ra).cloned(), self.series.get(&rb).cloned());
-        if sa != sb {
-            return;
-        }
-        self.parent.insert(ra, rb);
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -259,11 +241,70 @@ struct Placed<'a> {
     series: Option<String>,
 }
 
+/// Whether a mark made at `at` still holds against what the log read of the quest since.
+fn holds(mark: Mark, at: i64, q: Option<&LoggedQuest>) -> bool {
+    let Some(q) = q else { return true };
+    let newer = |t: Option<i64>| t.is_some_and(|t| t > at);
+    match mark {
+        Mark::Done => !(matches!(q.state, LogState::InProgress | LogState::Available) && newer(q.state_seen_at)),
+        Mark::NotDone => !(q.done && newer(q.done_seen_at)),
+        Mark::Doing => {
+            !((q.done && newer(q.done_seen_at)) || (matches!(q.state, LogState::Gone | LogState::Available) && newer(q.state_seen_at)))
+        }
+    }
+}
+
+/// A row for a quest the log doesn't have yet.
+fn blank_row(key: String, quest_id: Option<u32>, title: &str) -> LoggedQuest {
+    LoggedQuest {
+        key,
+        title: title.to_string(),
+        cut: false,
+        quest_id,
+        region: None,
+        state: LogState::None,
+        state_seen_at: None,
+        done: false,
+        done_on: None,
+        done_seen_at: None,
+        on_helper: None,
+        icon: None,
+        level: None,
+        counters: Vec::new(),
+        talk_to: None,
+        rewards: Vec::new(),
+        reward_exp: None,
+        reward_mesos: None,
+        detail_seen_at: None,
+        left_helper_at: None,
+    }
+}
+
+/// The log as the player's marks and the Quest Helper leave it.
+struct Overlaid {
+    quests: Vec<LoggedQuest>,
+    /// The marks that hold, by log key.
+    marks: HashMap<String, Mark>,
+    /// Quests the player says aren't done, which no later quest makes done.
+    not_done: HashSet<u32>,
+    /// The log keys of followed quests.
+    followed: HashSet<String>,
+}
+
 fn ready(q: &LoggedQuest) -> bool {
     if q.counters.is_empty() {
         q.icon == Some(RowIcon::Ring)
     } else {
         q.counters.iter().all(|c| c.have >= c.need)
+    }
+}
+
+/// Whether to ask the player if they handed in a quest that stands so.
+fn asks(q: &LoggedQuest, stand: Stand) -> bool {
+    match stand {
+        Stand::Gone => true,
+        Stand::Ready | Stand::InProgress => q.left_helper_at.is_some() && ready(q),
+        _ => false,
     }
 }
 
@@ -277,10 +318,11 @@ impl Atlas {
     /// [`Atlas::whole_quest_log`] with all that is known of the character.
     pub fn whole_quest_log_for(&self, log: &QuestLog, hero: &Hero, helper: &[String]) -> WholeLog {
         let level = hero.level;
+        let Overlaid { quests: log_quests, marks, not_done, followed } = self.overlay(log, helper);
         let mut placed: HashMap<u32, Placed> = HashMap::new();
         let mut extras: Vec<&LoggedQuest> = Vec::new();
         let mut series_rows: Vec<&LoggedQuest> = Vec::new();
-        for q in &log.quests {
+        for q in &log_quests {
             match q.quest_id {
                 // A finished line whose name is also its first quest's: the row settled on that
                 // quest, but on the Completed tab it is the line.
@@ -341,6 +383,8 @@ impl Atlas {
                 Some(&id) if !placed.contains_key(&id) => {
                     placed.insert(id, Placed { logged: row, series: Some(row.title.clone()) });
                 }
+                // The Quest Helper's reading already has that step under way, by its own name.
+                Some(&id) if on_helper.is_some() && placed.get(&id).is_some_and(|p| p.logged.state == LogState::InProgress) => {}
                 _ => extras.push(row),
             }
         }
@@ -350,10 +394,9 @@ impl Atlas {
             .quests
             .keys()
             .copied()
+            .filter(|id| !not_done.contains(id))
             .filter(|id| match placed.get(id) {
-                Some(p) => {
-                    p.logged.done || p.logged.state == LogState::Gone || (known.contains(id) && p.logged.state != LogState::InProgress)
-                }
+                Some(p) => p.logged.done || (known.contains(id) && p.logged.state != LogState::InProgress),
                 None => known.contains(id),
             })
             .collect();
@@ -386,6 +429,13 @@ impl Atlas {
                 Some(q) if q.state == LogState::InProgress && entry.is_some_and(|p| p.series.is_none() || !done.contains(&quest.id)) => {
                     (if ready(q) { Stand::Ready } else { Stand::InProgress }, false, None)
                 }
+                // Offered again: a repeat, or offered since it was seen done.
+                Some(q) if available_at(q) && (!q.done || quest.repeat.is_some() || q.state_seen_at > q.done_seen_at) => {
+                    match out_of_date(quest, &hero.now) {
+                        None => (Stand::CanTake, false, None),
+                        Some(why) => (Stand::NotYet, false, Some(NotYet { why: vec![why], ..NotYet::default() })),
+                    }
+                }
                 Some(q) if q.done => (Stand::Done, false, None),
                 Some(q) if q.state == LogState::Gone => (Stand::Gone, false, None),
                 // The game offered it; only its dates can have passed since.
@@ -396,7 +446,11 @@ impl Atlas {
                 _ if done.contains(&quest.id) => (Stand::Done, true, None),
                 _ => self.can_take(quest, level, &done, available_whole, barred(quest, hero, &proven)),
             };
+            let marked = logged.and_then(|q| marks.get(&q.key).copied());
             let row = WholeQuest {
+                ask: marked.is_none() && logged.is_some_and(|q| asks(q, stand)),
+                followed: followed.contains(&log_key(Some(quest.id), "")) || logged.is_some_and(|q| followed.contains(&q.key)),
+                marked,
                 quest_id: Some(quest.id),
                 title: quest.name.clone(),
                 stand,
@@ -424,7 +478,11 @@ impl Atlas {
                 LogState::None => continue,
             };
             let title = if q.cut { format!("{}…", q.title) } else { q.title.clone() };
+            let marked = marks.get(&q.key).copied();
             regions.entry(q.region.clone().unwrap_or_else(|| "Other".into())).or_default().push(WholeQuest {
+                ask: marked.is_none() && asks(q, stand),
+                followed: followed.contains(&q.key),
+                marked,
                 quest_id: None,
                 title,
                 stand,
@@ -452,12 +510,81 @@ impl Atlas {
             .into_iter()
             .map(|(region, mut quests)| {
                 quests.sort_by(|a, b| a.level_min.unwrap_or(0).cmp(&b.level_min.unwrap_or(0)).then_with(|| a.title.cmp(&b.title)));
-                let done = quests.iter().filter(|q| matches!(q.stand, Stand::Done | Stand::Gone) && !q.inferred).count();
+                let done = quests.iter().filter(|q| q.stand == Stand::Done && !q.inferred).count();
                 let completed_tab = counted.get(region.as_str()).copied();
                 WholeRegion { total: quests.len(), done, completed_tab, region, quests }
             })
             .collect();
         WholeLog { regions, seen: !log.looks.is_empty(), level, job_known: hero.job.is_some() }
+    }
+
+    /// The log with the player's marks laid over it, each as a reading made when they marked, and
+    /// the quests the Quest Helper shows now (by title) under way where the log lacks them.
+    fn overlay(&self, log: &QuestLog, helper: &[String]) -> Overlaid {
+        let mut quests = log.quests.clone();
+        let have: HashSet<u32> = quests.iter().filter_map(|q| q.quest_id).collect();
+        // Helper quests not kept yet: only a title that is one quest's alone, outside a series
+        // (a series row the game lists by the series' name is put on its step by the Helper).
+        for title in helper {
+            let key = fold(title);
+            let mut named = self.quests.values().filter(|q| fold(&q.name) == key);
+            if let (Some(one), None) = (named.next(), named.next())
+                && one.chain.is_none()
+                && !have.contains(&one.id)
+            {
+                let mut row = blank_row(log_key(Some(one.id), &one.name), Some(one.id), &one.name);
+                row.region = one.region.clone();
+                row.state = LogState::InProgress;
+                row.on_helper = Some(true);
+                quests.push(row);
+            }
+        }
+        let mut marks = HashMap::new();
+        let mut not_done = HashSet::new();
+        for m in &log.marks {
+            let (Some(mark), Some(at)) = (m.mark, m.marked_at) else { continue };
+            let found = quests.iter().position(|q| q.key == m.key);
+            if !holds(mark, at, found.map(|i| &quests[i])) {
+                continue;
+            }
+            let q = match found {
+                Some(i) => &mut quests[i],
+                None if m.quest_id.is_some_and(|id| self.quests.contains_key(&id)) => {
+                    let mut row = blank_row(m.key.clone(), m.quest_id, &m.title);
+                    row.region = m.quest_id.and_then(|id| self.quests.get(&id)).and_then(|q| q.region.clone());
+                    quests.push(row);
+                    quests.last_mut().unwrap()
+                }
+                None => continue,
+            };
+            let older = q.state_seen_at.is_none_or(|t| t <= at);
+            match mark {
+                Mark::Done => {
+                    q.done = true;
+                    q.done_seen_at = Some(at);
+                    if older && matches!(q.state, LogState::InProgress | LogState::Gone | LogState::Available) {
+                        q.state = LogState::None;
+                    }
+                }
+                Mark::NotDone => {
+                    q.done = false;
+                    q.done_seen_at = None;
+                    if older && matches!(q.state, LogState::InProgress | LogState::Gone) {
+                        q.state = LogState::None;
+                    }
+                    not_done.extend(m.quest_id);
+                }
+                Mark::Doing => {
+                    q.done = false;
+                    q.state = LogState::InProgress;
+                    q.state_seen_at = Some(at);
+                    q.left_helper_at = None;
+                }
+            }
+            marks.insert(m.key.clone(), mark);
+        }
+        let followed = log.marks.iter().filter(|m| m.follow).map(|m| m.key.clone()).collect();
+        Overlaid { quests, marks, not_done, followed }
     }
 
     /// Says on every quest how many maps lie between `from` and the nearest place its giver
@@ -482,61 +609,31 @@ impl Atlas {
         }
     }
 
-    /// Every quest in a line of two or more, with its place there. A series' steps make a line;
-    /// so do a quest and the next one it leads to, and a quest with the one quest it alone needs
-    /// first, when nothing else needs that one. A series is never joined to anything outside it.
+    /// Every quest in a series of two or more, with its place there.
     pub fn questlines(&self) -> HashMap<u32, LineStep> {
         let series_key = |q: &QuestRecord| q.chain.as_deref().map(|c| format!("{}|{}", fold(c), q.region.as_deref().unwrap_or("")));
-        let mut lines = Lines { parent: self.quests.keys().map(|&id| (id, id)).collect(), series: HashMap::new() };
-        let mut by_series: BTreeMap<String, Vec<u32>> = BTreeMap::new();
+        let mut members: BTreeMap<String, Vec<u32>> = BTreeMap::new();
         for q in self.quests.values() {
             if let Some(key) = series_key(q) {
-                lines.series.insert(q.id, key.clone());
-                by_series.entry(key).or_default().push(q.id);
-            }
-        }
-        for ids in by_series.values() {
-            for &id in &ids[1..] {
-                lines.join(ids[0], id);
+                members.entry(key).or_default().push(q.id);
             }
         }
         // What each quest leads on to: its next quest, and the quests that need it first.
         let mut leads: HashMap<u32, Vec<u32>> = HashMap::new();
-        let mut before: HashMap<u32, Vec<u32>> = HashMap::new();
         for q in self.quests.values() {
-            let earlier: Vec<u32> = q.follows.iter().copied().filter(|id| *id != q.id && self.quests.contains_key(id)).collect();
-            for &e in &earlier {
-                let next = leads.entry(e).or_default();
-                if !next.contains(&q.id) {
-                    next.push(q.id);
+            let earlier = q.follows.iter().copied().filter(|id| *id != q.id && self.quests.contains_key(id)).map(|e| (e, q.id));
+            let next = q.next_quest_id.filter(|n| *n != q.id && self.quests.contains_key(n)).map(|n| (q.id, n));
+            for (from, to) in earlier.chain(next) {
+                let after = leads.entry(from).or_default();
+                if !after.contains(&to) {
+                    after.push(to);
                 }
-            }
-            before.insert(q.id, earlier);
-            if let Some(next) = q.next_quest_id.filter(|n| *n != q.id && self.quests.contains_key(n)) {
-                let after = leads.entry(q.id).or_default();
-                if !after.contains(&next) {
-                    after.push(next);
-                }
-            }
-        }
-        for q in self.quests.values() {
-            if let Some(next) = q.next_quest_id.filter(|n| *n != q.id && self.quests.contains_key(n)) {
-                lines.join(q.id, next);
-            }
-            if let [only] = before[&q.id][..]
-                && leads.get(&only).is_some_and(|l| l.len() == 1)
-            {
-                lines.join(only, q.id);
             }
         }
 
-        let mut members: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
-        for &id in self.quests.keys() {
-            let root = lines.root(id);
-            members.entry(root).or_default().push(id);
-        }
         let mut out = HashMap::new();
-        for ids in members.into_values().filter(|ids| ids.len() > 1) {
+        for mut ids in members.into_values().filter(|ids| ids.len() > 1) {
+            ids.sort_unstable();
             let order = self.line_order(&ids, &leads);
             let head = order[0];
             let name = order.iter().find_map(|id| self.quests[id].chain.clone()).unwrap_or_else(|| self.quests[&head].name.clone());
@@ -716,6 +813,7 @@ mod tests {
             reward_exp: None,
             reward_mesos: None,
             detail_seen_at: None,
+            left_helper_at: None,
         }
     }
 
@@ -752,6 +850,7 @@ mod tests {
             looks: vec![TabLook { tab: QuestTab::InProgress, seen_at: 100, whole_at: None }],
             quests: vec![logged(None, "Baskets For Bea", "Meadow", LogState::InProgress, false), logged(Some(4), "Lone Errand", "Meadow", LogState::None, true)],
             regions: vec![RegionCount { tab: QuestTab::Completed, region: "Meadow".into(), count: 7, seen_at: 100 }],
+            marks: Vec::new(),
         };
         // With nothing else to go by, it is the first step not done.
         let whole = atlas().whole_quest_log(&log, Some(20), &[]);
@@ -797,6 +896,12 @@ mod tests {
         assert_eq!(step(13), None, "a series of one, named apart, is no line");
         assert_eq!(step(14), None);
 
+        // A quest of no series is no line with the one that needs it.
+        let mut wish = quest(31, "Guard's Wish", "Town", 46);
+        wish.follows = vec![30];
+        let apart = Atlas::new(Dataset { quests: vec![quest(30, "Guard", "Town", 19), wish], ..Dataset::default() });
+        assert!(apart.questlines().is_empty());
+
         // Real data has a series the game lists by its own name: it lands on its step, in its line.
         let mut first = quest(20, "Maya's First Collection", "Henesys", 30);
         first.chain = Some("Collecting For Maya".into());
@@ -805,7 +910,7 @@ mod tests {
         let atlas = Atlas::new(Dataset { quests: vec![first, second], ..Dataset::default() });
         let mut row = logged(None, "Collecting For Maya", "Henesys", LogState::InProgress, false);
         row.counters = vec![DetailCounter { name: "Cap".into(), have: 28, need: 20 }];
-        let log = QuestLog { character: Some("Tester".into()), looks: Vec::new(), quests: vec![row], regions: Vec::new() };
+        let log = QuestLog { character: Some("Tester".into()), looks: Vec::new(), quests: vec![row], regions: Vec::new(), marks: Vec::new() };
         let whole = atlas.whole_quest_log(&log, Some(34), &["Maya's First Collection".into()]);
         let on = of(&whole, "Maya's First Collection");
         assert_eq!(on.stand, Stand::Ready, "a count past its target is kept, and full");
@@ -822,6 +927,7 @@ mod tests {
             looks: vec![TabLook { tab: QuestTab::Completed, seen_at: 100, whole_at: Some(100) }],
             quests: vec![logged(None, "Baskets For Bea", "Meadow", LogState::None, true)],
             regions: Vec::new(),
+            marks: Vec::new(),
         };
         let whole = atlas().whole_quest_log(&log, Some(20), &["Baskets Two".into()]);
         for title in ["Baskets One", "Baskets Two", "Baskets Three"] {
@@ -853,6 +959,7 @@ mod tests {
             looks: Vec::new(),
             quests: vec![logged(Some(1), "Digging", "Town", LogState::None, true)],
             regions: Vec::new(),
+            marks: Vec::new(),
         };
         let whole = atlas.whole_quest_log(&log, Some(20), &[]);
         for title in ["Digging", "Clearing Out"] {
@@ -870,6 +977,7 @@ mod tests {
             looks: vec![TabLook { tab: QuestTab::Available, seen_at: 100, whole_at: Some(90) }],
             quests: vec![errand, logged(None, "Festival Lanterns", "Event", LogState::InProgress, false)],
             regions: Vec::new(),
+            marks: Vec::new(),
         };
         let whole = atlas().whole_quest_log(&log, Some(6), &[]);
         assert_eq!(of(&whole, "Lone Errand").stand, Stand::Ready);
@@ -877,5 +985,88 @@ mod tests {
         // The Available tab was looked through without Baskets One, so the game doesn't offer it.
         let one = of(&whole, "Baskets One");
         assert_eq!((one.stand, one.not_yet.as_ref().unwrap().not_offered_at), (Stand::NotYet, Some(90)));
+    }
+
+    fn mark(id: u32, title: &str, mark: Mark, at: i64) -> crate::userdata::questlog::QuestMark {
+        crate::userdata::questlog::QuestMark {
+            key: log_key(Some(id), title),
+            quest_id: Some(id),
+            title: title.into(),
+            mark: Some(mark),
+            marked_at: Some(at),
+            follow: false,
+            follow_at: None,
+        }
+    }
+
+    fn keyed(mut q: LoggedQuest) -> LoggedQuest {
+        q.key = log_key(q.quest_id, &q.title);
+        q
+    }
+
+    #[test]
+    fn a_repeat_offered_again_can_be_taken_and_a_quest_gone_from_in_progress_isnt_done() {
+        let mut daily = quest(7, "Daily Dew", "Meadow", 1);
+        daily.repeat = Some("Daily".into());
+        let mut next = quest(8, "After Dew", "Meadow", 1);
+        next.follows = vec![9];
+        let atlas = Atlas::new(Dataset { quests: vec![daily, next, quest(9, "Dropped Errand", "Meadow", 1)], ..Dataset::default() });
+        let mut dew = logged(Some(7), "Daily Dew", "Meadow", LogState::Available, true);
+        dew.done_seen_at = Some(200);
+        let dropped = logged(Some(9), "Dropped Errand", "Meadow", LogState::Gone, false);
+        let log = QuestLog { quests: vec![dew, dropped], ..QuestLog::default() };
+        let whole = atlas.whole_quest_log(&log, Some(10), &[]);
+        assert_eq!(of(&whole, "Daily Dew").stand, Stand::CanTake, "the game offers it again");
+        let gone = of(&whole, "Dropped Errand");
+        assert_eq!((gone.stand, gone.ask), (Stand::Gone, true), "handed in or dropped: asked, not taken as done");
+        assert_eq!(of(&whole, "After Dew").stand, Stand::NotYet);
+        assert_eq!(whole.regions[0].done, 0);
+    }
+
+    #[test]
+    fn a_mark_holds_until_a_newer_reading_says_otherwise() {
+        let gone = keyed(logged(Some(4), "Lone Errand", "Meadow", LogState::Gone, false));
+        let log = QuestLog { quests: vec![gone.clone()], marks: vec![mark(4, "Lone Errand", Mark::Done, 150)], ..QuestLog::default() };
+        let whole = atlas().whole_quest_log(&log, Some(20), &[]);
+        let errand = of(&whole, "Lone Errand");
+        assert_eq!((errand.stand, errand.marked, errand.ask), (Stand::Done, Some(Mark::Done), false), "handed in, they said");
+        assert_eq!(of(&whole, "Errand After").stand, Stand::CanTake);
+
+        // Seen in progress after the mark: the game wins.
+        let mut again = gone.clone();
+        again.state = LogState::InProgress;
+        again.state_seen_at = Some(300);
+        let log = QuestLog { quests: vec![again], ..log };
+        let errand = of(&atlas().whole_quest_log(&log, Some(20), &[]), "Lone Errand").clone();
+        assert_eq!((errand.stand, errand.marked), (Stand::InProgress, None));
+
+        // Not done beats what a later quest suggests.
+        let log = QuestLog {
+            quests: vec![keyed(logged(Some(6), "Errand After", "Cliffs", LogState::InProgress, false))],
+            marks: vec![mark(4, "Lone Errand", Mark::NotDone, 150)],
+            ..QuestLog::default()
+        };
+        let whole = atlas().whole_quest_log(&log, Some(20), &[]);
+        assert_eq!(of(&whole, "Lone Errand").stand, Stand::CanTake);
+
+        // "I'm on this step" puts it under way and the steps before it done.
+        let log = QuestLog { marks: vec![mark(2, "Baskets Two", Mark::Doing, 150)], ..QuestLog::default() };
+        let whole = atlas().whole_quest_log(&log, Some(20), &[]);
+        assert_eq!(of(&whole, "Baskets Two").stand, Stand::InProgress);
+        assert_eq!((of(&whole, "Baskets One").stand, of(&whole, "Baskets One").inferred), (Stand::Done, true));
+    }
+
+    #[test]
+    fn a_quest_on_the_helper_is_under_way_and_one_that_left_it_full_is_asked_about() {
+        let whole = atlas().whole_quest_log(&QuestLog::default(), Some(20), &["Lone Errand".into()]);
+        assert_eq!(of(&whole, "Lone Errand").stand, Stand::InProgress);
+        assert_eq!(of(&whole, "Errand After").stand, Stand::NotYet, "under way, not done");
+
+        let mut left = keyed(logged(Some(4), "Lone Errand", "Meadow", LogState::InProgress, false));
+        left.counters = vec![DetailCounter { name: "Leaves".into(), have: 10, need: 10 }];
+        left.left_helper_at = Some(200);
+        let log = QuestLog { quests: vec![left], ..QuestLog::default() };
+        let errand = of(&atlas().whole_quest_log(&log, Some(20), &[]), "Lone Errand").clone();
+        assert_eq!((errand.stand, errand.ask), (Stand::Ready, true));
     }
 }

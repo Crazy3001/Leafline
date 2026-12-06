@@ -128,6 +128,8 @@
   );
   $effect(() => {
     void questLog.log;
+    // A mark or follow shows at once, ahead of the log's reload.
+    void questLog.log?.marks;
     void mapData.status?.dataUpdatedAt;
     const asked = wholeKey;
     if (pinned || !ready) return;
@@ -242,7 +244,7 @@
     {/if}
   </div>
 
-  <LookupSplit bind:split open={questView.id != null} onback={() => (questView.id = null)} empty={view === "all" ? nothingPicked : undefined}>
+  <LookupSplit bind:split narrow open={questView.id != null} onback={() => (questView.id = null)} empty={view === "all" ? nothingPicked : undefined}>
     {#snippet list()}
       {#if view === "all"}
         <QuestBook
@@ -266,9 +268,11 @@
         {#if split}
           <button class="back close" onclick={() => (questView.id = null)}><X size={12} />Close</button>
         {/if}
-        <!-- The line first: it is short, and its steps open in the card under it. -->
-        <QuestLine {whole} id={questView.id} helper={quest} onpick={pick} />
-        <QuestSheetCard id={questView.id} {map} {quest} />
+        <!-- The questline sits inside the quest's card, under what it pays: one card, read top down. -->
+        {@const open = questView.id}
+        <QuestSheetCard id={open} {map} {quest}>
+          {#snippet line()}<QuestLine {whole} id={open} helper={quest} onpick={pick} inside />{/snippet}
+        </QuestSheetCard>
       {/if}
     {/snippet}
   </LookupSplit>

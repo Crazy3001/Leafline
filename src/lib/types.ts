@@ -2207,6 +2207,27 @@ export interface LoggedQuest {
   rewardExp: number | null;
   rewardMesos: number | null;
   detailSeenAt: number | null;
+  /** When it left the Quest Helper while still in progress; unix seconds. */
+  leftHelperAt: number | null;
+}
+
+/** The player's own word on a quest. */
+export type PlayerMark = "done" | "notDone" | "doing";
+
+export interface QuestMark {
+  key: string;
+  questId: number | null;
+  title: string;
+  mark: PlayerMark | null;
+  markedAt: number | null;
+  follow: boolean;
+  followAt: number | null;
+}
+
+/** One quest as the Quest Helper shows it, for keeping in the quest log. */
+export interface HelperQuestSeen {
+  title: string;
+  objectives: { target: string; current: number; required: number; unread?: boolean }[];
 }
 
 export interface QuestLog {
@@ -2216,6 +2237,8 @@ export interface QuestLog {
   quests: LoggedQuest[];
   /** The region bars' counts as each tab last showed them. */
   regions: { tab: QuestTab; region: string; count: number; seenAt: number }[];
+  /** The player's marks and followed quests. */
+  marks: QuestMark[];
 }
 
 export interface RegionTotal {
@@ -2248,6 +2271,12 @@ export interface WholeQuest {
   line: LineStep | null;
   /** The counts the Quest window's detail pane last showed, while it is in progress. */
   counters: { name: string; have: number; need: number }[];
+  /** The player's own mark, while no newer reading says otherwise. */
+  marked: PlayerMark | null;
+  /** Worth asking whether they handed it in. */
+  ask: boolean;
+  /** The player follows it. */
+  followed: boolean;
 }
 
 /** A quest's place in its questline. */

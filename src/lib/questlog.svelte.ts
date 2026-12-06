@@ -3,9 +3,9 @@
 // when it was seen. Every window shares one copy, reloaded whenever the log changes.
 
 import { backend } from "./api";
-import { characters } from "./characters.svelte";
-import { following } from "./quests.svelte";
-import type { LoggedQuest, QuestLog, QuestTab, RegionTotal, WholeLog } from "./types";
+import { questOwner } from "./quests.svelte";
+import { live } from "./readings.svelte";
+import type { LoggedQuest, PlayerMark, QuestLog, QuestMark, QuestTab, RegionTotal, WholeLog } from "./types";
 
 export const questLog = $state<{ log: QuestLog | null; totals: RegionTotal[] }>({ log: null, totals: [] });
 
@@ -13,7 +13,7 @@ export const questLog = $state<{ log: QuestLog | null; totals: RegionTotal[] }>(
  * Whose log to show: the character looked at (on screen, or picked in the character picker), else
  * the character read last, or failing that, whoever's Quest window was read last.
  */
-const whose = () => characters.active ?? following.character;
+const whose = () => questOwner();
 
 let loading: string | null | undefined = undefined;
 
@@ -47,6 +47,44 @@ export function watchQuestLog() {
   });
 }
 
+/** How long the Quest Helper has to show the same thing before it is kept: a missed line or a
+ * frame mid-scroll shouldn't take a quest off it. */
+const HELPER_HOLD_MS = 4000;
+let helperWatching = false;
+
+/**
+ * Keeps what the Quest Helper shows in the character's quest log, so a quest it tracks counts as
+ * under way, and one that leaves it with every count full is asked about. Sent only when what it
+ * shows changes and holds, and only with the Helper's own header read, so an empty Helper counts.
+ */
+export function watchQuestHelper() {
+  if (helperWatching) return;
+  helperWatching = true;
+  let sent = "";
+  let waiting = "";
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  $effect.root(() => {
+    $effect(() => {
+      const reading = live.analysis?.quest ?? null;
+      const name = live.analysis?.hud?.name ?? null;
+      if (!reading?.page || !name) return;
+      const quests = reading.quests
+        .filter((q) => q.title)
+        .map((q) => ({ title: q.title, objectives: q.objectives.map((o) => ({ ...o })) }));
+      const sign = JSON.stringify([name.toLowerCase(), quests]);
+      // Each frame reads it again; only a change starts the wait over.
+      if (sign === sent || sign === waiting) return;
+      waiting = sign;
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        sent = sign;
+        waiting = "";
+        void backend.keepQuestHelper(name, quests).catch(() => {});
+      }, HELPER_HOLD_MS);
+    });
+  });
+}
+
 /** The data's region totals again, after the map data changed. */
 export function refreshRegionTotals() {
   backend.questRegionTotals().then((t) => (questLog.totals = t)).catch(() => {});
@@ -75,7 +113,32 @@ export function logged(id: number | null | undefined): LoggedQuest | null {
   return series ? (quests.find((q) => fold(q.title) === fold(series)) ?? null) : null;
 }
 
-/** The quests the log shows done, by id, with the steps of a line it showed done by the line's name. */
+/**
+ * Whether the player's mark still stands: it gives way once the Quest window shows something
+ * newer that says otherwise. The same rule the whole quest log goes by.
+ */
+function holds(mark: QuestMark, q: LoggedQuest | null): boolean {
+  if (!mark.mark) return false;
+  if (!q) return true;
+  const at = mark.markedAt ?? 0;
+  const newerState = (q.stateSeenAt ?? 0) > at;
+  const newerDone = q.done && (q.doneSeenAt ?? 0) > at;
+  if (mark.mark === "done") return !(newerState && (q.state === "inProgress" || q.state === "available"));
+  if (mark.mark === "notDone") return !newerDone;
+  return !(newerDone || (newerState && (q.state === "gone" || q.state === "available")));
+}
+
+/** The player's own mark on a quest, while it stands. */
+export function ownMark(id: number | null | undefined): PlayerMark | null {
+  if (id == null) return null;
+  const mark = questLog.log?.marks?.find((m) => m.questId === id && m.mark);
+  return mark && holds(mark, logged(id)) ? mark.mark : null;
+}
+
+/**
+ * The quests done, by id: those the log shows done, with the steps of a line it showed done by the
+ * line's name, and the player's own marks over both.
+ */
 export function doneIds(): number[] {
   const quests = questLog.log?.quests ?? [];
   const own = quests.filter((q) => q.done && q.questId != null).map((q) => q.questId!);
@@ -83,7 +146,29 @@ export function doneIds(): number[] {
   const steps = Object.entries(seriesSteps.byId)
     .filter(([, series]) => lines.has(fold(series)))
     .map(([id]) => Number(id));
-  return [...new Set([...own, ...steps])];
+  const done = new Set([...own, ...steps]);
+  for (const m of questLog.log?.marks ?? []) {
+    const mark = m.questId != null ? ownMark(m.questId) : null;
+    if (mark === "done") done.add(m.questId!);
+    else if (mark) done.delete(m.questId!);
+  }
+  return [...done];
+}
+
+/** Marks a quest for the character shown, or clears the mark; the log reloads with it. */
+export function markQuest(id: number, title: string, mark: PlayerMark | null) {
+  const name = whose() ?? questLog.log?.character ?? null;
+  if (!name) return;
+  const log = questLog.log;
+  if (log) {
+    // Shown at once, ahead of the reload that confirms it.
+    const key = `#${id}`;
+    const old = log.marks?.find((m) => m.key === key);
+    const at = Math.floor(Date.now() / 1000);
+    const next: QuestMark = { key, questId: id, title, follow: false, followAt: null, ...old, mark, markedAt: mark ? at : null };
+    log.marks = [...(log.marks ?? []).filter((m) => m.key !== key), next].filter((m) => m.mark || m.follow);
+  }
+  void backend.setQuestMark(name, id, title, mark).catch(() => {});
 }
 
 /** Whether there is a log to go by: some tab has been looked at. */
@@ -108,8 +193,12 @@ export function readyToHandIn(q: LoggedQuest): boolean {
   return q.icon === "ring";
 }
 
-/** The one mark a quest gets: done wins, then where it stands now. */
-export function markOf(q: LoggedQuest | null): QuestMarkKind | null {
+/** The one mark a quest gets: the player's own while it stands, then done, then where it stands now. */
+export function markOf(q: LoggedQuest | null, id: number | null = null): QuestMarkKind | null {
+  const own = ownMark(q?.questId ?? id);
+  if (own === "done") return "done";
+  if (own === "doing") return q && readyToHandIn(q) ? "ready" : "inProgress";
+  if (own === "notDone") return q?.state === "inProgress" ? (readyToHandIn(q) ? "ready" : "inProgress") : q?.state === "available" ? "available" : null;
   if (!q) return null;
   if (q.state === "inProgress") return readyToHandIn(q) ? "ready" : "inProgress";
   if (q.done) return "done";

@@ -31,6 +31,7 @@
   import { signature } from "$lib/panels";
   import { placeLinks, watchPlaces } from "$lib/places.svelte";
   import { questView, watchQuests } from "$lib/quests.svelte";
+  import { watchQuestHelper } from "$lib/questlog.svelte";
   import { live, watchLive } from "$lib/readings.svelte";
   import { display, hotkey, keyHint, watchSettings } from "$lib/settings.svelte";
   import BottomNav from "$lib/shell/BottomNav.svelte";
@@ -70,6 +71,7 @@
     watchMonsters();
     watchPlaces();
     watchQuests();
+    watchQuestHelper();
     startWayfinder();
     // A pinned panel's way to the whole of its tab.
     const stop = backend.onShowPanel((panel) => showPanel(panel));

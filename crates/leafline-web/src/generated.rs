@@ -387,7 +387,6 @@ mod mapdata {
     use leafline_core::service;
     use leafline_core::service::mapdata::*;
     use std::path::{Path, PathBuf};
-    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex, RwLock};
     use serde::Serialize;
     use leafline_core::service::fighter::{self, Choice};
@@ -398,7 +397,7 @@ mod mapdata {
     use leafline_core::build::Catalog;
     use leafline_core::build::catalog::item_group;
     use leafline_core::mapdata::osms::ItemKind;
-    use leafline_core::error::{Error, Result};
+    use leafline_core::error::Result;
     use leafline_core::mapdata::fetch::{self, Source};
     use leafline_core::clock::now;
     use leafline_core::mapdata::osms::Dataset;
@@ -738,7 +737,8 @@ mod quests {
     use leafline_core::clock::now as unix_now;
     use leafline_core::mapdata::wholelog::{Hero, WholeLog, stamp};
     use leafline_core::readers::hud::job_code;
-    use leafline_core::userdata::questlog::QuestLog;
+    use leafline_core::readers::questlog::DetailCounter;
+    use leafline_core::userdata::questlog::{HelperSeen, Mark, QuestLog};
 
     use crate::reply::{Reply, parse, reply, reply_result};
 
@@ -785,6 +785,49 @@ mod quests {
                     Err(err) => return Some(Err(err)),
                 };
                 reply_result(service::quests::whole_quest_log(host, name, level, helper, map_name, map_street, map_twin))
+            }
+            "keep_quest_helper" => {
+                #[derive(serde::Deserialize)]
+                #[serde(rename_all = "camelCase")]
+                struct Args {
+                name: String,
+                quests: Vec<HelperQuest>,
+                }
+                let Args { name, quests } = match parse(args) {
+                    Ok(args) => args,
+                    Err(err) => return Some(Err(err)),
+                };
+                reply_result(service::quests::keep_quest_helper(host, name, quests))
+            }
+            "set_quest_mark" => {
+                #[derive(serde::Deserialize)]
+                #[serde(rename_all = "camelCase")]
+                struct Args {
+                name: String,
+                quest_id: Option<u32>,
+                title: String,
+                mark: Option<Mark>,
+                }
+                let Args { name, quest_id, title, mark } = match parse(args) {
+                    Ok(args) => args,
+                    Err(err) => return Some(Err(err)),
+                };
+                reply_result(service::quests::set_quest_mark(host, name, quest_id, title, mark))
+            }
+            "set_quest_follow" => {
+                #[derive(serde::Deserialize)]
+                #[serde(rename_all = "camelCase")]
+                struct Args {
+                name: String,
+                quest_id: Option<u32>,
+                title: String,
+                follow: bool,
+                }
+                let Args { name, quest_id, title, follow } = match parse(args) {
+                    Ok(args) => args,
+                    Err(err) => return Some(Err(err)),
+                };
+                reply_result(service::quests::set_quest_follow(host, name, quest_id, title, follow))
             }
             _ => return None,
         })

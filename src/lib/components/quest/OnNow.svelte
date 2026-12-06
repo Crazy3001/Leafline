@@ -1,7 +1,7 @@
 <script lang="ts">
-  // What the character is on, the Quests page's first view: what can be handed in and to whom,
-  // then what the Quest Helper tracks, what's followed by hand, and the rest of the quest log.
-  // Each quest shows once.
+  // What the character is on, the Quests page's first view: quests that may have been handed in,
+  // to ask about; what can be handed in, by the map it's handed in on; then what the Quest Helper
+  // tracks, what's followed by hand, and the rest of the quest log. Each quest shows once.
   import { ChevronDown, ChevronRight, CircleCheck } from "@lucide/svelte";
   import { untrack } from "svelte";
 
@@ -16,7 +16,7 @@
   import { npcPlace } from "$lib/destination.svelte";
   import { can } from "$lib/platform";
   import { followedQuests } from "$lib/quests.svelte";
-  import { hasLog, questLog, watchQuestLog } from "$lib/questlog.svelte";
+  import { hasLog, markQuest, questLog, watchQuestLog } from "$lib/questlog.svelte";
   import { helperCounts, onNow } from "./questbook";
   import type { MapReading, QuestReading, QuestSheet, SessionSummary, WholeLog, WholeQuest } from "$lib/types";
 
@@ -43,7 +43,7 @@
   watchQuestLog();
 
   const now = $derived(onNow(whole, quest, followedQuests(), questLog.log));
-  const skip = $derived(new Set(now.handIn.map((q) => q.questId!)));
+  const skip = $derived(new Set([...now.asks, ...now.handIn].map((q) => q.questId!)));
   const countLine = (q: WholeQuest) => (helperCounts(quest, q) ?? q.counters).map((c) => `${c.name} ${c.have}/${c.need}`).join(" · ");
 
   // Who takes each ready quest, from the data's page for it.
@@ -65,22 +65,64 @@
     });
   });
 
-  /** The rest of the quest log starts shut when there is something above it. */
+  /** Where each ready quest is handed in, for grouping them by map: the way round in one go. */
+  const handInMap = (q: WholeQuest) => {
+    const info = sheets[q.questId!]?.info;
+    return (info?.turnIn ? info.turnInMaps[0] : info?.giverMaps[0])?.name ?? null;
+  };
+  const byMap = $derived.by(() => {
+    const groups = new Map<string, WholeQuest[]>();
+    for (const q of now.handIn) {
+      const at = handInMap(q) ?? "";
+      groups.set(at, [...(groups.get(at) ?? []), q]);
+    }
+    // Maps with more to hand in first; quests whose map isn't known yet last.
+    return [...groups.entries()].sort(([a, x], [b, y]) => (a === "") !== (b === "") ? (a === "" ? 1 : -1) : y.length - x.length);
+  });
+  /** What says it's ready: the Quest window, or the Quest Helper's counts now. */
+  const source = (q: WholeQuest) => (q.stand === "ready" ? "Quest window" : "Quest Helper");
+  /** Whether a quest that may be handed in is one that left In Progress, or one that left the Helper full. */
+  const leftLog = (q: WholeQuest) => q.stand === "gone";
+
+  /** The rest of the quest log starts shut when there is a lot above it. */
   let logOpened = $state<boolean | null>(null);
-  const above = $derived(now.handIn.length + (quest?.quests.length ?? 0) + now.followed.length);
-  const logOpen = $derived(logOpened ?? above === 0);
+  const above = $derived(now.asks.length + now.handIn.length + (quest?.quests.length ?? 0) + now.followed.length);
+  const logOpen = $derived(logOpened ?? above < 4);
 </script>
 
 <div class="now">
+  {#if now.asks.length}
+    <Card title="Did you hand these in?">
+      <ul class="asks">
+        {#each now.asks as q (q.questId)}
+          <li class:picked={q.questId === selected}>
+            <button class="name plain" aria-current={q.questId === selected || undefined} onclick={() => onpick(q.questId!)}>{q.title}</button>
+            <span class="why">{leftLog(q) ? "Gone from In Progress" : "Left the Quest Helper with every count done"}</span>
+            <span class="answers">
+              <button class="answer yes" onclick={() => markQuest(q.questId!, q.title, "done")}>Handed in</button>
+              {#if leftLog(q)}
+                <button class="answer" onclick={() => markQuest(q.questId!, q.title, "notDone")}>Dropped it</button>
+              {:else}
+                <button class="answer" onclick={() => markQuest(q.questId!, q.title, "doing")}>Not yet</button>
+              {/if}
+            </span>
+          </li>
+        {/each}
+      </ul>
+    </Card>
+  {/if}
+
   {#if now.handIn.length}
     <Card title="Ready to hand in">
+      {#each byMap as [at, quests] (at)}
+        {#if byMap.length > 1}<p class="group">{at || "Elsewhere"} <span class="tabular faint">{quests.length}</span></p>{/if}
       <ul class="ready">
-        {#each now.handIn as q (q.questId)}
+        {#each quests as q (q.questId)}
           {@const info = sheets[q.questId!]?.info}
           <li class:picked={q.questId === selected}>
             <button class="name" aria-current={q.questId === selected || undefined} onclick={() => onpick(q.questId!)}
               ><CircleCheck size={13} />{q.title}</button
-            >
+            ><span class="source">{source(q)}</span>
             <p class="sub">
               {#if info?.turnIn}
                 <span>Turn in to <Ref kind="npc" name={info.turnIn} /></span>
@@ -96,6 +138,7 @@
           </li>
         {/each}
       </ul>
+      {/each}
     </Card>
   {/if}
 
@@ -108,7 +151,7 @@
   {#if now.logged.length}
     <button class="fold" aria-expanded={logOpen} onclick={() => (logOpened = !logOpen)}>
       {#if logOpen}<ChevronDown size={13} />{:else}<ChevronRight size={13} />{/if}
-      Also in your quest log <span class="tabular faint">{now.logged.length}</span>
+      Under way in your Quest window <span class="tabular faint">{now.logged.length}</span>
     </button>
     {#if logOpen}<LoggedQuests tracked={quest} {map} {session} {skip} />{/if}
   {/if}
@@ -144,6 +187,84 @@
     padding: var(--space-2) var(--space-3);
     border-radius: var(--radius-sm);
     background: color-mix(in srgb, var(--good) 9%, var(--surface-2));
+  }
+
+  .group {
+    margin: var(--space-2) 0 var(--space-1);
+    color: var(--muted);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-strong);
+  }
+
+  .group:first-child {
+    margin-top: 0;
+  }
+
+  .source {
+    margin-left: var(--space-1-5);
+    color: var(--faint);
+    font-size: var(--text-xs);
+  }
+
+  .ready li .name {
+    display: inline-flex;
+  }
+
+  .asks {
+    display: grid;
+    gap: var(--space-1);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .asks li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-0-5) var(--space-2);
+    padding: var(--space-1-5) var(--space-3);
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+  }
+
+  .asks li.picked {
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+  }
+
+  .why {
+    flex: 1;
+    min-width: 12ch;
+    color: var(--muted);
+    font-size: var(--text-xs);
+  }
+
+  .answers {
+    display: inline-flex;
+    gap: var(--space-1);
+  }
+
+  .answer {
+    height: 24px;
+    padding: 0 var(--space-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--muted);
+    font-size: var(--text-xs);
+    cursor: pointer;
+  }
+
+  .answer:hover,
+  .answer:focus-visible {
+    background: var(--surface-3);
+    color: var(--text);
+    outline: none;
+  }
+
+  .answer.yes {
+    border-color: color-mix(in srgb, var(--good) 45%, var(--border));
+    color: var(--good);
   }
 
   .ready li.picked {

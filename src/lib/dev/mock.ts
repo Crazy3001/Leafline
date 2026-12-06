@@ -53,6 +53,7 @@ import type {
   Trip,
   TripMessage,
   QuestLog,
+  QuestMark,
   QuestRow,
   SessionSummary,
   Sight,
@@ -560,10 +561,27 @@ const loggedQuest = (q: Partial<QuestLog["quests"][number]> & { title: string })
   rewardExp: null,
   rewardMesos: null,
   detailSeenAt: null,
+  leftHelperAt: null,
   ...q,
 });
-const mockQuestLog = (): QuestLog => ({
-  character: "Mossbank",
+/** The player's marks and follows, kept in this browser tab. */
+let mockMarks: QuestMark[] = [
+  { key: "#85", questId: 85, title: "Ferry Fare", mark: null, markedAt: null, follow: true, followAt: hourAgo() },
+];
+const questLogHandlers: ((name: string) => void)[] = [];
+const touchMark = (name: string, questId: number | null, title: string, change: (m: QuestMark) => void) => {
+  const key = questId != null ? `#${questId}` : `t:${title.toLowerCase()}`;
+  let mark = mockMarks.find((m) => m.key === key);
+  if (!mark) {
+    mark = { key, questId, title, mark: null, markedAt: null, follow: false, followAt: null };
+    mockMarks.push(mark);
+  }
+  change(mark);
+  mockMarks = mockMarks.filter((m) => m.mark || m.follow);
+  for (const handler of questLogHandlers) handler(name);
+};
+const mockQuestLog = (name: string | null = null): QuestLog => ({
+  character: name ?? "Mossbank",
   looks: [
     { tab: "inProgress", seenAt: hourAgo(), wholeAt: hourAgo() },
     { tab: "completed", seenAt: hourAgo(), wholeAt: null },
@@ -577,6 +595,7 @@ const mockQuestLog = (): QuestLog => ({
       state: "inProgress",
       icon: "ring",
       level: 2,
+      leftHelperAt: hourAgo(),
       counters: [{ name: "Moss Slime", have: 5, need: 5 }],
       rewards: [{ name: "Berry Tonic", count: 5 }],
       detailSeenAt: hourAgo(),
@@ -608,6 +627,7 @@ const mockQuestLog = (): QuestLog => ({
     { tab: "completed", region: "Mossbank", count: 1, seenAt: hourAgo() },
     { tab: "inProgress", region: "Fern Isle", count: 2, seenAt: hourAgo() },
   ],
+  marks: mockMarks,
 });
 
 /** Made-up builds kept in this browser tab. */
@@ -1477,10 +1497,23 @@ export const mockBackend: Backend = {
     return { quests, total: quests.length };
   },
   questRegions: async () => ["Fern Isle", "Mossbank"],
-  questLog: async () => preview?.questLog ?? (preview?.empty && !mockCount
-    ? { character: null, quests: [], looks: [], regions: [] }
-    : mockQuestLog()),
-  forgetQuestLog: async () => {},
+  questLog: async (name) => preview?.questLog ?? (preview?.empty && !mockCount
+    ? { character: null, quests: [], looks: [], regions: [], marks: [] }
+    : mockQuestLog(name)),
+  forgetQuestLog: async () => {
+    mockMarks = mockMarks.filter((m) => m.follow).map((m) => ({ ...m, mark: null, markedAt: null }));
+  },
+  keepQuestHelper: async () => {},
+  setQuestMark: async (name, questId, title, mark) =>
+    touchMark(name, questId, title, (m) => {
+      m.mark = mark;
+      m.markedAt = mark ? Math.floor(Date.now() / 1000) : null;
+    }),
+  setQuestFollow: async (name, questId, title, follow) =>
+    touchMark(name, questId, title, (m) => {
+      m.follow = follow;
+      m.followAt = follow ? Math.floor(Date.now() / 1000) : null;
+    }),
   questRegionTotals: async () => [
     { region: "Fern Isle", quests: 1 },
     { region: "Mossbank", quests: 3 },
@@ -1501,13 +1534,23 @@ export const mockBackend: Backend = {
       seenAt: Date.now() / 1000 - 600,
       line: mockLine(q.id),
       counters: [],
+      marked: null,
+      ask: false,
+      followed: false,
       ...extra,
     });
+    // The player's marks win over the made-up stands, as the real log's do over older readings.
+    const own = (w: WholeQuest): WholeQuest => {
+      const m = mockMarks.find((m) => m.questId === w.questId);
+      if (!m) return w;
+      const stand = m.mark === "done" ? "done" : m.mark === "doing" ? "inProgress" : m.mark === "notDone" && w.stand === "done" ? "canTake" : w.stand;
+      return { ...w, stand, inferred: m.mark ? false : w.inferred, marked: m.mark, followed: m.follow, ask: m.mark ? false : w.ask };
+    };
     const at = level ?? 1;
     const byId = (id: number) => mockQuests.find((q) => q.id === id)!;
     const after = (id: number) => [{ id, name: byId(id).name, levelMin: byId(id).levelMin }];
     const fern = [
-      row(byId(71), "ready", { counters: [{ name: "Moss Slime", have: 5, need: 5 }] }),
+      row(byId(71), "ready", { ask: true, counters: [{ name: "Moss Slime", have: 5, need: 5 }] }),
       row(byId(85), "inProgress", { counters: [{ name: "Moss Slime", have: 3, need: 10 }] }),
       row(byId(86), "notYet", { notYet: { level: null, after: after(85), notOfferedAt: null, why: [] } }),
       ...[87, 88, 89].map((id) => row(byId(id), "done", { series: "Tide Pool Survey" })),
@@ -1535,13 +1578,16 @@ export const mockBackend: Backend = {
       level,
       jobKnown: true,
       regions: [
-        { region: "Fern Isle", done: 3, total: fern.length, completedTab: 1, quests: fern },
-        { region: "Driftwood Cove", done: 9, total: cove.length, completedTab: 9, quests: cove },
-        { region: "Mossbank", done: 1, total: moss.length, completedTab: 3, quests: moss },
+        { region: "Fern Isle", done: 3, total: fern.length, completedTab: 1, quests: fern.map(own) },
+        { region: "Driftwood Cove", done: 9, total: cove.length, completedTab: 9, quests: cove.map(own) },
+        { region: "Mossbank", done: 1, total: moss.length, completedTab: 3, quests: moss.map(own) },
       ],
     };
   },
-  onQuestLog: async () => () => {},
+  onQuestLog: async (handler) => {
+    questLogHandlers.push(handler);
+    return () => questLogHandlers.splice(questLogHandlers.indexOf(handler), 1);
+  },
   async questSheet(id) {
     const row = mockQuests.find((q) => q.id === id);
     if (!row) return null;

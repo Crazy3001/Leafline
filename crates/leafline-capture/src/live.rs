@@ -47,9 +47,9 @@ use crate::words::DarkText;
 
 /// Live frames are plentiful, so a reading must agree twice before it counts, as in the program.
 const CONFIRMATIONS: usize = 2;
-/// Full reads in a row without the Quest window before it counts as closed, and the next opening
-/// as a fresh look, as in the program.
-const QUEST_WINDOW_CLOSED_AFTER: u32 = 3;
+/// Seconds without the Quest window before it counts as closed, and the next opening as a fresh
+/// look.
+const QUEST_WINDOW_CLOSED_AFTER: f64 = 5.0;
 /// Reads in a row with no inventory found before the tab kept for hovered items is let go.
 const SHOWN_MISSES: u32 = 3;
 /// Views handed over that a hovered item can still be put on, the website keeping as many per tab.
@@ -260,12 +260,15 @@ struct Windows {
     /// When the tab was last followed (a full read or a look).
     followed_at: f64,
     quest_log: questlog::Watch,
-    quest_closed: u32,
+    /// Since when the Quest window hasn't shown.
+    quest_closed: Option<f64>,
     quest_fresh: bool,
     look: charinfo::LookWatch,
     worn: WornWatch,
     /// The character on the HUD at the last full read, for a worn item's tooltip.
     who: (Option<String>, Option<u32>),
+    /// The UI's size at the last full read, when the HUD was found.
+    scale: Option<f32>,
     reads: WindowReads,
 }
 
@@ -630,6 +633,9 @@ impl LiveReader {
             let shown = tooltips.unwrap_or_else(|| !tooltip::name_lines(frame).is_empty());
             self.follow_bag(frame, at, shown);
         }
+        if !self.windows.unsettled {
+            self.follow_quest_window(frame, at);
+        }
         if !self.pickup_log {
             return false;
         }
@@ -896,24 +902,34 @@ impl LiveReader {
                 self.sight.saw(Reader::CharacterLook, at);
             }
         }
-        if self.choice.quest_log && self.text.is_some() {
-            let glance = questlog::glance(frame, scale);
-            if glance.is_none() {
-                self.windows.quest_closed += 1;
-                if self.windows.quest_closed >= QUEST_WINDOW_CLOSED_AFTER {
-                    self.windows.quest_fresh = true;
-                }
-            } else {
-                self.windows.quest_closed = 0;
+        self.windows.scale = scale;
+        self.follow_quest_window(frame, at);
+    }
+
+    /// Follows the Quest window, on full reads and between them: read once it has shown the same
+    /// twice in a row. Whose it is, and the UI's size, are as the last full read had them.
+    fn follow_quest_window(&mut self, frame: &Frame, at: f64) {
+        if !self.choice.quest_log || self.text.is_none() {
+            return;
+        }
+        // Without a name nothing could be kept, and the view would pass as read.
+        let Some(name) = self.windows.who.0.clone() else { return };
+        let scale = self.windows.scale;
+        let glance = questlog::glance(frame, scale);
+        if glance.is_none() {
+            let since = *self.windows.quest_closed.get_or_insert(at);
+            if at - since >= QUEST_WINDOW_CLOSED_AFTER {
+                self.windows.quest_fresh = true;
             }
-            if self.windows.quest_log.settled(glance)
-                && let Some(name) = name
-                && let Some(reading) = self.read_quest_window(frame, scale)
-            {
-                let fresh = std::mem::take(&mut self.windows.quest_fresh);
-                self.windows.reads.quest_log = Some(QuestLogSeen { name, reading, fresh });
-                self.sight.saw(Reader::QuestWindow, at);
-            }
+        } else {
+            self.windows.quest_closed = None;
+        }
+        if self.windows.quest_log.settled(glance)
+            && let Some(reading) = self.read_quest_window(frame, scale)
+        {
+            let fresh = std::mem::take(&mut self.windows.quest_fresh);
+            self.windows.reads.quest_log = Some(QuestLogSeen { name, reading, fresh });
+            self.sight.saw(Reader::QuestWindow, at);
         }
     }
 
@@ -1011,7 +1027,8 @@ impl LiveReader {
     /// The Quest window in `frame`, read by ocrs; `None` with it closed (or before the page has
     /// handed over ocrs's model).
     pub fn read_quest_window(&self, frame: &Frame, scale: Option<f32>) -> Option<QuestLogReading> {
-        questlog::read_list_only(frame, scale, self.text.as_ref()?).ok().flatten()
+        let sure = |title: &str, cut: bool| self.atlas.as_ref().is_some_and(|atlas| atlas.quest_title_sure(title, cut));
+        questlog::read_list_only(frame, scale, self.text.as_ref()?, &sure).ok().flatten()
     }
 }
 
