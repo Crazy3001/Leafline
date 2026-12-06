@@ -265,7 +265,13 @@ const INK_GIVE: usize = 6;
 pub struct Watch {
     last: Option<Glance>,
     read: Option<Glance>,
+    /// Reads given up on for the view now showing, so a window that never reads isn't tried forever.
+    retries: u8,
 }
+
+/// How many times a view that came back unread (the cursor over the rule, a name not known yet) is
+/// tried again before it waits for a change.
+const RETRIES: u8 = 4;
 
 impl Watch {
     /// Takes in this picture's glance, `None` with the window closed, and says whether to read.
@@ -274,6 +280,9 @@ impl Watch {
             (Some(a), Some(b)) => a.alike(b),
             _ => false,
         };
+        if !alike(&glance, &self.last) {
+            self.retries = 0;
+        }
         let settled = alike(&glance, &self.last) && !alike(&glance, &self.read);
         if settled {
             self.read.clone_from(&glance);
@@ -284,6 +293,15 @@ impl Watch {
         }
         self.last = glance;
         settled
+    }
+
+    /// The read this picture settled on gave nothing, so the view isn't marked as read: the next
+    /// picture of it tries again, a few times.
+    pub fn retry(&mut self) {
+        if self.retries < RETRIES {
+            self.retries += 1;
+            self.read = None;
+        }
     }
 }
 
@@ -1287,5 +1305,19 @@ mod tests {
         changed.slots[1].1 = changed.slots[1].1 * 2 + 50;
         assert!(!watch.settled(Some(changed.clone())));
         assert!(watch.settled(Some(changed)), "a real change is read once it holds");
+    }
+
+    #[test]
+    fn a_read_that_gave_nothing_is_tried_again_a_few_times() {
+        let mut watch = Watch::default();
+        let first = glance(&window(1, &[Slot::Region, Slot::Row]), None).unwrap();
+        assert!(!watch.settled(Some(first.clone())));
+        for _ in 0..RETRIES {
+            assert!(watch.settled(Some(first.clone())));
+            watch.retry();
+        }
+        assert!(watch.settled(Some(first.clone())), "the last try");
+        watch.retry();
+        assert!(!watch.settled(Some(first)), "then it waits for a change");
     }
 }
