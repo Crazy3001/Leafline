@@ -3,12 +3,16 @@
   // (and the older section names) land on it.
   import { onMount, tick } from "svelte";
 
+  import { goto } from "$app/navigation";
+
   import { backend } from "$lib/api";
   import { base } from "$lib/base";
   import Logo from "$lib/components/Logo.svelte";
   import AboutPage from "$lib/components/settings/AboutPage.svelte";
   import AppearancePage from "$lib/components/settings/AppearancePage.svelte";
   import DataPage from "$lib/components/settings/DataPage.svelte";
+  import GetStarted from "$lib/components/desk/GetStarted.svelte";
+  import { saveView } from "$lib/desk";
   import HotkeysPage from "$lib/components/settings/HotkeysPage.svelte";
   import ReadingPage from "$lib/components/settings/ReadingPage.svelte";
   import RecordsPage from "$lib/components/settings/RecordsPage.svelte";
@@ -23,6 +27,7 @@
   const PAGES = [
     // The program reads the game itself; the website reads a window the player shares.
     { id: "reading", title: can.liveReading ? "Live reading" : "Reading", also: ["live", "sees"], shown: can.liveReading || can.readWindow },
+    { id: "start", title: "Get started", also: [], shown: isWeb && can.readWindow },
     { id: "look", title: "Appearance", also: ["overlay"], shown: true },
     { id: "hotkeys", title: "Hotkeys", also: [], shown: can.hotkeys },
     { id: "data", title: "Game data", also: ["routes"], shown: true },
@@ -32,6 +37,14 @@
 
   let current = $state(PAGES[0].id);
   const title = $derived(PAGES.find((page) => page.id === current)?.title);
+
+  /** The website's address, as the way back goes: the dev mock keeps its `?web` switches. */
+  const home = () => (import.meta.env.DEV && !__LEAFLINE_WEB__ ? `${base}/desk${location.search}` : `${base}/`);
+
+  function openPlanner() {
+    saveView("planner");
+    void goto(home());
+  }
 
   let version = $state("");
   let update = $state<UpdateStatus>({ state: "off" });
@@ -77,7 +90,7 @@
 <div class="page">
   <nav class="nav" aria-label="Settings pages">
     <div class="brand"><Logo size={18} /><span>Settings</span></div>
-    {#if isWeb}<a class="back" href={import.meta.env.DEV && !__LEAFLINE_WEB__ ? `${base}/desk${location.search}` : `${base}/`}>← Back to Leafline</a>{/if}
+    {#if isWeb}<a class="back" href={home()}>← Back to Leafline</a>{/if}
     <div class="pages">
       {#each PAGES as page (page.id)}
         <a href="#{page.id}" class:on={current === page.id} aria-current={current === page.id ? "page" : undefined}>{page.title}</a>
@@ -90,6 +103,7 @@
       <UpdateNotice {update} />
       <h2>{title}</h2>
       {#if current === "reading"}<ReadingPage />
+      {:else if current === "start"}<GetStarted settings onplanner={openPlanner} />
       {:else if current === "look"}<AppearancePage />
       {:else if current === "hotkeys"}<HotkeysPage />
       {:else if current === "data"}<DataPage />

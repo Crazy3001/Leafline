@@ -4,6 +4,7 @@
   // the map data with where each stands for the character. A quest picked opens beside either (in
   // place of it in a narrow window). All quests needs nothing from the game, so it works with live
   // reading off. A pinned window shows only what you're on now.
+  import ReadMark from "$lib/ui/ReadMark.svelte";
   import { can } from "$lib/platform";
   import { tip } from "$lib/tip.svelte";
   import { FilterBoxState } from "$lib/filterbox.svelte";
@@ -225,6 +226,7 @@
 {#if ready && !pinned}
   <div class="controls">
     <Segmented label="Quests view" options={views} value={view} onchange={setView} />
+    <ReadMark part="quests" at={questLog.log?.looks.length ? Math.max(...questLog.log.looks.map((l) => l.seenAt)) : null} />
     <ReadAgain window="quests" />
     {#if !topSearch}
       <div class="search">

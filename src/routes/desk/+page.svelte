@@ -28,6 +28,9 @@
   import { openResult, showKind, showSearch } from "$lib/lookupNav.svelte";
   import type { FoundKind } from "$lib/search";
   import ShareBanner from "$lib/components/desk/ShareBanner.svelte";
+  import GetStarted from "$lib/components/desk/GetStarted.svelte";
+  import { started } from "$lib/getStarted.svelte";
+  import ReadToast from "$lib/ui/ReadToast.svelte";
   import DeskQuests from "$lib/components/desk/DeskQuests.svelte";
   import NextUp from "$lib/components/desk/NextUp.svelte";
   import DropLogView from "$lib/components/DropLogView.svelte";
@@ -142,6 +145,9 @@
   $effect(() => {
     if (isWeb && live.analysis?.tooltips.length) deskTooltips = live.analysis.tooltips;
   });
+
+  /** The website's first-time checklist, on Now until it is put away. */
+  const guiding = $derived(isWeb && !started.dismissed);
 
   const NAMES: Record<string, string> = {
     now: "Now",
@@ -511,7 +517,7 @@
       <DeskBar />
       <!-- The way back sits under the strip, where the page it leads away from begins. -->
       {#if from}<div class="back-row">{@render backButton()}</div>{/if}
-      <ShareBanner slim={view === "lookup" || view === "tools" || view === "layout"} />
+      <ShareBanner slim={view === "lookup" || view === "tools" || view === "layout"} invite={!(guiding && view === "now")} />
       <SessionTurnNotice />
       <!-- The strip and the map card already name the map, so the GPS shows only on a trip. -->
       {#if nav.destination || trip.arrived}<div class="compass-slot"><Compass bar onpick={() => go("map")} /></div>{/if}
@@ -519,15 +525,16 @@
     <div class="view" class:inset={view === "lookup" || view === "crafting"} class:narrow={narrowViews.includes(view)} class:full={view === "planner"} aria-label={viewName(view)}>
       {#key view}
         {#if view === "now"}
+          {#if guiding}<div class="now-start"><GetStarted onplanner={() => go("planner")} /></div>{/if}
           {#if idle}
-            <div class="now-idle">
+            {#if !guiding}<div class="now-idle">
               <TitledCard title="Your desk fills in as you play" icon={Sparkles}>
                 <p class="idle">
                   Once Leafline is reading, the map you're on, quests ready to hand in, what to do next, this session's rates,
                   pickups and the last item you pointed at show here. Until then, search above, or open {isWeb ? "Look up or Quests" : "Look up, Map or Quests"}.
                 </p>
               </TitledCard>
-            </div>
+            </div>{/if}
           {:else}
           <!-- What to do on the left; where you are, and what you last picked up or pointed at, on
                the right. -->
@@ -609,6 +616,7 @@
     </div>
   </div>
 </div>
+{#if isWeb}<ReadToast />{/if}
 
 <style>
   :global(html),
@@ -869,7 +877,9 @@
   }
 
   .idle { margin: 0; color: var(--muted); line-height: 1.5; }
-  .now-idle { max-width: 44rem; }
+  .now-idle, .now-start { max-width: 44rem; }
+  /* The checklist keeps its own height in the column. */
+  .now-start { flex: none; width: 100%; }
 
   .now-left, .now-right {
     display: grid;

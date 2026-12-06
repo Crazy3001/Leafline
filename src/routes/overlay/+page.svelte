@@ -44,6 +44,7 @@
   import RoutePage from "$lib/shell/RoutePage.svelte";
   import SharePage from "$lib/shell/SharePage.svelte";
   import Welcome from "$lib/shell/Welcome.svelte";
+  import ReadToast from "$lib/ui/ReadToast.svelte";
   import { tip } from "$lib/tip.svelte";
   import { watchTyping } from "$lib/typing";
   import type { Panel } from "$lib/types";
@@ -404,6 +405,7 @@
     <BottomNav {tab} {fresh} pinned={isPinned} onselect={select} />
   {/if}
 </div>
+{#if isWeb}<ReadToast />{/if}
 
 <style>
   :global(html),

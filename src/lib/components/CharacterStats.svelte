@@ -2,7 +2,10 @@
   // Character → Stats: every number the game's Character Stat window and its detail pane showed at
   // the last read, and the buffs the player says are on. With buffs on, each number they change
   // shows as it is with them, the number read beside it. The training estimates use the same.
-  import { can } from "$lib/platform";
+  import ReadMark from "$lib/ui/ReadMark.svelte";
+  import { flash } from "$lib/flash";
+  import GhostSlots from "$lib/ui/GhostSlots.svelte";
+  import { can, isWeb } from "$lib/platform";
   import { Info, RefreshCw } from "@lucide/svelte";
   import { onMount, untrack } from "svelte";
 
@@ -146,7 +149,7 @@
   {@const now = changed(cell.key)}
   <div>
     <dt>{cell.label}</dt>
-    <dd class="tabular">
+    <dd class="tabular" use:flash={[character, read]}>
       {#if read == null}
         —
       {:else if now != null}
@@ -176,7 +179,8 @@
   {#if part !== "buffs"}
   <div class="top">
     <span class="when">
-      {#if readAgo}Read {readAgo}{:else}Not read yet{/if}
+      {#if isWeb}<ReadMark part="stat" at={stats?.readAt} busy={reading} hint />
+      {:else if readAgo}Read {readAgo}{:else}Not read yet{/if}
       {#if old}<span class="old">· open your Character Stat window to update</span>{/if}
     </span>
     {#if showRead && can.liveReading}<button
@@ -189,6 +193,7 @@
   {#if problem}<p class="problem">{problem}</p>{/if}
 
   {#if !sheet}
+    {#if isWeb}<GhostSlots count={8} />{/if}
     <p class="quiet-line">
       {#if can.liveReading}
         Open your Character Stat window in game and press Detail. Leafline reads it while it's open.
@@ -218,7 +223,7 @@
         {@const gear = sheet[stat.gear]}
         <div>
           <dt>{stat.label}</dt>
-          <dd class="num" use:tip={own != null && gear ? `${own} you put in, ${formatSigned(gear)} from gear` : undefined}>
+          <dd class="num" use:flash={[character, own == null ? null : own + (gear ?? 0)]} use:tip={own != null && gear ? `${own} you put in, ${formatSigned(gear)} from gear` : undefined}>
             {#if own == null}—{:else}<StatValue value={own + (gear ?? 0)} base={own} />{/if}
           </dd>
         </div>

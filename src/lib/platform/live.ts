@@ -8,6 +8,7 @@
 // this PC.
 
 import { base } from "$lib/base";
+import { noteReads, type WindowPart } from "$lib/readNotes.svelte";
 import { page } from "$app/state";
 import type { Analysis, LiveStatus, QuickSlotUse, SessionSummary, SessionTurn, Sight } from "../types";
 import { emit, listen } from "./bus";
@@ -304,6 +305,13 @@ export async function resumeLiveSession() {
 
 const send = (message: ToLive, transfer: Transferable[] = []) => worker?.postMessage(message, transfer);
 
+/** Whether the browser says the screen this page is on is in HDR. Only that screen: the game may
+ *  be on another. */
+const screenHdr = () => typeof matchMedia === "function" && matchMedia("(dynamic-range: high)").matches;
+
+const HDR_FIX =
+  "Windows HDR looks on, and it washes the picture out. Turn HDR off in Windows display settings (Display → Use HDR), then restart the game: the game keeps the washed-out look until it restarts.";
+
 const WINDOW_STANDS_STILL =
   "This browser can't film the MapleStory window: it keeps sending one still picture. Share again and pick the screen the game is on, or use Chrome or Edge to share the window.";
 
@@ -312,7 +320,7 @@ const WINDOW_STANDS_STILL =
  * and its size, then what to check, most likely first. The website can't ask Windows whether HDR
  * is on for the game's display, as the program does; the browser only knows about its own.
  */
-function notFound(width: number, height: number, dark: boolean, still: boolean): string {
+function notFound(width: number, height: number, dark: boolean, still: boolean, hdr: boolean): string {
   const size = width && height ? ` (${width}×${height})` : "";
   const screen = shared?.surface === "monitor";
   if (still && !screen)
@@ -321,10 +329,10 @@ function notFound(width: number, height: number, dark: boolean, still: boolean):
     return `The shared ${screen ? "screen" : "window"}${size} is coming through black. Some browsers can't capture the game in Full Screen: try Windowed in the game's Graphics options, then share it again.`;
   if (shared?.surface === "browser")
     return `You shared a browser tab${size}. Stop reading, then share the MapleStory window, or the screen the game is on.`;
-  const hdr = typeof matchMedia === "function" && matchMedia("(dynamic-range: high)").matches;
+  const missing = `Can't find the game's status bar in the shared ${screen ? "screen" : "window"}${size}. `;
+  if (hdr) return missing + HDR_FIX;
   return (
-    `Can't find the game's status bar in the shared ${screen ? "screen" : "window"}${size}. ` +
-    (hdr ? "Windows HDR looks on for this screen: " : "") +
+    missing +
     (screen ? "Put the game in front on that screen. " : "") +
     "Turn Windows HDR off and restart the game, set UI Size to Ideal Ratio, and check that you shared MapleStory."
   );
@@ -349,9 +357,9 @@ function onWorker({ data }: MessageEvent<FromLive>) {
       } else {
         void save(current);
       }
-      // What the picture was like: the worker knows black and frozen pictures, the page whether
-      // this screen is HDR (it can't ask about the game's).
-      const hdr = typeof matchMedia === "function" && matchMedia("(dynamic-range: high)").matches;
+      // What the picture was like: the worker knows black and frozen pictures and HDR frames, the
+      // page whether its own screen is HDR (it can't ask about the game's).
+      const hdr = data.hdr || screenHdr();
       sight = read.sight.picture
         ? { ...read.sight, picture: { ...read.sight.picture, hdr, dark: read.sight.picture.dark || data.dark, still: data.still && !read.hud } }
         : read.sight;
@@ -377,7 +385,7 @@ function onWorker({ data }: MessageEvent<FromLive>) {
               wholeScreen: !screensOnly && shared?.surface === "monitor",
               held,
             }
-          : { state: "waiting", reason: notFound(data.width, data.height, data.dark, data.still) },
+          : { state: "waiting", reason: notFound(data.width, data.height, data.dark, data.still, hdr) },
       );
       break;
     }
@@ -423,6 +431,22 @@ function onWorker({ data }: MessageEvent<FromLive>) {
   }
 }
 
+/** Which windows these reads came from, for the page's reading marks and the checklist. */
+function noteWindows(reads: WindowReads) {
+  const character = reads.character as { name?: string | null; windows?: { stats?: unknown; skills?: unknown; detail?: unknown } } | undefined;
+  if (character) {
+    const parts: WindowPart[] = [];
+    if (character.windows?.stats || character.windows?.detail) parts.push("stat");
+    if (character.windows?.skills) parts.push("skills");
+    noteReads(parts, character.name);
+  }
+  const bag = reads.bag as { tab?: string | null; character?: string | null } | undefined;
+  if (bag?.tab) noteReads([`bag:${bag.tab}` as WindowPart], bag.character);
+  if (reads.worn) noteReads(["equip"], reads.worn.character);
+  if (reads.questLog) noteReads(["quests"], reads.questLog.name);
+  if (reads.look) noteReads(["look"], reads.look.name);
+}
+
 // Carry out each Desk bag check in capture order, even when its pictures take longer to load.
 let bagChecks = Promise.resolve();
 
@@ -440,6 +464,7 @@ async function keepWindows(reads: WindowReads) {
       console.error(`Couldn't keep the ${what}:`, err);
     }
   };
+  noteWindows(reads);
   const desk = page.route.id === "/desk";
   const readBag = async (bag: NonNullable<WindowReads["bag"]>) =>
     run("bag check", "check_bag", { bag, ...(await fetchBagPictures({ bag })) });

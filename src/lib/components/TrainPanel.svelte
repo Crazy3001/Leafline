@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ReadMark from "$lib/ui/ReadMark.svelte";
   import { websiteDesk } from "$lib/website/desk.svelte";
   // The Train tab, one of three views at a time, picked by chips. The desk view has its own
   // pages for them, and lays out This session itself. Session: the session being
@@ -299,6 +300,7 @@
 {/snippet}
 
 {#snippet sessionState()}
+  <ReadMark part="hud" />
   {#if session?.held}
     <span class="state paused">Paused</span>
   {:else if tracking && session?.paused}
@@ -581,6 +583,7 @@
   {#if tracking && session}
     <Block title={webDesk ? "Session trend" : "This session"} icon={webDesk ? ChartNoAxesCombined : undefined}>
       {#snippet aside()}
+        <ReadMark part="hud" />
         <Segmented
           size="sm"
           label="Graph shows"

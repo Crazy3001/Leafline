@@ -4,11 +4,12 @@
   // Shared but the game can't be read for a few seconds (not a loading screen's moment), amber,
   // with what to fix; the browser stopping the share, red. Gone while reading. The first one is for
   // a browser that has never read the game, and "Not now" puts it away until the page is opened
-  // again; the Share pill stays.
+  // again; the Share pill stays. Windows HDR on brings the first one back with a warning, and
+  // reading with HDR on shows an amber one until put away.
   import { TriangleAlert, MonitorPlay, RotateCcw, Square, X } from "@lucide/svelte";
 
   import { can } from "$lib/platform";
-  import { pickHint, screensOnly, shareState, startSharing, stopSharing } from "$lib/sharing.svelte";
+  import { HDR_AHEAD, pickHint, screenHdr, screensOnly, shareState, startSharing, stopSharing } from "$lib/sharing.svelte";
   import { watchSight } from "$lib/sight.svelte";
 
   /** How long the game can't be read before the banner says so: a map change or loading screen passes. */
@@ -17,7 +18,15 @@
   const HAS_READ = "leafline.share.hasRead";
 
   if (can.readWindow) watchSight();
-  let { slim = false }: { /** One line, for a page whose results need the height. */ slim?: boolean } = $props();
+  let {
+    slim = false,
+    invite = true,
+  }: {
+    /** One line, for a page whose results need the height. */
+    slim?: boolean;
+    /** Off where the page already asks for the share itself (the Get started checklist). */
+    invite?: boolean;
+  } = $props();
 
   const s = $derived(shareState());
 
@@ -66,8 +75,16 @@
     return () => clearTimeout(timer);
   });
 
+  /** The reading-with-HDR banner, put away for this page. */
+  let hdrPutAway = $state(false);
+
   const shown = $derived(
-    can.readWindow && ((s.tone === "off" && !notNow && !hasRead) || s.tone === "picking" || s.tone === "failed" || (s.tone === "stuck" && stuckLong)),
+    can.readWindow &&
+      ((s.tone === "off" && invite && !notNow && (!hasRead || screenHdr.on)) ||
+        s.tone === "picking" ||
+        s.tone === "failed" ||
+        (s.tone === "stuck" && stuckLong) ||
+        (s.tone === "reading" && s.hdr && !hdrPutAway)),
   );
 </script>
 
@@ -80,6 +97,9 @@
         {#if !slim}
           <p>Leafline reads your level, EXP, map, quests and loot from the game. The picture stays on this computer.</p>
         {/if}
+        {#if screenHdr.on}
+          <p class="hdr"><TriangleAlert size={13} />{HDR_AHEAD}</p>
+        {/if}
         <p>Your browser is supported. {pickHint}</p>
       </div>
       <div class="actions">
@@ -91,6 +111,15 @@
       <div class="text">
         <p class="title">{screensOnly ? "Pick the screen the game is on" : "Pick the MapleStory window"}</p>
         <p>{pickHint} Then press Share. The game must not be minimised.</p>
+      </div>
+    {:else if s.tone === "reading"}
+      <span class="icon"><TriangleAlert size={18} /></span>
+      <div class="text">
+        <p class="title">Reading, but Windows HDR is on</p>
+        <p>{s.detail} Turn HDR off in Windows display settings, then restart the game.</p>
+      </div>
+      <div class="actions">
+        <button class="quiet" aria-label="Put away" onclick={() => (hdrPutAway = true)}><X size={14} />Not now</button>
       </div>
     {:else if s.tone === "stuck"}
       <span class="icon"><TriangleAlert size={18} /></span>
@@ -143,7 +172,8 @@
   }
 
   .banner.stuck,
-  .banner.picking {
+  .banner.picking,
+  .banner.reading {
     --tone: var(--warn);
   }
 
@@ -168,6 +198,19 @@
     color: var(--muted);
     font-size: var(--text-md);
     line-height: 1.4;
+  }
+
+  .hdr {
+    display: flex;
+    gap: var(--space-1-5);
+    align-items: baseline;
+    color: var(--text);
+  }
+
+  .hdr :global(svg) {
+    flex: none;
+    color: var(--warn);
+    transform: translateY(2px);
   }
 
   .title {

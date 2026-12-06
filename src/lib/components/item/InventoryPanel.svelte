@@ -1,4 +1,7 @@
 <script lang="ts">
+  import ReadMark from "$lib/ui/ReadMark.svelte";
+  import { flash } from "$lib/flash";
+  import GhostSlots from "$lib/ui/GhostSlots.svelte";
   import { untrack } from "svelte";
   import { CircleHelp, Crosshair, LoaderCircle, LocateFixed, Lock, LockOpen, Package, ScanLine } from "@lucide/svelte";
   import Card from "../Card.svelte";
@@ -390,14 +393,15 @@
 
     {#if !block}
       <Card title="Inventory">
-        {#snippet aside()}<ReadAgain window="bag" {tab} onstart={stayForReread} />{/snippet}
+        {#snippet aside()}<ReadMark part={`bag:${tab}`} busy={latest?.busy || asking} /> <ReadAgain window="bag" {tab} onstart={stayForReread} />{/snippet}
+        <GhostSlots count={24} />
         <p class="hint" role="status">{rereading?.tab === tab ? `Reading ${tabName} again. ` : ""}Open {tabName} in your in-game inventory and hold it still while Leafline reads the game.</p>
       </Card>
     {:else}
       <div class="columns">
         <div class="bagcol">
           <Card title="{tabName} bag">
-            {#snippet aside()}<span class="muted">Read {ago(newest!.at)}</span> <ReadAgain window="bag" {tab} onstart={stayForReread} />{/snippet}
+            {#snippet aside()}<ReadMark part={`bag:${tab}`} at={newest!.at} busy={latest?.busy || asking} /> <ReadAgain window="bag" {tab} onstart={stayForReread} />{/snippet}
             {#if blocks.length > 1}
               <div class="blocks">
                 <Segmented
@@ -419,6 +423,7 @@
                     {#if cell}
                       {#snippet hoverSlot()}{@render slotCard(slot)}{/snippet}
                       <button
+                        use:flash={[`${tab}:${slot.key}`, cell.item ? `${cell.item.ids[0]}x${cell.item.count}` : null]}
                         use:tip={hoverSlot}
                         class={slot.advice?.verdict}
                         class:active={active?.key === slot.key}
