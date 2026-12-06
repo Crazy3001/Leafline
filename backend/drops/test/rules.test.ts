@@ -18,6 +18,7 @@ import {
 const MAP = 800001;
 const SHELL = 700001;
 const CAP = 700002;
+const GLOVE = 700003;
 
 describe('checkSession', () => {
   it('accepts ordinary play', () => {
@@ -31,9 +32,19 @@ describe('checkSession', () => {
     expect(v).toEqual({ ok: false, reason: 'pickups with no kills' });
   });
 
-  it('throws out more pickups than the kills could drop', () => {
-    const v = checkSession(600, [{ mapId: MAP, kills: 10, items: [{ itemId: SHELL, count: 10 }, { itemId: CAP, count: 14 }] }]);
-    expect(v.ok).toBe(false);
+  it('throws out more pickups than the kills could drop (3 a kill, plus slack)', () => {
+    const v = checkSession(600, [
+      { mapId: MAP, kills: 10, items: [{ itemId: SHELL, count: 12 }, { itemId: CAP, count: 12 }, { itemId: GLOVE, count: 10 }] },
+    ]);
+    expect(v).toEqual({ ok: false, reason: 'more pickups than the kills could drop' });
+  });
+
+  it('allows three different items from one kill', () => {
+    // An etc, a use and an equip from every kill: 33 = 10 kills x 3 + 3 slack.
+    const v = checkSession(600, [
+      { mapId: MAP, kills: 10, items: [{ itemId: SHELL, count: 11 }, { itemId: CAP, count: 11 }, { itemId: GLOVE, count: 11 }] },
+    ]);
+    expect(v.ok).toBe(true);
   });
 
   it('throws out more of one item than one per kill', () => {

@@ -72,8 +72,8 @@ To trigger the scheduled job locally, run `npx wrangler dev --test-scheduled`, t
 | PUT / DELETE | `/v1/monster-reports` | signed in |
 | GET | `/v1/monster-reports/mine` | signed in |
 | GET | `/auth/:provider/start`, `/auth/:provider/callback` | browser sign-in (discord, google) |
-| POST | `/auth/exchange`, `/auth/logout`; GET `/auth/me` | app |
-| * | `/v1/admin/review`, `/v1/admin/bans`, `/v1/admin/reports`, `/v1/admin/rebuild`, `/v1/admin/sync-ref` | moderators |
+| POST | `/auth/exchange`, `/auth/logout`; GET `/auth/me` (`{id, provider, admin}`) | app |
+| * | `/v1/admin/review`, `/review/:id`, `/reporter/:who`, `/bans`, `/unban`, `/rejected`, `/reports`, `/stats`, `/log`, `/rebuild`, `/sync-ref` (see `src/moderation.ts`) | moderators |
 
 Every submission must include `"licence": "CC-BY-SA-4.0"`.
 
@@ -88,11 +88,28 @@ start with one of `WEB_RETURN_PREFIXES`. Only hashes of tokens and codes are sto
 
 The typed client stub is `src/lib/communityDrops.ts` at the repo root.
 
+## Moderation
+
+Moderators are the account IDs in `ADMIN_ACCOUNTS`. Two ways in, doing the same things:
+
+- **Website:** Settings, address ending `#moderate`, signed in as a moderator. Not linked anywhere;
+  anyone else gets the first Settings page. Review queue with Approve/Reject, reporter look-up with
+  Ban/Unban, recent thrown-out sessions, Rebuild totals. Every action asks first.
+- **Terminal:** `node scripts/moderate.mjs <queue|approve|reject|reporter|ban|unban|rejected|rebuild|stats>`
+  against the live D1 through wrangler (logged in). Read-only unless `--yes`; `--local` for
+  `wrangler dev`'s database. It cannot rebuild totals (that is Worker code); the hourly job or the
+  website's button does. Claude uses it through the `moderate-drops` skill (`.claude/skills`).
+
+Approving a pair lets it show once it has enough reports; rejecting keeps it out for good, however
+many report it. Bans and unbans need a reason. Every decision, ban, unban and rebuild is written to
+`moderation_log` (migration 0003) with who did it.
+
 ## Abuse rules (all on the server, see `src/rules.ts`)
 
 - **Plausibility:** a session is thrown out when any of its maps has:
   - pickups with no kills
-  - more than 2 items per kill, or more than 1 of one item per kill (each with a slack of 3)
+  - more than 3 items per kill (one kill can drop an etc, a use and an equip), or more than 1 of one
+    item per kill (each with a slack of 3)
   - more kills than the time allows (2 per second, plus 10)
   - a length over a day, or under 10 active minutes
   - training rates that can't be true: a stretch under 10 minutes, more training time than the

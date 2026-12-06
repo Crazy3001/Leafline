@@ -146,7 +146,7 @@ describe('map sessions', () => {
   });
 
   it('stores an implausible session as rejected, with no items, and answers the same', async () => {
-    const res = await post(session(1, [{ itemId: SHELL, count: 900 }]));
+    const res = await post(session(1, [{ itemId: SHELL, count: 300 }]));
     expect(res.body).toEqual({ received: true, duplicate: false });
     const row = await d1.prepare('SELECT status, reject_reason FROM map_reports').first<{ status: string; reject_reason: string }>();
     expect(row!.status).toBe('rejected');
@@ -230,6 +230,133 @@ describe('review and moderation', () => {
     const reports = (res.body as { reports: { mapId: number; items: string }[] }).reports;
     expect(reports).toHaveLength(1);
     expect(JSON.parse(reports[0].items)).toEqual([{ itemId: ODD, count: 1 }]);
+  });
+});
+
+describe('moderation tools', () => {
+  async function oddReports() {
+    await post(session(1, [{ itemId: ODD, count: 2 }]), '198.51.100.1');
+    await post(session(2, [{ itemId: ODD, count: 2 }]), '198.51.100.2');
+    setDay('2026-12-02');
+    await post(session(3, [{ itemId: ODD, count: 2 }]), '198.51.100.3');
+    await buildTotals(env);
+  }
+
+  it('tells the website who is a moderator', async () => {
+    const admin = await account('discord', '42');
+    const user = await account('discord', '43');
+    expect((await call('GET', '/auth/me', { token: admin.token })).body).toMatchObject({ id: admin.id, admin: true });
+    expect((await call('GET', '/auth/me', { token: user.token })).body).toMatchObject({ id: user.id, admin: false });
+  });
+
+  it('shows each queued pair with its reporters, weights, days and drop-table status', async () => {
+    await oddReports();
+    const admin = await account('discord', '42');
+    const { review } = (await call('GET', '/v1/admin/review', { token: admin.token })).body as {
+      review: { reporterList: { reporter: string; weight: number }[]; weightedReporters: number; days: number; firstDay: string; lastDay: string; known: boolean; knownAnywhere: boolean }[];
+    };
+    expect(review).toHaveLength(1);
+    expect(review[0]).toMatchObject({ weightedReporters: 1.2, days: 2, firstDay: '2026-12-01', lastDay: '2026-12-02', known: false, knownAnywhere: false });
+    expect(review[0].reporterList).toHaveLength(3);
+    expect(review[0].reporterList.every((r) => r.reporter.startsWith('i:') && r.weight === 0.4)).toBe(true);
+  });
+
+  it('keeps a rejected pair out, and logs every decision', async () => {
+    await oddReports();
+    const admin = await account('discord', '42');
+    const queue = (await call('GET', '/v1/admin/review', { token: admin.token })).body as { review: { id: number }[] };
+    const id = queue.review[0].id;
+    expect((await call('POST', `/v1/admin/review/${id}`, { token: admin.token, body: { decision: 'rejected', note: 'not a drop here' } })).status).toBe(200);
+    await call('POST', '/v1/admin/rebuild', { token: admin.token });
+    expect((await mapTotals(MAP_A)).items).toEqual([]);
+    // Still rejected after the job runs again with more reports.
+    await post(session(4, [{ itemId: ODD, count: 1 }]), '198.51.100.4');
+    await buildTotals(env);
+    const row = await d1.prepare('SELECT status, reporters FROM review_queue WHERE id = ?1').bind(id).first<{ status: string; reporters: number }>();
+    expect(row).toEqual({ status: 'rejected', reporters: 4 });
+    expect((await mapTotals(MAP_A)).items).toEqual([]);
+    const { log } = (await call('GET', '/v1/admin/log', { token: admin.token })).body as { log: { by: string; action: string; target: string; reason: string | null }[] };
+    expect(log.map((l) => l.action)).toEqual(['rebuild', 'reject']);
+    expect(log[1]).toMatchObject({ by: `account:${admin.id}`, target: `review:${id} map_item ${MAP_A}/${ODD}`, reason: 'not a drop here' });
+  });
+
+  it('looks up a reporter by the start of its install ID, with its record and weight', async () => {
+    await post(session(1, [{ itemId: SHELL, count: 10 }]));
+    await post(session(1, [{ itemId: SHELL, count: 300 }])); // thrown out
+    const admin = await account('discord', '42');
+    const installId = await sha256Hex(secret(1));
+    const res = await call('GET', `/v1/admin/reporter/${installId.slice(0, 10)}`, { token: admin.token });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({
+      key: `i:${installId}`,
+      kind: 'install',
+      banned: null,
+      record: { ok: 1, rejected: 1, rejectedPercent: 50, weight: 0.4 * 0.25 },
+    });
+    const sessions = (res.body as { sessions: { status: string; rejectReason: string | null; items: unknown[] }[] }).sessions;
+    expect(sessions).toHaveLength(2);
+    expect(sessions.find((s) => s.status === 'rejected')).toMatchObject({ rejectReason: 'more of one item than the kills could drop', items: [] });
+    expect((await call('GET', '/v1/admin/reporter/ffffffffff', { token: admin.token })).status).toBe(404);
+  });
+
+  it('bans and unbans with a reason, and logs both', async () => {
+    await post(session(1, [{ itemId: SHELL, count: 10 }]));
+    const admin = await account('discord', '42');
+    const installId = await sha256Hex(secret(1));
+    expect((await call('POST', '/v1/admin/bans', { token: admin.token, body: { kind: 'install', subject: installId } })).status).toBe(400);
+    expect((await call('POST', '/v1/admin/bans', { token: admin.token, body: { kind: 'install', subject: installId, reason: 'flooding' } })).status).toBe(200);
+    const banned = (await call('GET', `/v1/admin/reporter/i:${installId}`, { token: admin.token })).body as { banned: { reason: string }; weight: number };
+    expect(banned).toMatchObject({ banned: { reason: 'flooding' }, weight: 0 });
+    expect((await call('POST', '/v1/admin/unban', { token: admin.token, body: { kind: 'install', subject: installId } })).status).toBe(400);
+    const un = await call('POST', '/v1/admin/unban', { token: admin.token, body: { kind: 'install', subject: installId, reason: 'mistake' } });
+    expect(un.body).toEqual({ ok: true, removed: true });
+    expect((await call('GET', `/v1/admin/reporter/i:${installId}`, { token: admin.token })).body).toMatchObject({ banned: null });
+    const { log } = (await call('GET', '/v1/admin/log', { token: admin.token })).body as { log: { action: string; reason: string }[] };
+    expect(log).toEqual([
+      expect.objectContaining({ action: 'unban', reason: 'mistake' }),
+      expect.objectContaining({ action: 'ban', reason: 'flooding' }),
+    ]);
+  });
+
+  it('lists recently thrown-out sessions with why, and counts per day', async () => {
+    await post(session(1, [{ itemId: SHELL, count: 300 }]));
+    await post(session(2, [{ itemId: SHELL, count: 5 }]), '198.51.100.2');
+    const admin = await account('discord', '42');
+    const rejected = (await call('GET', '/v1/admin/rejected', { token: admin.token })).body as {
+      reasons: { reason: string; sessions: number }[];
+      sessions: { mapId: number; rejectReason: string }[];
+    };
+    expect(rejected.reasons).toEqual([{ reason: 'more of one item than the kills could drop', sessions: 1, reporters: 1 }]);
+    expect(rejected.sessions).toEqual([expect.objectContaining({ mapId: MAP_A, rejectReason: 'more of one item than the kills could drop' })]);
+    const stats = (await call('GET', '/v1/admin/stats', { token: admin.token })).body as Record<string, unknown>;
+    expect(stats.perDay).toEqual([{ day: '2026-12-01', ok: 1, rejected: 1, reporters: 2 }]);
+    expect(stats.reporters).toEqual({ total: 2, accounts: 0, lastWeek: 2 });
+    expect(stats.topMaps).toEqual([{ mapId: MAP_A, sessions: 1, reporters: 1, kills: 200 }]);
+  });
+
+  it('keeps every moderation endpoint to moderators', async () => {
+    const user = await account('discord', '43');
+    await account('discord', '44');
+    for (const [method, path] of [
+      ['GET', '/v1/admin/reporter/a:1'],
+      ['GET', '/v1/admin/rejected'],
+      ['GET', '/v1/admin/stats'],
+      ['GET', '/v1/admin/log'],
+      ['POST', '/v1/admin/unban'],
+      ['POST', '/v1/admin/rebuild'],
+    ]) {
+      expect((await call(method, path)).status).toBe(403);
+    }
+    expect(user.id).toBe(1); // ADMIN_ACCOUNTS is '1': the first account made is a moderator
+  });
+
+  it('takes a session where every kill dropped three items', async () => {
+    await post({
+      ...session(1, []),
+      maps: [{ mapId: MAP_A, kills: 100, items: [{ itemId: SHELL, count: 100 }, { itemId: CAP, count: 100 }, { itemId: ODD, count: 100 }] }],
+    });
+    const row = await d1.prepare('SELECT status FROM map_reports').first<{ status: string }>();
+    expect(row!.status).toBe('ok');
   });
 });
 
@@ -318,7 +445,7 @@ describe('desktop sign-in', () => {
     const ex = await call('POST', '/auth/exchange', { body: { code: code2, verifier } });
     expect(ex.status).toBe(200);
     const { token } = ex.body as { token: string };
-    expect((await call('GET', '/auth/me', { token })).body).toEqual({ id: expect.any(Number), provider: 'discord' });
+    expect((await call('GET', '/auth/me', { token })).body).toEqual({ id: expect.any(Number), provider: 'discord', admin: true });
     // One account for the same Discord user, however often they sign in.
     expect((await d1.prepare('SELECT COUNT(*) AS n FROM accounts').first<{ n: number }>())!.n).toBe(1);
 

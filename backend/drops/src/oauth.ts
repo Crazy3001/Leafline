@@ -7,7 +7,7 @@
 // 4. The app POSTs /auth/exchange {code, verifier} and gets a bearer token.
 // The token itself never appears in a URL, and a stolen code is useless without the verifier.
 
-import { RATES, accountFrom, ipKey, rateLimit } from './guard';
+import { RATES, accountFrom, ipKey, isAdmin, rateLimit } from './guard';
 import { Env, HttpError, json, now, randomToken, readJson, sha256Base64url, sha256Hex } from './util';
 
 const FLOW_TTL = 15 * 60;
@@ -197,5 +197,6 @@ export async function logout(request: Request, env: Env): Promise<Response> {
 export async function me(request: Request, env: Env): Promise<Response> {
   const account = await accountFrom(request, env);
   if (!account) throw new HttpError(401, 'not signed in');
-  return json({ id: account.id, provider: account.provider });
+  // `admin` lets the website show the moderation page; every admin endpoint still checks for itself.
+  return json({ id: account.id, provider: account.provider, admin: isAdmin(env, account) });
 }

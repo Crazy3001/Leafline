@@ -249,10 +249,85 @@ export async function exchangeCode(code: string, verifier: string): Promise<stri
 }
 
 /** Who the token belongs to; a 401 when it has run out or was signed out. */
-export function whoAmI(token: string): Promise<{ id: string; provider: 'discord' | 'google' }> {
+export function whoAmI(token: string): Promise<{ id: string; provider: 'discord' | 'google'; admin?: boolean }> {
   return call('/auth/me', {}, token);
 }
 
 export function signOut(token: string): Promise<{ ok: true }> {
   return call('/auth/logout', { method: 'POST' }, token);
 }
+
+// Moderation, for accounts the Worker lists as admins. The website shows the page only when
+// /auth/me says `admin`; every endpoint checks again on the server.
+
+export interface ReviewReporter {
+  reporter: string;
+  weight: number;
+  sessions: number;
+  quantity: number | null;
+  days: string[];
+}
+
+export interface ReviewEntry {
+  id: number;
+  kind: 'map_item' | 'monster_item';
+  placeId: number;
+  itemId: number;
+  reason: string;
+  reporters: number;
+  status: 'open' | 'approved' | 'rejected';
+  note: string | null;
+  reporterList: ReviewReporter[];
+  weightedReporters: number;
+  days: number;
+  firstDay: string | null;
+  lastDay: string | null;
+  /** A drop table lists the item for this map's monsters (or this monster). */
+  known: boolean;
+  /** Some monster's drop table lists the item. */
+  knownAnywhere: boolean;
+}
+
+export interface ReporterSession {
+  id: number;
+  mapId: number;
+  kills: number;
+  seconds: number;
+  day: string;
+  receivedAt: number;
+  status: 'ok' | 'rejected';
+  rejectReason: string | null;
+  items: { itemId: number; count: number }[];
+}
+
+export interface ReporterInfo {
+  key: string;
+  kind: 'install' | 'account';
+  subject: string;
+  seen: { provider?: string; createdAt: number; lastSeenAt: number } | null;
+  banned: { reason: string | null; createdAt: number } | null;
+  record: { ok: number; rejected: number; rejectedPercent: number; firstAt: number; lastAt: number; weight: number } | null;
+  weight: number | null;
+  sessions: ReporterSession[];
+  monsterReports: { monsterId: number; itemId: number; mapId: number | null; day: string }[];
+}
+
+export interface RejectedList {
+  days: number;
+  reasons: { reason: string; sessions: number; reporters: number }[];
+  sessions: { id: number; reporter: string; mapId: number; kills: number; day: string; receivedAt: number; rejectReason: string }[];
+}
+
+export const moderate = {
+  review: (token: string, status: ReviewEntry['status'] = 'open') =>
+    call<{ review: ReviewEntry[] }>(`/v1/admin/review?status=${status}`, {}, token).then((r) => r.review),
+  decide: (token: string, id: number, decision: 'approved' | 'rejected' | 'open', note: string) =>
+    call<{ ok: true }>(`/v1/admin/review/${id}`, { method: 'POST', body: JSON.stringify({ decision, note }) }, token),
+  reporter: (token: string, who: string) => call<ReporterInfo>(`/v1/admin/reporter/${encodeURIComponent(who)}`, {}, token),
+  ban: (token: string, kind: ReporterInfo['kind'], subject: string, reason: string) =>
+    call<{ ok: true }>('/v1/admin/bans', { method: 'POST', body: JSON.stringify({ kind, subject, reason }) }, token),
+  unban: (token: string, kind: ReporterInfo['kind'], subject: string, reason: string) =>
+    call<{ ok: true; removed: boolean }>('/v1/admin/unban', { method: 'POST', body: JSON.stringify({ kind, subject, reason }) }, token),
+  rejected: (token: string, days = 7) => call<RejectedList>(`/v1/admin/rejected?days=${days}`, {}, token),
+  rebuild: (token: string) => call<Record<string, unknown>>('/v1/admin/rebuild', { method: 'POST' }, token),
+};
