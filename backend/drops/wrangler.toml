@@ -1,0 +1,29 @@
+# Leafline community drop lists. See README.md for the one-time setup.
+name = "leafline-drops"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+
+# Publish the totals every hour (also tidies expired rows and refreshes reference data daily).
+[triggers]
+crons = ["17 * * * *"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "leafline-drops"
+# Replace with the ID `wrangler d1 create leafline-drops` prints. Local dev ignores it.
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+
+[vars]
+# Replace with the deployed Worker's address (or a custom domain) before deploying.
+PUBLIC_URL = "http://127.0.0.1:8787"
+WEB_RETURN_PREFIXES = "https://crazy3001.github.io/Leafline/"
+# Moderators, as Leafline account IDs (the "id" /auth/me shows after signing in), comma-separated.
+ADMIN_ACCOUNTS = ""
+# Public Turnstile site key (clients read it from GET /v1/config). This is Cloudflare's test key; replace it.
+TURNSTILE_SITE_KEY = "1x00000000000000000000AA"
+REF_MONSTERS_URL = "https://raw.githubusercontent.com/Crazy3001/Leafline-data/main/merged/v1/monsters.json"
+REF_DROPS_URL = "https://raw.githubusercontent.com/Crazy3001/Leafline-data/main/drops/signature.json"
+
+[observability]
+enabled = true
