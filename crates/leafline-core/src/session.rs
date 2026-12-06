@@ -160,6 +160,10 @@ const MESO_GAP: f64 = 120.0;
 /// first reading this soon almost always comes before it.
 const FRESH_WINDOW: f64 = 10.0;
 /// Seconds without the minimap's name before gains stop going to the last map read.
+/// A pickup counts as after a kill when it comes this long after it, or a little before, since
+/// the Pickup Log and the EXP bar are read at different moments.
+const KILL_PICKUP_AFTER: f64 = 60.0;
+const KILL_PICKUP_BEFORE: f64 = 10.0;
 const MAP_BLIND_SECONDS: f64 = 45.0;
 /// ...and before the player is told.
 const MAP_HIDDEN_SECONDS: f64 = 6.0;
@@ -753,6 +757,9 @@ pub struct SessionTracker {
     updated_at: Option<f64>,
     /// The last map read, carried over frames where the minimap is hidden.
     map: Option<String>,
+    /// When and where the last kill counted from EXP was: pickups soon after it on the same map
+    /// are the ones community drop sharing may send.
+    last_kill: Option<(f64, String)>,
 
     /// A level has been read. Until then, levels are only counted from 0 and not reported.
     level_known: bool,
@@ -852,9 +859,14 @@ impl SessionTracker {
             return;
         }
         let running = !self.clock_paused();
+        let map = self.map.as_deref();
+        let after_kill = self
+            .last_kill
+            .as_ref()
+            .is_some_and(|(when, on)| Some(on.as_str()) == map && (-KILL_PICKUP_BEFORE..=KILL_PICKUP_AFTER).contains(&(at - when)));
         for pickup in pickups {
             self.loot.add_while(pickup, self.clock, running);
-            self.loot.note(pickup, at, self.map.as_deref());
+            self.loot.note_with_kill(pickup, at, map, after_kill);
         }
     }
 
@@ -1229,6 +1241,12 @@ impl SessionTracker {
         self.level_ups += next.level - last.level;
         if next.level > last.level && self.level_known {
             self.event(EventKind::LevelUp, Some(next.level));
+        }
+
+        if kills.is_some_and(|k| k > 0)
+            && let Some(map) = next.map.clone().or_else(|| last.map.clone())
+        {
+            self.last_kill = Some((next.at, map));
         }
 
         if counted > 0.0 || gain.is_some_and(|g| g != 0) {
@@ -2818,6 +2836,29 @@ mod tests {
         assert_eq!(classify(120, &[100]), GainKind::Hunting { checked: true });
         assert_eq!(classify(5_000, &[43, 52]), GainKind::Other);
         assert_eq!(classify(5_000, &[]), GainKind::Hunting { checked: false });
+    }
+
+    #[test]
+    fn only_pickups_soon_after_a_kill_are_shared() {
+        let item = |id| Pickup::Item { id: Some(id), name: format!("Item {id}"), count: 1 };
+        let mut tracker = SessionTracker::new(TrackerConfig::default());
+        let mut points = 24_000;
+        tracker.push(&hunting(0.0, points, &[50]));
+        tracker.push(&hunting(1.0, points, &[50]));
+        // Picked up before any kill: kept in by_map, not shared.
+        tracker.push_pickups(&[item(1)], 1.0);
+        for sample in grind(1.0, 20, 5, 50, &mut points, &[50]) {
+            tracker.push(&sample);
+        }
+        // Soon after the kill at 21 s.
+        tracker.push_pickups(&[item(2)], 25.0);
+        // Long after it.
+        tracker.push_pickups(&[item(3)], 200.0);
+        let loot = tracker.summary().loot;
+        assert_eq!(loot.by_map.len(), 3);
+        let shared: Vec<u32> = loot.after_kill.iter().map(|m| m.id).collect();
+        assert_eq!(shared, vec![2]);
+        assert_eq!(loot.after_kill[0].map, KERNING);
     }
 
     #[test]

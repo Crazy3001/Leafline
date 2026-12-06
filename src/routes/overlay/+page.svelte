@@ -33,6 +33,7 @@
   import { questView, watchQuests } from "$lib/quests.svelte";
   import { watchQuestHelper } from "$lib/questlog.svelte";
   import { live, watchLive } from "$lib/readings.svelte";
+  import { watchCommunityShare } from "$lib/communityShare.svelte";
   import { display, hotkey, keyHint, watchSettings } from "$lib/settings.svelte";
   import BottomNav from "$lib/shell/BottomNav.svelte";
   import NowScreen from "$lib/shell/NowScreen.svelte";
@@ -74,9 +75,13 @@
     watchQuests();
     watchQuestHelper();
     startWayfinder();
+    const stopSharing = watchCommunityShare();
     // A pinned panel's way to the whole of its tab.
     const stop = backend.onShowPanel((panel) => showPanel(panel));
-    return () => void stop.then((unlisten) => unlisten());
+    return () => {
+      stopSharing();
+      void stop.then((unlisten) => unlisten());
+    };
   });
 
   // Now's numbers change every second, so it never gets a dot; the others follow their panel.

@@ -4,7 +4,10 @@ import { describe, expect, it } from 'vitest';
 import {
   INSTALL_BASE_WEIGHT,
   MapInputs,
+  bandRates,
+  checkRates,
   checkSession,
+  roughly,
   mapTotals,
   markFitsMap,
   monsterPairReview,
@@ -53,6 +56,10 @@ describe('checkSession', () => {
       { mapId: MAP + 1, kills: 0, items: [{ itemId: SHELL, count: 30 }] },
     ]);
     expect(v.ok).toBe(false);
+  });
+
+  it('throws out sessions under 10 minutes of play', () => {
+    expect(checkSession(599, [{ mapId: MAP, kills: 10, items: [] }])).toEqual({ ok: false, reason: 'under 10 minutes of play' });
   });
 
   it('refuses sessions longer than a day', () => {
@@ -219,5 +226,49 @@ describe('monster report review', () => {
     expect(markFitsMap(new Set([MAP]), MAP + 1)).toBe(false);
     expect(markFitsMap(new Set([MAP]), MAP)).toBe(true);
     expect(markFitsMap(new Set([MAP]), null)).toBe(true);
+  });
+});
+
+describe('checkRates', () => {
+  const part = (rates: Parameters<typeof checkRates>[0]['rates']) => ({ mapId: MAP, kills: 600, items: [], rates });
+  const r = { levelBand: 20, party: false, job: null, activeMinutes: 60, exp: 6000, mesos: 9000, kills: 600 };
+
+  it('accepts ordinary training', () => {
+    expect(checkRates(part([r]), 3600, 10)).toEqual({ ok: true });
+  });
+
+  it('throws out more kills an hour than possible', () => {
+    expect(checkRates({ ...part([{ ...r, kills: 7000 }]), kills: 7000 }, 3600, null).ok).toBe(false);
+  });
+
+  it('throws out stretches under 10 minutes and more time than the session', () => {
+    expect(checkRates(part([{ ...r, activeMinutes: 9 }]), 3600, null).ok).toBe(false);
+    expect(checkRates(part([r, r]), 3600, null).ok).toBe(false);
+  });
+
+  it('checks a party stretch against a kill-rate ceiling', () => {
+    const party = { ...r, party: true, kills: null };
+    expect(checkRates(part([{ ...party, exp: 6000 * 10 * 4 }]), 3600, 10).ok).toBe(true);
+    expect(checkRates(part([{ ...party, exp: 6000 * 10 * 4 + 1 }]), 3600, 10).ok).toBe(false);
+  });
+});
+
+describe('bandRates', () => {
+  const w = new Map([['a', 1], ['b', 1], ['c', 0.4], ['z', 0]]);
+  const s = (reporter: string, exp: number, extra = {}) => ({ reporter, levelBand: 10, party: false, activeMinutes: 60, exp, mesos: 1000, kills: 100, ...extra });
+
+  it('needs 3 reporters with weight', () => {
+    expect(bandRates([s('a', 1), s('b', 2), s('z', 3)], w)).toEqual([]);
+    expect(bandRates([s('a', 1000), s('b', 2000), s('c', 3000)], w)).toHaveLength(1);
+  });
+
+  it('works out mesos per kill over solo sessions as total over total', () => {
+    const [band] = bandRates([s('a', 1, { mesos: 1000, kills: 100 }), s('b', 1, { mesos: 3000, kills: 100 }), s('c', 1, { mesos: 0, kills: 200 })], w);
+    expect(band.mesosPerKill?.overall).toBe(10);
+  });
+
+  it('rounds so no figure looks exact', () => {
+    expect(roughly(123456)).toBe(123000);
+    expect(roughly(87.4)).toBe(87.4);
   });
 });

@@ -7,6 +7,7 @@ mod cards;
 mod commands;
 mod damage;
 mod desk;
+mod drops;
 mod fighter;
 mod generated;
 mod host;
@@ -265,6 +266,7 @@ pub fn run() {
             settings::show_setup,
             settings::finish_setup,
             mapdata::open_link,
+            drops::drops_sign_in,
             generated::mapdata::item_origin,
             generated::mapdata::search_quests,
             generated::mapdata::quest_regions,

@@ -9,19 +9,43 @@ needs the project owner's own accounts.
 
 ## What is stored, and what is not
 
-- **Map sessions** (opt-in, sent once per play session): map ID, kills, item IDs with counts,
-  session length and client version. They are sent either anonymously, as an install ID (the
-  SHA-256 of a random secret the app keeps) plus a Turnstile token, or signed in.
-- **Manual monster reports** (signed in only): monster ID, item ID and optionally a map ID. One per
-  account, monster and item; a report can be taken back.
-- **Accounts:** the provider (Discord or Google) and that provider's user ID. No name, email or
-  avatar.
-- **Rate limits:** a daily-rotating salted hash of the IP address, deleted after 3 days. The raw IP
-  is never stored.
-- **Never:** character names, chat, screenshots or pictures. The published totals carry no reporter
-  identities.
+This says the same as the app's lists (`src/lib/communityWording.ts`), which the Share switch, the
+one-time offer and Settings → Privacy show. The Worker refuses any upload field it doesn't know
+(`BATCH_FIELDS` in `src/reports.ts`), and `test/wording.test.ts` fails if the app's lists don't name
+every one of them.
 
-A privacy page on the website that says this must exist before go-live.
+**Shared** (opt-in, off by default, sent once when a play session of 10 active minutes or more ends):
+
+- The map.
+- Items picked up right after a kill there, and how many.
+- Kills.
+- Mesos picked up.
+- EXP from kills. Never quest EXP.
+- Active minutes.
+- Solo or party.
+- The level band, 5 levels wide (1–4, 5–9, 10–14, …).
+- The job branch: Beginner, Warrior, Magician, Bowman, Thief or Pirate.
+- The Leafline version.
+- A random ID for the session, so it counts once.
+- A random install ID (the SHA-256 of a secret the app keeps) and a Cloudflare Turnstile check, or
+  the sign-in ID only if the player signs in.
+- That it is shared under CC BY-SA 4.0 (the `licence` field).
+
+**Never shared:** the character's name, the exact level, chat, screenshots or pictures, other
+players, the IP address, or the time the player played.
+
+**What the server keeps:**
+
+- Each shared session as above, with the day it arrived. A session that doesn't add up is kept as
+  thrown out, without its items or rates.
+- Monster reports (signed in only): monster ID, item ID and optionally a map ID. One per account,
+  monster and item; a report can be taken back.
+- Accounts: the provider (Discord or Google) and that provider's user ID. No name, email or avatar.
+- Rate limits: a salted hash of the IP address that changes every day, deleted after 3 days. The
+  address itself is never stored. (Cloudflare's Turnstile check is given the IP to do its job.)
+
+**Who can see it:** everyone, signed in or not. The published files hold totals only, with no
+reporter IDs. Turning sharing off in the app stops all future uploads.
 
 ## Run it locally
 
@@ -70,7 +94,10 @@ The typed client stub is `src/lib/communityDrops.ts` at the repo root.
   - pickups with no kills
   - more than 2 items per kill, or more than 1 of one item per kill (each with a slack of 3)
   - more kills than the time allows (2 per second, plus 10)
-  - a length over a day
+  - a length over a day, or under 10 active minutes
+  - training rates that can't be true: a stretch under 10 minutes, more training time than the
+    session, over 6,000 kills an hour, over 2,000,000 mesos a minute, or more EXP than the map's
+    best monster (×4 for bonuses) could give at that kill rate (for a party, at 6,000 kills an hour)
 
   One bad map throws out the whole session. A thrown-out session is stored as rejected, without its
   items, and the answer is the same as for a counted one.
@@ -90,6 +117,11 @@ The typed client stub is `src/lib/communityDrops.ts` at the repo root.
     thrown out); then they weigh 1.
   - Reporters with over 25% of their sessions thrown out weigh ×0.25; over 50%, ×0.1.
   - Banned installs and accounts weigh 0, and their new reports are refused.
+- **Training rates:** per map, per 5-level band, solo and party apart: EXP, kills and mesos an
+  hour, and mesos a kill (solo only: total mesos over total kills, with the spread of each
+  session's own average). Each is published as a middle value and the range of the middle half,
+  never one figure. A band shows only with 3 or more reporters. The job branch is kept but not
+  published.
 - **Rate limits** (hashed IP / install / account):
   - map sessions: 30/h per IP, 60/day per install or account
   - monster reports: 120/h
@@ -97,7 +129,7 @@ The typed client stub is `src/lib/communityDrops.ts` at the repo root.
   - admin: 600/h
 
 **Reference data:** the job syncs, at most once a day, from Leafline-data: `merged/v1/monsters.json`
-(monster spawns) and `drops/signature.json` (drop tables). It keeps the old copy if a download
+(monster spawns and EXP, for the EXP ceiling) and `drops/signature.json` (drop tables). It keeps the old copy if a download
 fails.
 
 **Scheduled job** (hourly): clean up expired rows, sync the reference data, rebuild the totals, and
@@ -144,7 +176,8 @@ fill the review queue.
    ```
 7. Set `DROPS_API` in `src/lib/communityDrops.ts` to the deployed address.
 8. **Before go-live:** a privacy page on the website (see "What is stored" above) and a licence and
-   attribution note where the totals are shown.
+   attribution note where the totals are shown. (Both exist: Settings → Privacy, and the credit under
+   every community list.)
 
 ## Licence of the published data
 

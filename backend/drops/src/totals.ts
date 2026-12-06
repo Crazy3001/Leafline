@@ -4,11 +4,14 @@
 import { RATE_ROW_TTL } from './guard';
 import { syncRef } from './refdata';
 import {
+  BandRates,
   MapTotals,
+  RateSample,
   MonsterItemTotal,
   ReporterItemRow,
   ReporterMapSessions,
   SESSIONS_PER_REPORTER_PER_MAP,
+  bandRates,
   mapTotals,
   markFitsMap,
   monsterPairReview,
@@ -89,6 +92,25 @@ export async function buildTotals(env: Env): Promise<BuildResult> {
     )
     .all<{ map_id: number; reporter: string; item_id: number; sessions_with: number; quantity: number; days: string }>();
 
+  const rateRows = await db
+    .prepare(
+      `${capped} SELECT r.map_id, r.reporter, x.level_band, x.party, x.active_minutes, x.exp, x.mesos, x.kills
+       FROM r JOIN map_report_rates x ON x.report_id = r.id`,
+    )
+    .all<{ map_id: number; reporter: string; level_band: number; party: number; active_minutes: number; exp: number; mesos: number; kills: number | null }>();
+  const ratesByMap = new Map<number, RateSample[]>();
+  for (const x of rateRows.results) {
+    push(ratesByMap, x.map_id, {
+      reporter: x.reporter,
+      levelBand: x.level_band,
+      party: x.party === 1,
+      activeMinutes: x.active_minutes,
+      exp: x.exp,
+      mesos: x.mesos,
+      kills: x.kills,
+    });
+  }
+
   const sessionsByMap = new Map<number, ReporterMapSessions[]>();
   for (const s of sessionRows.results) push(sessionsByMap, s.map_id, { reporter: s.reporter, sessions: s.sessions, kills: s.kills });
   const itemsByMap = new Map<number, ReporterItemRow[]>();
@@ -146,7 +168,7 @@ export async function buildTotals(env: Env): Promise<BuildResult> {
   const queue: { kind: string; place: number; item: number; reason: string; reporters: number }[] = [];
 
   // Maps.
-  const maps: MapTotals[] = [];
+  const maps: (MapTotals & { rates: BandRates[] })[] = [];
   for (const [mapId, sessions] of sessionsByMap) {
     const rows = itemsByMap.get(mapId) ?? [];
     const known = knownByMap.get(mapId) ?? new Set<number>();
@@ -167,7 +189,7 @@ export async function buildTotals(env: Env): Promise<BuildResult> {
     const totals = mapTotals({ mapId, sessions, items: rows, weights, known, approved });
     for (const item of totals.items) addItemMap(item.itemId, mapId);
     for (const item of approved) addItemMap(item, mapId);
-    maps.push(totals);
+    maps.push({ ...totals, rates: bandRates(ratesByMap.get(mapId) ?? [], weights) });
   }
 
   // Monsters, from the manual marks.
@@ -226,7 +248,7 @@ export async function buildTotals(env: Env): Promise<BuildResult> {
   for (const m of maps) {
     docs.push([
       `map/${m.mapId}`,
-      { ...header('map', m.mapId), sessions: m.sessions, reporters: m.reporters, kills: m.kills, items: m.items },
+      { ...header('map', m.mapId), sessions: m.sessions, reporters: m.reporters, kills: m.kills, items: m.items, rates: m.rates },
     ]);
   }
   for (const m of monsters) docs.push([`monster/${m.monsterId}`, { ...header('monster', m.monsterId), items: m.items }]);

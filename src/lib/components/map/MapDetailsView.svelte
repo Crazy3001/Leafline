@@ -31,6 +31,7 @@
   import MapPicture from "./MapPicture.svelte";
   import { display } from "$lib/settings.svelte";
   import MapDrops from "./MapDrops.svelte";
+  import CommunityDrops from "$lib/components/community/CommunityDrops.svelte";
   import MapHistory from "./MapHistory.svelte";
   import ShopStock from "../item/ShopStock.svelte";
   import RouteFromHere from "./RouteFromHere.svelte";
@@ -264,6 +265,9 @@
 {#if monsterNames.length}
   <Section title="Drops" open={!onNow} memory={onNow ? "now-drops" : undefined} anchor={anchor("drops")}>
     <MapDrops monsters={monsterNames} />
+  </Section>
+  <Section title="Community drops" open={false} memory={onNow ? "now-community-drops" : undefined} anchor={anchor("community-drops")}>
+    <CommunityDrops kind="map" id={details.map.id} name={details.map.name} />
   </Section>
 {/if}
 

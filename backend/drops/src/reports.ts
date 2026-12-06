@@ -1,13 +1,49 @@
 // The two kinds of report: automatic map sessions and manual monster marks.
 
 import { RATES, accountFrom, ipKey, isBanned, rateLimit, requireAccount, verifyTurnstile } from './guard';
-import { MapPart, checkSession } from './rules';
+import { JOB_BRANCHES, JobBranch, MapPart, RateStretch, checkSession, isLevelBand } from './rules';
 import { Env, HttpError, SUBMISSION_LICENCE, dayOf, isCount, isId, json, now, readJson, sha256Hex } from './util';
 
 const MAX_MAPS = 40;
 const MAX_ITEMS_PER_MAP = 200;
 const MAX_KILLS = 1_000_000;
 const MAX_COUNT = 100_000;
+const MAX_STRETCHES_PER_MAP = 12;
+const MAX_EXP = 10_000_000_000;
+const MAX_MESOS = 10_000_000_000;
+
+/**
+ * Every field a map session upload may carry, as paths into its JSON. Anything else is refused, so
+ * the app can't send more than this; test/wording.test.ts checks that the app's privacy wording
+ * (src/lib/communityWording.ts) names each one.
+ */
+export const BATCH_FIELDS = {
+  top: ['licence', 'sessionId', 'clientVersion', 'seconds', 'maps', 'installSecret', 'turnstileToken'],
+  map: ['mapId', 'kills', 'items', 'rates'],
+  item: ['itemId', 'count'],
+  rates: ['levelBand', 'party', 'job', 'activeMinutes', 'exp', 'mesos', 'kills'],
+} as const;
+
+function onlyKnown(o: Record<string, unknown>, known: readonly string[], where: string) {
+  const extra = Object.keys(o).find((k) => !known.includes(k));
+  if (extra !== undefined) throw new HttpError(400, `unknown ${where} field: ${extra}`);
+}
+
+/** Validates one training stretch; throws 400 with what is wrong. */
+function parseStretch(r: unknown): RateStretch {
+  if (!r || typeof r !== 'object') throw new HttpError(400, 'bad rates entry');
+  onlyKnown(r as Record<string, unknown>, BATCH_FIELDS.rates, 'rates');
+  const { levelBand, party, job, activeMinutes, exp, mesos, kills } = r as Record<string, unknown>;
+  if (!isLevelBand(levelBand)) throw new HttpError(400, 'bad levelBand');
+  if (typeof party !== 'boolean') throw new HttpError(400, 'bad party');
+  if (job !== null && !JOB_BRANCHES.includes(job as JobBranch)) throw new HttpError(400, 'bad job');
+  if (!isCount(activeMinutes, 1440) || activeMinutes === 0) throw new HttpError(400, 'bad activeMinutes');
+  if (!isCount(exp, MAX_EXP)) throw new HttpError(400, 'bad exp');
+  if (!isCount(mesos, MAX_MESOS)) throw new HttpError(400, 'bad mesos');
+  if (kills !== null && !isCount(kills, MAX_KILLS)) throw new HttpError(400, 'bad kills in rates');
+  if (party && kills !== null) throw new HttpError(400, 'a party stretch has no kills');
+  return { levelBand, party, job: job as JobBranch | null, activeMinutes, exp, mesos, kills };
+}
 
 function requireLicence(body: Record<string, unknown>) {
   if (body.licence !== SUBMISSION_LICENCE) {
@@ -24,6 +60,7 @@ export interface MapSessionBatch {
 
 /** Validates the shape of a map session batch; throws 400 with what is wrong. */
 export function parseBatch(body: Record<string, unknown>): MapSessionBatch {
+  onlyKnown(body, BATCH_FIELDS.top, 'session');
   const { sessionId, clientVersion, seconds, maps } = body;
   if (typeof sessionId !== 'string' || !/^[A-Za-z0-9_-]{8,64}$/.test(sessionId)) throw new HttpError(400, 'bad sessionId');
   if (typeof clientVersion !== 'string' || !/^[0-9A-Za-z.+-]{1,32}$/.test(clientVersion)) {
@@ -34,22 +71,38 @@ export function parseBatch(body: Record<string, unknown>): MapSessionBatch {
   const seenMaps = new Set<number>();
   const parts: MapPart[] = maps.map((m) => {
     if (!m || typeof m !== 'object') throw new HttpError(400, 'bad map entry');
-    const { mapId, kills, items } = m as Record<string, unknown>;
+    onlyKnown(m as Record<string, unknown>, BATCH_FIELDS.map, 'map');
+    const { mapId, kills, items, rates } = m as Record<string, unknown>;
     if (!isId(mapId) || seenMaps.has(mapId)) throw new HttpError(400, 'bad or repeated mapId');
     seenMaps.add(mapId);
     if (!isCount(kills, MAX_KILLS)) throw new HttpError(400, 'bad kills');
     if (!Array.isArray(items) || items.length > MAX_ITEMS_PER_MAP) throw new HttpError(400, 'bad items');
     const seenItems = new Set<number>();
     const list = items.map((i) => {
-      const { itemId, count } = (i ?? {}) as Record<string, unknown>;
+      if (!i || typeof i !== 'object') throw new HttpError(400, 'bad item entry');
+      onlyKnown(i as Record<string, unknown>, BATCH_FIELDS.item, 'item');
+      const { itemId, count } = i as Record<string, unknown>;
       if (!isId(itemId) || seenItems.has(itemId)) throw new HttpError(400, 'bad or repeated itemId');
       seenItems.add(itemId);
       if (!isCount(count, MAX_COUNT) || count === 0) throw new HttpError(400, 'bad count');
       return { itemId, count };
     });
-    return { mapId, kills, items: list };
+    if (rates !== undefined && (!Array.isArray(rates) || rates.length > MAX_STRETCHES_PER_MAP)) throw new HttpError(400, 'bad rates');
+    return { mapId, kills, items: list, rates: (rates ?? []).map(parseStretch) };
   });
   return { sessionId, clientVersion, seconds, maps: parts };
+}
+
+/** The best-paying monster's EXP on each map of the batch, where the reference data knows it. */
+async function bestExpFor(env: Env, maps: MapPart[]): Promise<Map<number, number>> {
+  const ids = maps.filter((m) => m.rates?.length).map((m) => m.mapId);
+  const out = new Map<number, number>();
+  if (!ids.length) return out;
+  const rows = await env.DB.prepare(`SELECT map_id, best_exp FROM ref_map_exp WHERE map_id IN (${ids.map(() => '?').join(', ')})`)
+    .bind(...ids)
+    .all<{ map_id: number; best_exp: number }>();
+  for (const r of rows.results) out.set(r.map_id, r.best_exp);
+  return out;
 }
 
 /**
@@ -89,7 +142,7 @@ export async function postMapSession(request: Request, env: Env): Promise<Respon
     reporter = `i:${installId}`;
   }
 
-  const verdict = checkSession(batch.seconds, batch.maps);
+  const verdict = checkSession(batch.seconds, batch.maps, await bestExpFor(env, batch.maps));
   const status = verdict.ok ? 'ok' : 'rejected';
   const reason = verdict.ok ? null : verdict.reason;
   const day = dayOf(t);
@@ -105,6 +158,16 @@ export async function postMapSession(request: Request, env: Env): Promise<Respon
       .first<{ id: number }>();
     if (!row) continue; // already sent: once per session
     stored++;
+    if (status === 'ok' && part.rates?.length) {
+      await env.DB.batch(
+        part.rates.map((r) =>
+          env.DB.prepare(
+            `INSERT INTO map_report_rates (report_id, level_band, party, job, active_minutes, exp, mesos, kills)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`,
+          ).bind(row.id, r.levelBand, r.party ? 1 : 0, r.job, r.activeMinutes, r.exp, r.mesos, r.kills),
+        ),
+      );
+    }
     if (status === 'ok' && part.items.length > 0) {
       await env.DB.batch(
         part.items.map((i) =>

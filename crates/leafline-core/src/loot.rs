@@ -43,6 +43,9 @@ pub struct LootTally {
     recent: Vec<PickupEntry>,
     /// Every item picked up on a known map, counted by map.
     by_map: Vec<MapLoot>,
+    /// Of `by_map`, the items picked up soon after a kill on the same map: what community drop
+    /// sharing sends, since a pickup with no kill near it may be a trade, a quest or the ground.
+    after_kill: Vec<MapLoot>,
 }
 
 /// How many of one item were picked up on one map.
@@ -114,6 +117,8 @@ pub struct LootSummary {
     pub recent: Vec<PickupEntry>,
     /// Items by the map they were picked up on; pickups made while no map was read are left out.
     pub by_map: Vec<MapLoot>,
+    /// Of `by_map`, those picked up soon after a kill on the same map.
+    pub after_kill: Vec<MapLoot>,
 }
 
 /// Seconds of play after a party line that the player still counts as partied.
@@ -134,12 +139,17 @@ impl LootTally {
     /// list of latest pickups.
     /// Mesos and items no item in the data matches are left out.
     pub fn note(&mut self, pickup: &Pickup, at: f64, map: Option<&str>) {
+        self.note_with_kill(pickup, at, map, false);
+    }
+
+    /// As [`note`](Self::note), and `after_kill` when a kill on the same map came just before.
+    pub fn note_with_kill(&mut self, pickup: &Pickup, at: f64, map: Option<&str>, after_kill: bool) {
         let Pickup::Item { id: Some(id), name, count } = pickup else { return };
         let count = u64::from(*count);
         if let Some(map) = map {
-            match self.by_map.iter_mut().find(|m| m.id == *id && m.map == map) {
-                Some(entry) => entry.count += count,
-                None => self.by_map.push(MapLoot { map: map.to_owned(), id: *id, name: name.clone(), count }),
+            add_map_loot(&mut self.by_map, map, *id, name, count);
+            if after_kill {
+                add_map_loot(&mut self.after_kill, map, *id, name, count);
             }
         }
         let joins = |e: &PickupEntry| e.id == *id && e.map.as_deref() == map && (0.0..=RECENT_JOIN).contains(&(at - e.at));
@@ -212,7 +222,15 @@ impl LootTally {
             party_now: self.party_at.is_some_and(|at| clock - at <= PARTY_FOR),
             recent: self.recent.clone(),
             by_map: self.by_map.clone(),
+            after_kill: self.after_kill.clone(),
         }
+    }
+}
+
+fn add_map_loot(list: &mut Vec<MapLoot>, map: &str, id: u32, name: &str, count: u64) {
+    match list.iter_mut().find(|m| m.id == id && m.map == map) {
+        Some(entry) => entry.count += count,
+        None => list.push(MapLoot { map: map.to_owned(), id, name: name.to_owned(), count }),
     }
 }
 

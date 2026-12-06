@@ -16,7 +16,26 @@ export const LIMITS = {
   killsSlack: 10,
   /** A session longer than this is not one session. */
   maxSeconds: 24 * 3600,
+  /** Sessions under 10 minutes of active play are never sent; the app holds them back too. */
+  minSeconds: 10 * 60,
 } as const;
+
+/** Limits on training rates. Far above real play, so only impossible numbers are thrown out. */
+export const RATE_LIMITS = {
+  /** A stretch shorter than this is too thin to count (the app's short-play rule). */
+  minMinutes: 10,
+  /** Kills an hour, solo: beyond what mob-clearing skills manage. */
+  killsPerHour: 6000,
+  /** EXP per kill against the map's best-paying monster: room for EXP events and buffs. */
+  expPerKillOverBest: 4,
+  /** A party stretch has no kills; its EXP is checked against this many kills an hour. */
+  partyKillsPerHour: 6000,
+  /** Mesos a minute, for any map. */
+  mesosPerMinute: 2_000_000,
+} as const;
+
+/** How many different reporters a level band needs before its rates are shown. */
+export const RATES_SHOW_REPORTERS = 3;
 
 /** How many reporters, over how many days, an item needs before it is shown at all. */
 export const SHOW = {
@@ -35,10 +54,36 @@ export const CONFIRM = {
 /** Sessions one reporter may add to one map's totals (their latest ones). */
 export const SESSIONS_PER_REPORTER_PER_MAP = 30;
 
+/** Job branches a training stretch may name; never the exact job. */
+export const JOB_BRANCHES = ['beginner', 'warrior', 'magician', 'bowman', 'thief', 'pirate'] as const;
+export type JobBranch = (typeof JOB_BRANCHES)[number];
+
+/** Level bands are 5 levels wide: 1–4, 5–9, 10–14, … A band is sent as its lowest level. */
+export const LEVEL_BAND_WIDTH = 5;
+export const isLevelBand = (x: unknown): x is number =>
+  typeof x === 'number' && Number.isInteger(x) && x >= 1 && x <= 250 && (x === 1 || x % LEVEL_BAND_WIDTH === 0);
+
+/**
+ * One stretch of training on a map: one level band, solo or party, one job branch. Only
+ * stretches of 10 or more active minutes are sent. EXP is from kills only (quest EXP is left out
+ * by the app); kills are null in a party, where the app can't tell whose kill it was.
+ */
+export interface RateStretch {
+  levelBand: number;
+  party: boolean;
+  job: JobBranch | null;
+  activeMinutes: number;
+  exp: number;
+  mesos: number;
+  kills: number | null;
+}
+
 export interface MapPart {
   mapId: number;
   kills: number;
   items: { itemId: number; count: number }[];
+  /** Training rates on this map; older clients send none. */
+  rates?: RateStretch[];
 }
 
 export type Verdict = { ok: true } | { ok: false; reason: string };
@@ -58,20 +103,144 @@ export function checkMapPart(part: MapPart): Verdict {
 }
 
 /**
- * Whether a whole session is plausible. One implausible map throws out the whole session:
- * a tampered session is not trusted anywhere.
+ * Whether one map's training rates are possible. `bestExp` is the most EXP one of the map's
+ * monsters gives, when the reference data knows the map.
  */
-export function checkSession(seconds: number, parts: MapPart[]): Verdict {
+export function checkRates(part: MapPart, seconds: number, bestExp: number | null): Verdict {
+  const rates = part.rates ?? [];
+  const minutes = rates.reduce((sum, r) => sum + r.activeMinutes, 0);
+  if (minutes > Math.ceil(seconds / 60) + 1) return { ok: false, reason: 'more training time than the session' };
+  const kills = rates.reduce((sum, r) => sum + (r.kills ?? 0), 0);
+  if (kills > part.kills) return { ok: false, reason: 'more kills in the rates than on the map' };
+  for (const r of rates) {
+    const hours = r.activeMinutes / 60;
+    if (r.activeMinutes < RATE_LIMITS.minMinutes) return { ok: false, reason: 'a training stretch under 10 minutes' };
+    if (r.kills != null && r.kills > RATE_LIMITS.killsPerHour * hours) return { ok: false, reason: 'more kills an hour than possible' };
+    if (r.mesos > RATE_LIMITS.mesosPerMinute * r.activeMinutes) return { ok: false, reason: 'more mesos than possible' };
+    if (bestExp != null && bestExp > 0) {
+      const killsAllowed = r.kills ?? RATE_LIMITS.partyKillsPerHour * hours;
+      if (r.exp > killsAllowed * bestExp * RATE_LIMITS.expPerKillOverBest) {
+        return { ok: false, reason: "more EXP than the map's monsters could give" };
+      }
+    }
+  }
+  return { ok: true };
+}
+
+/**
+ * Whether a whole session is plausible. One implausible map throws out the whole session:
+ * a tampered session is not trusted anywhere. `bestExp` maps a map to its best-paying
+ * monster's EXP, where known.
+ */
+export function checkSession(seconds: number, parts: MapPart[], bestExp: Map<number, number> = new Map()): Verdict {
   if (seconds <= 0 || seconds > LIMITS.maxSeconds) return { ok: false, reason: 'session length out of range' };
   const kills = parts.reduce((sum, p) => sum + p.kills, 0);
   if (kills > seconds * LIMITS.killsPerSecond + LIMITS.killsSlack) {
     return { ok: false, reason: 'more kills than the time allows' };
   }
+  if (seconds < LIMITS.minSeconds) return { ok: false, reason: 'under 10 minutes of play' };
   for (const part of parts) {
     const verdict = checkMapPart(part);
     if (!verdict.ok) return verdict;
+    const rates = checkRates(part, seconds, bestExp.get(part.mapId) ?? null);
+    if (!rates.ok) return rates;
   }
   return { ok: true };
+}
+
+/** One shared training stretch, as the totals read it. */
+export interface RateSample {
+  reporter: string;
+  levelBand: number;
+  party: boolean;
+  activeMinutes: number;
+  exp: number;
+  mesos: number;
+  kills: number | null;
+}
+
+/** A typical value and the range most players fall in (the middle half). */
+export interface Spread {
+  mid: number;
+  low: number;
+  high: number;
+}
+
+export interface BandRates {
+  /** The band's lowest level: 1, 5, 10, … */
+  levelBand: number;
+  party: boolean;
+  reporters: number;
+  sessions: number;
+  expPerHour: Spread;
+  mesosPerHour: Spread;
+  /** Solo only: in a party the app can't count kills. */
+  killsPerHour: Spread | null;
+  /**
+   * Solo only, as party kills muddy whose mesos were whose: the band's total mesos over its
+   * total kills, and the spread of each session's own average.
+   */
+  mesosPerKill: { overall: number; sessions: Spread } | null;
+}
+
+/** The value at fraction `q` of a sorted list, linearly between neighbours. */
+export function quantile(sorted: number[], q: number): number {
+  if (sorted.length === 0) return 0;
+  const at = (sorted.length - 1) * q;
+  const lo = Math.floor(at);
+  const hi = Math.ceil(at);
+  return sorted[lo] + (sorted[hi] - sorted[lo]) * (at - lo);
+}
+
+/** Rounded to about three significant figures, so no figure looks more exact than it is. */
+export function roughly(x: number): number {
+  if (!Number.isFinite(x) || x <= 0) return 0;
+  return Number(x.toPrecision(3));
+}
+
+export function spread(values: number[]): Spread {
+  const sorted = [...values].sort((a, b) => a - b);
+  return { mid: roughly(quantile(sorted, 0.5)), low: roughly(quantile(sorted, 0.25)), high: roughly(quantile(sorted, 0.75)) };
+}
+
+/**
+ * A map's training rates per level band, solo and party apart. A band shows only once
+ * RATES_SHOW_REPORTERS different reporters are in it; reporters at weight 0 are left out.
+ */
+export function bandRates(samples: RateSample[], weights: Map<string, number>): BandRates[] {
+  const groups = new Map<string, RateSample[]>();
+  for (const s of samples) {
+    if ((weights.get(s.reporter) ?? 0) <= 0 || s.activeMinutes < RATE_LIMITS.minMinutes) continue;
+    const key = `${s.levelBand}:${s.party ? 1 : 0}`;
+    const list = groups.get(key) ?? [];
+    list.push(s);
+    groups.set(key, list);
+  }
+  const out: BandRates[] = [];
+  for (const list of groups.values()) {
+    const reporters = new Set(list.map((s) => s.reporter)).size;
+    if (reporters < RATES_SHOW_REPORTERS) continue;
+    const { levelBand, party } = list[0];
+    const hours = (s: RateSample) => s.activeMinutes / 60;
+    const solo = party ? [] : list.filter((s) => s.kills != null && s.kills > 0);
+    const kills = solo.reduce((sum, s) => sum + (s.kills ?? 0), 0);
+    const mesos = solo.reduce((sum, s) => sum + s.mesos, 0);
+    out.push({
+      levelBand,
+      party,
+      reporters,
+      sessions: list.length,
+      expPerHour: spread(list.map((s) => s.exp / hours(s))),
+      mesosPerHour: spread(list.map((s) => s.mesos / hours(s))),
+      killsPerHour: solo.length ? spread(solo.map((s) => (s.kills ?? 0) / hours(s))) : null,
+      mesosPerKill:
+        solo.length && kills > 0
+          ? { overall: Math.round((mesos / kills) * 10) / 10, sessions: spread(solo.map((s) => s.mesos / (s.kills ?? 1))) }
+          : null,
+    });
+  }
+  out.sort((a, b) => a.levelBand - b.levelBand || Number(a.party) - Number(b.party));
+  return out;
 }
 
 export interface ReporterRecord {

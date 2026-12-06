@@ -1,26 +1,31 @@
 <script lang="ts">
-  // Privacy: what Leafline keeps, and what community drop sharing sends and stores once it exists.
+  // Privacy: what Leafline keeps, the switch for community drop sharing, and what it sends and stores.
   // Keep this in step with backend/drops/README.md, "What is stored, and what is not".
-  import { ExternalLink } from "@lucide/svelte";
+  import { ExternalLink, LogOut } from "@lucide/svelte";
 
   import { backend } from "$lib/api";
   import { DROPS_ATTRIBUTION } from "$lib/communityDrops";
+  import { community, setSharing, signIn, signOut } from "$lib/communityShare.svelte";
+  import { LICENCE_TEXT, TURN_OFF_TEXT, WHO_SEES } from "$lib/communityWording";
+  import SharingLists from "$lib/components/community/SharingLists.svelte";
+  import { formatTimeOfDay } from "$lib/format";
   import { isWeb } from "$lib/platform";
+  import Switch from "$lib/ui/Switch.svelte";
 
   import SettingGroup from "./SettingGroup.svelte";
+  import SettingRow from "./SettingRow.svelte";
 
-  const sent = [
-    "The map's ID, how many monsters you defeated there, and the item IDs you picked up with their counts.",
-    "How long the session lasted, and Leafline's version number.",
-    "Either an anonymous install ID, which is a scrambled form of a random number Leafline makes and keeps on this device, or your Leafline account if you signed in.",
-  ];
-  const notSent = [
-    "Your character's name, level, guild or anything else about your character.",
-    "Chat, screenshots, pictures of your game, or anything else Leafline reads.",
-    "Your notes, builds, records or settings.",
-  ];
+  const providerName = $derived(community.provider === "google" ? "Google" : community.provider === "discord" ? "Discord" : "an account");
+  const sentLine = $derived(
+    community.queued
+      ? `${community.queued} ${community.queued === 1 ? "session waits" : "sessions wait"} to be sent${community.sendError ? `: ${community.sendError}` : "."}`
+      : community.lastSent
+        ? `Last session sent at ${formatTimeOfDay(community.lastSent / 1000)}.`
+        : null,
+  );
+
   const stored = [
-    "Each shared session, as listed above, with the day it arrived. Sessions that don't add up (more pickups than the kills could drop) are kept as thrown out, without their items.",
+    "Each shared session, as listed above, with the day it arrived. Sessions that don't add up (more pickups than the kills could drop, or more EXP than the map's monsters give) are kept as thrown out, without their items or rates.",
     "Monster reports you make while signed in: which monster dropped which item, and on which map if you say. You can take any of them back.",
     "For a signed-in account: whether you used Discord or Google, and that service's ID number for you. Never your name, email address or picture.",
     "To stop floods of reports, a scrambled form of your IP address that changes every day. It is deleted after 3 days, and the address itself is never kept.",
@@ -33,23 +38,33 @@
     : "Leafline keeps your settings and records on this PC. Nothing it reads is sent anywhere."}
 </p>
 
-<SettingGroup title="Community drop lists" bare>
-  <p>
-    Community drop lists will let players share what dropped where, so everyone gets better drop rates. Sharing is
-    <strong>off unless you turn it on</strong>; this version of Leafline doesn't send anything yet. This page says what sharing will send
-    before it ever does.
-  </p>
-</SettingGroup>
-
-<SettingGroup title="What sharing sends" bare>
-  <p>Once per play session, when it ends:</p>
-  <ul>
-    {#each sent as item}<li>{item}</li>{/each}
-  </ul>
-  <p>It never sends:</p>
-  <ul>
-    {#each notSent as item}<li>{item}</li>{/each}
-  </ul>
+<SettingGroup title="Community drop lists">
+  <SettingRow
+    id="set-drop-sharing"
+    title="Share my drops"
+    help="When a play session of 10 minutes or more ends, send what dropped and how fast you trained, map by map. Off unless you turn it on."
+  >
+    <Switch id="set-drop-sharing" label="Share my drops" checked={community.sharing} onchange={setSharing} />
+  </SettingRow>
+  <div class="s-pad"><SharingLists /></div>
+  {#if community.sharing && sentLine}<p class="s-note s-pad">{sentLine}</p>{/if}
+  <SettingRow
+    title={community.token ? `Signed in with ${providerName}` : "Sign in"}
+    help={community.token
+      ? "Your shared sessions count for more, and you can report which monster dropped an item."
+      : "Optional. Lets you report which monster dropped an item, and makes your sessions count for more."}
+  >
+    {#if community.token}
+      <button class="btn" onclick={() => void signOut()}><LogOut size={13} />Sign out</button>
+    {:else}
+      <span class="sign-in">
+        <button class="btn" disabled={community.signingIn} onclick={() => void signIn("discord")}>Discord</button>
+        <button class="btn" disabled={community.signingIn} onclick={() => void signIn("google")}>Google</button>
+      </span>
+    {/if}
+  </SettingRow>
+  {#if community.signingIn && !isWeb}<p class="s-note s-pad">Finish signing in in your browser.</p>{/if}
+  {#if community.signInError}<p class="s-note s-pad error">{community.signInError}</p>{/if}
 </SettingGroup>
 
 <SettingGroup title="What the drop list server keeps" bare>
@@ -62,12 +77,13 @@
   </p>
 </SettingGroup>
 
-<SettingGroup title="What is published" bare>
+<SettingGroup title="Who can see it" bare>
+  <p>{WHO_SEES}</p>
   <p>
-    Every hour the server publishes totals for each map and monster: how many sessions saw an item, about one per how many kills, and how
-    many players reported it. The totals never show who reported what. They are public for anyone to use under the licence below, and sharing a
-    report means agreeing to it.
+    Every hour the server publishes totals for each map and monster: how often an item drops, about one per how many kills, and per 5-level
+    band the middle and range of EXP, kills and mesos an hour. A band shows only once 3 or more players have shared it.
   </p>
+  <p>{LICENCE_TEXT}</p>
   <p class="licence">
     {DROPS_ATTRIBUTION}.
     <button class="s-link" onclick={() => backend.openLink("https://creativecommons.org/licenses/by-sa/4.0/")}>
@@ -76,11 +92,9 @@
   </p>
 </SettingGroup>
 
-<SettingGroup title="Questions and removal" bare>
-  <p>
-    To have reports from your install or account removed, or to ask anything about this page, open a report on GitHub from Help &amp; about.
-    Turning sharing off stops anything more from being sent.
-  </p>
+<SettingGroup title="Turning it off" bare>
+  <p>{TURN_OFF_TEXT}</p>
+  <p>To have reports from your install or account removed, or to ask anything about this page, open a report on GitHub from Help &amp; about.</p>
 </SettingGroup>
 
 <style>
@@ -94,16 +108,21 @@
     color: var(--muted);
   }
 
-  strong {
-    color: var(--text);
-  }
-
   ul {
     display: grid;
     gap: var(--space-1-5);
     margin: 0 0 var(--space-3);
     padding-left: var(--space-5);
     color: var(--muted);
+  }
+
+  .sign-in {
+    display: inline-flex;
+    gap: var(--space-1-5);
+  }
+
+  .error {
+    color: var(--bad, var(--text));
   }
 
   .licence {

@@ -79,6 +79,7 @@
   import { questView, watchQuests } from "$lib/quests.svelte";
   import { bag, watchBag } from "$lib/bag.svelte";
   import { live, watchLive } from "$lib/readings.svelte";
+  import { watchCommunityShare } from "$lib/communityShare.svelte";
   import { watchSettings } from "$lib/settings.svelte";
   import { watchTyping } from "$lib/typing";
   import { followTrip, startWayfinder, trip } from "$lib/wayfinder.svelte";
@@ -178,6 +179,8 @@
     // no overlay beside the desk, so the desk follows it itself.
     if (isWeb) startWayfinder();
     else followTrip();
+    // The program's main window sends shared sessions; the website has only this page.
+    if (isWeb) watchCommunityShare();
     backend.deskStatus().then((s) => (onTop = s.onTop));
     backend.pinStatus().then((s) => (pins = s));
     const unpins = backend.onPins((s) => (pins = s));
