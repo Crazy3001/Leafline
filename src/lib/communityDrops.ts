@@ -134,6 +134,11 @@ export async function myMonsterReports(token: string): Promise<MonsterReport[]> 
   return (await call<{ reports: MonsterReport[] }>('/v1/monster-reports/mine', {}, token)).reports;
 }
 
+/** Public settings from the Worker: the Turnstile site key to render the widget with. */
+export function fetchConfig(): Promise<{ turnstileSiteKey: string }> {
+  return call('/v1/config');
+}
+
 export function fetchMapTotals(mapId: number): Promise<MapTotals> {
   return call(`/v1/totals/maps/${mapId}`);
 }

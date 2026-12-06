@@ -21,7 +21,7 @@ export const RATE_ROW_TTL = 3 * 86400;
  */
 export async function ipKey(request: Request, env: Env): Promise<string> {
   const ip = request.headers.get('CF-Connecting-IP') ?? 'local';
-  const hash = await sha256Hex(`${env.IP_HASH_SALT}|${dayOf(now())}|${ip}`);
+  const hash = await sha256Hex(`${env.SESSION_SECRET}|${dayOf(now())}|${ip}`);
   return `ip:${hash.slice(0, 32)}`;
 }
 
@@ -85,7 +85,7 @@ export function isAdmin(env: Env, account: Account): boolean {
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
-  return admins.includes(`${account.provider}:${account.subject}`);
+  return admins.includes(String(account.id));
 }
 
 export async function requireAdmin(request: Request, env: Env): Promise<Account> {

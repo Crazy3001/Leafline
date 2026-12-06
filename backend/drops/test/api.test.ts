@@ -52,11 +52,12 @@ beforeEach(async () => {
     DB: d1 as unknown as D1Database,
     PUBLIC_URL: 'https://drops.test',
     WEB_RETURN_PREFIXES: 'https://site.test/Leafline/',
-    ADMIN_ACCOUNTS: 'discord:42',
+    ADMIN_ACCOUNTS: '1', // the first account each test makes
+    TURNSTILE_SITE_KEY: 'test-site-key',
     REF_MONSTERS_URL: 'https://ref.test/monsters.json',
     REF_DROPS_URL: 'https://ref.test/drops.json',
     TURNSTILE_SECRET: 'test-secret',
-    IP_HASH_SALT: 'test-salt',
+    SESSION_SECRET: 'test-secret-value',
     DISCORD_CLIENT_ID: 'test-client',
     DISCORD_CLIENT_SECRET: 'test-client-secret',
   };
@@ -338,6 +339,12 @@ describe('desktop sign-in', () => {
   it('says plainly when a provider is not set up', async () => {
     const challenge = await sha256Base64url(verifier);
     expect((await call('GET', `/auth/google/start?return_to=${encodeURIComponent('http://127.0.0.1:53111/x')}&state=app-state-1&challenge=${challenge}`)).status).toBe(503);
+  });
+});
+
+describe('config', () => {
+  it('hands out the public Turnstile site key', async () => {
+    expect((await call('GET', '/v1/config')).body).toEqual({ turnstileSiteKey: 'test-site-key' });
   });
 });
 

@@ -1,4 +1,4 @@
-// Moderator endpoints. Moderators are the accounts named in ADMIN_ACCOUNTS.
+// Moderator endpoints. Moderators are the account IDs listed in ADMIN_ACCOUNTS.
 
 import { requireAdmin } from './guard';
 import { syncRef } from './refdata';

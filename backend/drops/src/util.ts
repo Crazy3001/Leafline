@@ -6,14 +6,17 @@ export interface Env {
   PUBLIC_URL: string;
   /** Comma-separated URL prefixes the website may be sent back to after sign-in. */
   WEB_RETURN_PREFIXES: string;
-  /** Comma-separated 'provider:subject' of moderators, e.g. "discord:1234". */
+  /** Comma-separated Leafline account IDs of moderators (the id /auth/me shows), e.g. "1,7". */
   ADMIN_ACCOUNTS: string;
+  /** Turnstile site key: public, handed to clients by GET /v1/config. */
+  TURNSTILE_SITE_KEY: string;
   /** Where the reference data comes from (Leafline-data). */
   REF_MONSTERS_URL: string;
   REF_DROPS_URL: string;
   // Secrets (wrangler secret put / .dev.vars):
   TURNSTILE_SECRET: string;
-  IP_HASH_SALT: string;
+  /** Server secret; keys the daily IP hashes used for rate limits. */
+  SESSION_SECRET: string;
   DISCORD_CLIENT_ID?: string;
   DISCORD_CLIENT_SECRET?: string;
   GOOGLE_CLIENT_ID?: string;

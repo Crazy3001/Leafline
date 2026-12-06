@@ -42,7 +42,7 @@ To trigger the scheduled job locally, run `npx wrangler dev --test-scheduled`, t
 
 | Method | Path | Who |
 |---|---|---|
-| GET | `/v1/health` | anyone |
+| GET | `/v1/health`, `/v1/config` | anyone |
 | GET | `/v1/totals/index`, `/v1/totals/maps/:id`, `/v1/totals/monsters/:id` | anyone (cached 10 min) |
 | POST | `/v1/map-sessions` | install + Turnstile, or signed in |
 | PUT / DELETE | `/v1/monster-reports` | signed in |
@@ -113,7 +113,7 @@ fill the review queue.
    Put the printed `database_id` into `wrangler.toml` (it is a placeholder now).
 2. **You: a Turnstile widget** in the Cloudflare dashboard. Add the hostnames that will show it: the
    website (`crazy3001.github.io`), plus `tauri.localhost` / `localhost` for the desktop app.
-   - The **site key** goes into the app and website later.
+   - The **site key** is public: put it in `TURNSTILE_SITE_KEY` in `wrangler.toml`.
    - The **secret key** goes into the Worker: `npx wrangler secret put TURNSTILE_SECRET`
 3. **You: OAuth apps.** Use the redirect URI `<PUBLIC_URL>/auth/<provider>/callback`.
    - Discord: Developer Portal → New Application → OAuth2. Redirect
@@ -130,12 +130,13 @@ fill the review queue.
      ```
 
    A provider without its secrets answers 503, so one is enough to start.
-4. **IP hash salt:** any long random string, kept secret: `npx wrangler secret put IP_HASH_SALT`
+4. **Session secret:** any long random string, kept secret (it keys the IP hashes): `npx wrangler secret put SESSION_SECRET`
 5. **`wrangler.toml` vars:**
    - `PUBLIC_URL`: the Worker's address, e.g. `https://leafline-drops.<you>.workers.dev`
    - `WEB_RETURN_PREFIXES`: already the website
-   - `ADMIN_ACCOUNTS`: `"discord:<your Discord user ID>"`, found in Discord under Developer Mode →
-     Copy User ID. For Google, use `google:<sub>`. Separate several with commas.
+   - `TURNSTILE_SITE_KEY`: the widget's public site key (clients read it from `GET /v1/config`)
+   - `ADMIN_ACCOUNTS`: Leafline account IDs, comma-separated. Sign in once after deploying, read
+     `id` from `/auth/me`, set it here and deploy again
 6. Migrate the remote database and deploy:
    ```sh
    npm run db:migrate:remote

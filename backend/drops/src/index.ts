@@ -1,6 +1,7 @@
 // Leafline community drop lists: the Worker's routes.
 //
 //   GET    /v1/health
+//   GET    /v1/config                       public client config (Turnstile site key)
 //   GET    /v1/totals/index                 published totals: which maps and monsters have any
 //   GET    /v1/totals/maps/:id              published totals for one map
 //   GET    /v1/totals/monsters/:id          published totals for one monster
@@ -38,6 +39,7 @@ export async function route(request: Request, env: Env): Promise<Response> {
   const [top, second, third, fourth] = parts;
   if (top === 'v1') {
     if (second === 'health' && method === 'GET') return json({ ok: true });
+    if (second === 'config' && method === 'GET') return json({ turnstileSiteKey: env.TURNSTILE_SITE_KEY ?? '' });
     if (second === 'totals' && method === 'GET') {
       if (third === 'index' && !fourth) return published(env, 'index', 'index', null);
       const id = Number(fourth);
