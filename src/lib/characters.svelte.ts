@@ -40,7 +40,9 @@ const picked = $state<{ name: string | null; liveWas: string | null; all: boolea
   all: false,
 });
 
-const liveName = () => live.session?.name ?? null;
+// The session has no name until it starts (its first EXP), but the HUD's is steady from the first
+// frame; without it the character swung between the screen's and the records' first every read.
+const liveName = () => live.session?.name ?? live.analysis?.hud?.name ?? null;
 
 /** Counts picks made by hand, so a change of character can tell a pick from the HUD's switch. */
 const hand = $state({ seq: 0 });
