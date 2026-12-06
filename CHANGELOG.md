@@ -5,6 +5,14 @@ wrong for you, [report it](https://github.com/Crazy3001/Leafline/issues/new?temp
 
 ## Unreleased
 
+- **Community drop lists.** Opt in under Settings → Privacy and Leafline shares anonymous map pickup
+  counts from your play sessions (never your name, chat or pictures). The combined drop lists and
+  training rates are public and show on monsters, items and maps. You can share anonymously or sign
+  in with Discord or Google, and there is a Privacy page that lists exactly what is sent.
+- **Quest marks.** Mark quests you follow or have done, the Quest Helper's list is kept, and
+  Leafline asks before handing a quest in. The HUD reads your character name, and a full Helper
+  list reads in one go.
+
 - **Settings shows one page at a time.** Reading, Appearance, Game data, Your records and Help &
   about, plus Hotkeys in the program. Switches are grouped, each says what it does in a line with
   More for the rest, and a newer release is announced at the top of every page. The website gained
