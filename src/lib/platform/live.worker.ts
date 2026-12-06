@@ -128,7 +128,7 @@ export type FromLive =
   | { type: "ended" }
   | { type: "error"; message: string }
   /** Every few seconds: pictures received so far, and how long the read now running has taken. */
-  | { type: "beat"; frames: number; busyFor: number }
+  | { type: "beat"; frames: number; busyFor: number; doing: string }
   /** Text reading is missing a download: the model (names and maps) or the map data (maps). */
   | { type: "unread"; readers: ("name" | "map")[]; message: string }
   /** The last picture fully read, for "This misread"; null before any. */
@@ -157,6 +157,13 @@ let lastFrameAt = 0;
 let busySince = 0;
 let track: MediaStreamTrack | null = null;
 let followedAt = 0;
+/** What the worker is in the middle of, with the picture's size, said before a read begins so a hang can be placed. */
+let doing = "";
+/** Says so at once, as a read that never ends can't. */
+function begin(what: string, width: number, height: number) {
+  doing = `${what} of a ${width}x${height} picture`;
+  post({ type: "beat", frames: framesIn, busyFor: 0, doing });
+}
 /** A stream that goes quiet is picked up again this often at most. */
 const REFOLLOW_AFTER = 10_000;
 
@@ -165,7 +172,7 @@ const REFOLLOW_AFTER = 10_000;
 // picked up again.
 setInterval(() => {
   const at = now();
-  post({ type: "beat", frames: framesIn, busyFor: busy && busySince ? at - busySince : 0 });
+  post({ type: "beat", frames: framesIn, busyFor: busy && busySince ? at - busySince : 0, doing });
   if (track && reading && lastFrameAt && at - lastFrameAt > REFOLLOW_AFTER && at - followedAt > REFOLLOW_AFTER) {
     followedAt = at;
     reading.cancel();
@@ -221,7 +228,9 @@ async function handle(frame: VideoFrame) {
     const { data, width, height } = frameRgba(frame);
     frame.close();
     if (!full) {
+      begin("a look", width, height);
       const looked = live.look(data, width, height, at / 1000);
+      doing = "";
       const items = live.take_items();
       const windows = live.take_windows();
       busy = false;
@@ -232,7 +241,9 @@ async function handle(frame: VideoFrame) {
     }
     const before = live.summary();
     lastPicture = { data, width, height };
+    begin("a full read", width, height);
     const text = live.read(data, width, height, at / 1000);
+    doing = "";
     const items = live.take_items();
     const windows = live.take_windows();
     busy = false;

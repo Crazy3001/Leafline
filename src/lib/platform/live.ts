@@ -430,6 +430,7 @@ function onWorker({ data }: MessageEvent<FromLive>) {
       break;
     case "beat":
       lastBeat = Date.now();
+      beatDoing = data.doing;
       if (data.frames !== beatFrames) {
         beatFrames = data.frames;
         framesChangedAt = Date.now();
@@ -440,6 +441,8 @@ function onWorker({ data }: MessageEvent<FromLive>) {
 
 /** The worker's last beat, the pictures it had then, and when that count last grew. */
 let lastBeat = 0;
+/** What the worker said it was doing at its last beat. */
+let beatDoing = "";
 let beatFrames = 0;
 let framesChangedAt = 0;
 let watchdog: ReturnType<typeof setInterval> | null = null;
@@ -455,7 +458,7 @@ function watch() {
   watchdog = setInterval(() => {
     if (!worker || status.state !== "reading") return;
     const at = Date.now();
-    const reason = at - lastBeat > STALLED_AFTER_MS ? STUCK : at - framesChangedAt > STALLED_AFTER_MS ? NO_PICTURES : null;
+    const reason = at - lastBeat > STALLED_AFTER_MS ? `${STUCK}${beatDoing ? ` (It was doing ${beatDoing}.)` : " (It wasn't in a read: the worker may have crashed.)"}` : at - framesChangedAt > STALLED_AFTER_MS ? NO_PICTURES : null;
     if (!reason) return;
     console.error("Live reading:", reason);
     setStatus({ state: "waiting", reason });
@@ -582,6 +585,7 @@ export async function startLive(): Promise<void> {
   if (worker) return;
   const w = new Worker(new URL("./live.worker.ts", import.meta.url), { type: "module" });
   w.onmessage = onWorker;
+  w.onerror = (e) => console.error("Live reading: the reading worker failed:", e.message || e);
   worker = w;
   watch();
   setStatus({ state: "waiting", reason: "Pick the MapleStory window in your browser's list." });
