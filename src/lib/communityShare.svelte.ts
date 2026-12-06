@@ -220,9 +220,13 @@ async function signedIn(token: string, provider: Provider | null) {
   if (watching) void flush();
 }
 
+/** Things to do when the player signs out (the account backup lets go of its key). */
+export const signOutHooks: (() => void)[] = [];
+
 export async function signOut(): Promise<void> {
   const token = community.token;
   forget();
+  for (const hook of signOutHooks) hook();
   if (token) await endSession(token).catch(() => {});
 }
 

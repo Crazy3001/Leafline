@@ -9,6 +9,7 @@ export const RATES = {
   mapSessionPerAccount: { limit: 60, window: 86400 },
   monsterReportPerAccount: { limit: 120, window: 3600 },
   authPerIp: { limit: 30, window: 3600 },
+  backupPerAccount: { limit: 200, window: 86400 },
   adminPerAccount: { limit: 600, window: 3600 },
 } as const;
 

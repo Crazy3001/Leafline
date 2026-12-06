@@ -331,3 +331,42 @@ export const moderate = {
   rejected: (token: string, days = 7) => call<RejectedList>(`/v1/admin/rejected?days=${days}`, {}, token),
   rebuild: (token: string) => call<Record<string, unknown>>('/v1/admin/rebuild', { method: 'POST' }, token),
 };
+
+// --- Encrypted records backup (website, signed in) ---
+// The bytes are sealed in the browser (accountCrypto.ts); the server only keeps them.
+
+export interface BackupMeta {
+  exists: boolean;
+  version: number;
+  bytes: number;
+  updatedAt: number | null;
+}
+
+export function backupMeta(token: string): Promise<BackupMeta> {
+  return call('/v1/backup/meta', {}, token);
+}
+
+export async function downloadBackup(token: string): Promise<{ bytes: Uint8Array; version: number }> {
+  const res = await fetch(`${dropsApi()}/v1/backup`, { headers: { Authorization: `Bearer ${token}` } });
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new DropsApiError(res.status, body.error ?? `HTTP ${res.status}`);
+  }
+  return { bytes: new Uint8Array(await res.arrayBuffer()), version: Number(res.headers.get('X-Backup-Version')) };
+}
+
+/** Replaces the stored backup. `base` is the version being replaced (0 for none); a 409 means another device saved a newer one. */
+export async function uploadBackup(token: string, base: number, bytes: Uint8Array): Promise<{ version: number; updatedAt: number }> {
+  const res = await fetch(`${dropsApi()}/v1/backup?base=${base}`, {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/octet-stream' },
+    body: bytes as BodyInit,
+  });
+  const body = (await res.json().catch(() => ({}))) as { error?: string; version?: number; updatedAt?: number };
+  if (!res.ok) throw new DropsApiError(res.status, body.error ?? `HTTP ${res.status}`);
+  return { version: body.version!, updatedAt: body.updatedAt! };
+}
+
+export function deleteBackup(token: string): Promise<{ ok: true }> {
+  return call('/v1/backup', { method: 'DELETE' }, token);
+}

@@ -11,6 +11,7 @@
   import { watchWorn } from "$lib/builds.svelte";
   import { watchMapData } from "$lib/mapdata.svelte";
   import { finishWebSignIn } from "$lib/communityShare.svelte";
+  import { watchAccountBackup } from "$lib/accountBackup.svelte";
 
   let { children } = $props();
 
@@ -27,6 +28,9 @@
 
   // Back from the community drop lists' sign-in page with a code to trade.
   if (__LEAFLINE_WEB__ || import.meta.env.DEV) onMount(() => void finishWebSignIn());
+
+  // The website's encrypted account backup, for a player who is signed in and has turned it on.
+  if (__LEAFLINE_WEB__) onMount(() => watchAccountBackup());
 
   // Records replaced from a file, from this window or another: everything shown is out of date.
   onMount(() => {

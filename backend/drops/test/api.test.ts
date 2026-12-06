@@ -546,3 +546,57 @@ describe('published documents', () => {
     expect((await call('GET', '/v1/totals/maps/123')).body).toMatchObject({ kind: 'map', id: 123, items: [] });
   });
 });
+
+describe('encrypted account backup', () => {
+  const blob = (n: number, size = 5000) => {
+    const b = new Uint8Array(size);
+    b.set([0x4c, 0x4c, 0x42, 0x31]);
+    for (let i = 4; i < size; i++) b[i] = (i * 7 + n) & 255;
+    return b;
+  };
+  const put = async (token: string | undefined, base: number, body: Uint8Array) => {
+    const headers: Record<string, string> = { 'CF-Connecting-IP': '198.51.100.9' };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const res = await worker.fetch(new Request(`https://drops.test/v1/backup?base=${base}`, { method: 'PUT', headers, body }), env);
+    return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+  };
+  const get = async (token: string) => {
+    const res = await worker.fetch(new Request('https://drops.test/v1/backup', { headers: { Authorization: `Bearer ${token}` } }), env);
+    return { status: res.status, version: res.headers.get('X-Backup-Version'), bytes: new Uint8Array(await res.arrayBuffer()) };
+  };
+
+  it('needs sign-in, and stores and returns the same bytes (across chunks)', async () => {
+    expect((await put(undefined, 0, blob(1))).status).toBe(401);
+    const a = await account('discord', '10');
+    expect((await call('GET', '/v1/backup/meta', { token: a.token })).body).toMatchObject({ exists: false, version: 0 });
+    const big = blob(2, 2_000_000);
+    expect((await put(a.token, 0, big)).body).toMatchObject({ ok: true, version: 1 });
+    const back = await get(a.token);
+    expect(back.version).toBe('1');
+    expect(back.bytes.length).toBe(big.length);
+    expect(Buffer.from(back.bytes).equals(Buffer.from(big))).toBe(true);
+    expect((await call('GET', '/v1/backup/meta', { token: a.token })).body).toMatchObject({ exists: true, version: 1, bytes: big.length });
+  });
+
+  it('refuses to overwrite a newer backup, and keeps each account apart', async () => {
+    const a = await account('discord', '11');
+    const b = await account('discord', '12');
+    expect((await put(a.token, 0, blob(1))).body).toMatchObject({ version: 1 });
+    expect((await put(a.token, 0, blob(2))).status).toBe(409);
+    expect((await put(a.token, 1, blob(3))).body).toMatchObject({ version: 2 });
+    expect((await put(a.token, 1, blob(4))).status).toBe(409);
+    expect((await get(b.token)).status).toBe(404);
+    expect((await put(b.token, 0, blob(5))).body).toMatchObject({ version: 1 });
+    expect(Buffer.from((await get(a.token)).bytes).equals(Buffer.from(blob(3)))).toBe(true);
+  });
+
+  it('rejects other files and oversize ones, and can be deleted', async () => {
+    const a = await account('discord', '13');
+    expect((await put(a.token, 0, new Uint8Array(100))).status).toBe(400);
+    expect((await put(a.token, 0, blob(1, 6 * 1024 * 1024 + 1))).status).toBe(413);
+    await put(a.token, 0, blob(1));
+    expect((await call('DELETE', '/v1/backup', { token: a.token })).status).toBe(200);
+    expect((await get(a.token)).status).toBe(404);
+    expect((await put(a.token, 0, blob(2))).body).toMatchObject({ version: 1 });
+  });
+});
