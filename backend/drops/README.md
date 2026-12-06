@@ -47,6 +47,17 @@ players, the IP address, or the time the player played.
 **Who can see it:** everyone, signed in or not. The published files hold totals only, with no
 reporter IDs. Turning sharing off in the app stops all future uploads.
 
+## Encrypted account backup (website)
+
+A signed-in player on the website can keep their whole records file on their account. The browser
+gzips it and seals it with AES-GCM under a key made from a passphrase only the player knows (PBKDF2,
+600,000 rounds); the Worker stores the sealed bytes as one blob per account (`account_backups`,
+split into 900 KB chunks in `account_backup_chunks`, 6 MB at most) and cannot read them. It is never
+published. A write names the version it replaces (`PUT /v1/backup?base=<n>`), so two devices can't
+overwrite each other: the second gets a 409 and the player chooses. Routes: `GET /v1/backup/meta`,
+`GET /v1/backup`, `PUT /v1/backup`, `DELETE /v1/backup`, all signed in. The client is
+`src/lib/accountCrypto.ts` and `src/lib/accountBackup.svelte.ts`; the Privacy page says the same.
+
 ## Run it locally
 
 ```sh

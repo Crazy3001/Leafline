@@ -34,7 +34,7 @@
 
 <p class="intro">
   {isWeb
-    ? "The website keeps your settings and records in this browser on this computer. Nothing it reads is sent anywhere."
+    ? "The website keeps your settings and records in this browser on this computer. Nothing it reads is sent anywhere, unless you turn on the account backup below."
     : "Leafline keeps your settings and records on this PC. Nothing it reads is sent anywhere."}
 </p>
 
@@ -76,6 +76,20 @@
     count for more, and it's needed for monster reports.
   </p>
 </SettingGroup>
+
+{#if isWeb}
+  <SettingGroup title="Account backup (website)" bare>
+    <p>
+      If you sign in and turn it on, the website keeps a copy of your whole records file on your account, so clearing this browser's storage
+      doesn't lose everything. That file holds your characters and their names, bags, sessions, builds and notes.
+    </p>
+    <p>
+      The file is squashed and locked in this browser with a passphrase you choose, before anything is sent. The server only holds the locked
+      bytes, can't read them, and can't reset your passphrase: if you forget it, the copy can't be opened. It is never published, and only you
+      can fetch it. You can delete it at any time from the account button in the sidebar. The records in your browser stay either way.
+    </p>
+  </SettingGroup>
+{/if}
 
 <SettingGroup title="Who can see it" bare>
   <p>{WHO_SEES}</p>

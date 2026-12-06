@@ -5,7 +5,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-type Value = string | number | null;
+type Value = string | number | null | Uint8Array;
 
 class Statement {
   constructor(

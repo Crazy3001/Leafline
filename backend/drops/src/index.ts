@@ -9,6 +9,10 @@
 //   PUT    /v1/monster-reports              set a manual monster+item mark (signed in)
 //   DELETE /v1/monster-reports?monsterId=&itemId=   take it back (signed in)
 //   GET    /v1/monster-reports/mine         the account's own marks (signed in)
+//   GET    /v1/backup/meta          the account's encrypted records backup: its version and size (signed in)
+//   GET    /v1/backup               the encrypted blob
+//   PUT    /v1/backup?base=<n>      replace it (n = the version being replaced)
+//   DELETE /v1/backup               remove it
 //   GET    /auth/:provider/start            sign in (discord | google), back to a loopback address
 //   GET    /auth/:provider/callback
 //   POST   /auth/exchange                   one-time code + verifier -> bearer token
@@ -16,6 +20,7 @@
 //   GET    /auth/me
 //   *      /v1/admin/...                    moderation (moderators only)
 
+import { backupMeta, deleteBackup, getBackup, putBackup } from './backup';
 import { moderation } from './moderation';
 import { exchange, finishSignIn, logout, me, startSignIn } from './oauth';
 import { deleteMonsterReport, myMonsterReports, postMapSession, putMonsterReport } from './reports';
@@ -52,6 +57,12 @@ export async function route(request: Request, env: Env): Promise<Response> {
       if (!third && method === 'PUT') return putMonsterReport(request, env);
       if (!third && method === 'DELETE') return deleteMonsterReport(request, env, url);
       if (third === 'mine' && method === 'GET') return myMonsterReports(request, env);
+    }
+    if (second === 'backup') {
+      if (third === 'meta' && method === 'GET') return backupMeta(request, env);
+      if (!third && method === 'GET') return getBackup(request, env);
+      if (!third && method === 'PUT') return putBackup(request, env, url);
+      if (!third && method === 'DELETE') return deleteBackup(request, env);
     }
     if (second === 'admin') return moderation(request, env, url, parts.slice(2));
   }

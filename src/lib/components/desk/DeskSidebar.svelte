@@ -18,6 +18,8 @@
     Sun,
     Type,
     UserRound,
+    CircleUserRound,
+    CloudCheck,
   } from "@lucide/svelte";
 
   import { backend } from "$lib/api";
@@ -29,6 +31,9 @@
   import { can, isWeb } from "$lib/platform";
   import { noteRecordsSaved, recordsSavedAt } from "$lib/recordsfile";
   import { live } from "$lib/readings.svelte";
+  import { account, accountLine } from "$lib/accountBackup.svelte";
+  import { community } from "$lib/communityShare.svelte";
+  import AccountDialog from "./AccountDialog.svelte";
   import { changeSettings } from "$lib/settings.svelte";
   import { darkLook, lightSwitch } from "$lib/ui/theme.svelte";
 
@@ -93,6 +98,10 @@
     }
   }
 
+  let accountOpen = $state(false);
+  const signedIn = $derived(!!community.token);
+  const needsYou = $derived(signedIn && (account.phase === "off" || account.phase === "locked" || account.phase === "behind"));
+
   /** The next text size, round and round. */
   const nextZoom = $derived(ZOOMS[(ZOOMS.indexOf(zoom) + 1) % ZOOMS.length]);
 
@@ -148,6 +157,9 @@
       {#if !folded}<span class="label">{dark ? "Light theme" : "Dark theme"}</span>{/if}
     </button>{/if}
     {#if isWeb}
+      <button class="nav" class:due={needsYou} aria-label={folded ? accountLine() : undefined} use:tip={signedIn ? `${accountLine()}. Your account keeps an encrypted copy of your records.` : "Sign in to keep a copy of your records on your account"} onclick={() => (accountOpen = true)}>
+        {#if signedIn}<CloudCheck size={16} />{:else}<CircleUserRound size={16} />{/if}{#if !folded}<span class="label">{accountLine()}</span>{/if}
+      </button>
       <button class="nav" class:due={saveDue} aria-label={folded ? "Save records file" : undefined} use:tip={saveTip} onclick={saveFile}>
         <Download size={16} />{#if !folded}<span class="label">Save records file</span>{/if}
       </button>
@@ -169,6 +181,8 @@
       </p>{/if}
   </div>
 </aside>
+
+{#if accountOpen}<AccountDialog onclose={() => (accountOpen = false)} />{/if}
 
 <style>
   aside {
