@@ -295,6 +295,11 @@ impl Watch {
         settled
     }
 
+    /// Whether this picture shows the view last read, the one a read in progress began on.
+    pub fn holds(&self, glance: &Option<Glance>) -> bool {
+        matches!((glance, &self.read), (Some(a), Some(b)) if a.alike(b))
+    }
+
     /// The read this picture settled on gave nothing, so the view isn't marked as read: the next
     /// picture of it tries again, a few times.
     pub fn retry(&mut self) {
@@ -603,6 +608,80 @@ fn bar_start(view: &Frame, anchor: &Anchor, i: usize) -> Option<f32> {
     (from..to.min(view.width())).find(|&x| is_picked_row(view.get_pixel(x, y))).map(|x| x as f32)
 }
 
+/// A list read begun, a way of reading it per call: what the ways read so far, and which rows
+/// they settled. The website reads one way per picture so that no one call holds the reader up
+/// for long (a browser is several times slower than the program).
+#[derive(Debug, Default)]
+pub struct ListJob {
+    kinds: Vec<Slot>,
+    settled: Vec<Option<(String, bool)>>,
+    passes: Vec<Vec<Line>>,
+}
+
+/// How far a call of [`read_list_step`] got.
+#[derive(Debug)]
+pub enum Step {
+    /// A way of reading is done and more are to come: call again with the next picture of the
+    /// same view.
+    More,
+    Done(QuestLogReading),
+    /// The window isn't in the picture.
+    Closed,
+}
+
+/// Reads the next way over the list into `job`; says whether another is left to read.
+fn list_pass(view: &Frame, anchor: &Anchor, ocr: &Ocr, sure: Option<Sure>, job: &mut ListJob, keyed: &Frame, area: Rect) -> Result<bool> {
+    let Some(&(scale, filter)) = PASSES.get(job.passes.len()) else { return Ok(false) };
+    // With `sure`, each way reads only the slots no earlier way settled; the others are left out
+    // of its picture. Bars are read every way: their counts are short and easily misread.
+    let left: Vec<Slot> =
+        job.kinds.iter().zip(&job.settled).map(|(&kind, done)| if done.is_some() { Slot::Empty } else { kind }).collect();
+    if left.iter().all(|&k| k == Slot::Empty) {
+        return Ok(false);
+    }
+    let narrowed = job.settled.iter().any(Option::is_some).then(|| keyed_list(view, anchor, &left).0);
+    let lines = ocr_lines(ocr, narrowed.as_ref().unwrap_or(keyed), scale, filter)?;
+    if let Some(sure) = sure {
+        for (i, &kind) in left.iter().enumerate() {
+            if matches!(kind, Slot::Row | Slot::Picked) {
+                job.settled[i] = line_in(&lines, area, anchor.slot(i))
+                    .map(|text| untruncated(&text, ends_in_dots(view, text_area(anchor, i), ink_of(kind))))
+                    .filter(|(title, cut)| sure(title, *cut));
+            }
+        }
+    }
+    job.passes.push(lines);
+    let more = job.kinds.iter().zip(&job.settled).any(|(&kind, done)| kind != Slot::Empty && done.is_none());
+    Ok(more && job.passes.len() < PASSES.len())
+}
+
+/// One way of reading the list per call, the website's: `Step::More` until the last, with `job`
+/// carrying what was read between calls. `job` is dropped when the view in the picture isn't the
+/// one it began on, so a list scrolled mid-read starts over.
+pub fn read_list_step(frame: &Frame, hud_scale: Option<f32>, ocr: &Ocr, sure: Sure, job: &mut Option<ListJob>) -> Result<Step> {
+    let Some((view, anchor)) = locate(frame, hud_scale) else {
+        *job = None;
+        return Ok(Step::Closed);
+    };
+    let view = view.as_ref().unwrap_or(frame);
+    let kinds: Vec<Slot> = (0..SLOTS).map(|i| slot_kind(view, &anchor, i)).collect();
+    if kinds.iter().all(|&k| k == Slot::Empty) {
+        *job = None;
+        return Ok(Step::Done(QuestLogReading { tab: anchor.tab, items: Vec::new(), scroll: scroll(view, &anchor), detail: None, unread: 0 }));
+    }
+    if job.as_ref().is_none_or(|j| j.kinds != kinds) {
+        *job = Some(ListJob { settled: vec![None; kinds.len()], kinds: kinds.clone(), passes: Vec::new() });
+    }
+    let (keyed, area) = keyed_list(view, &anchor, &kinds);
+    let running = job.as_mut().expect("a job");
+    if list_pass(view, &anchor, ocr, Some(sure), running, &keyed, area)? {
+        return Ok(Step::More);
+    }
+    let done = job.take().expect("a job");
+    let (items, unread) = list_items(view, &anchor, &done.kinds, area, &done.passes, &done.settled);
+    Ok(Step::Done(QuestLogReading { tab: anchor.tab, items, scroll: scroll(view, &anchor), detail: None, unread }))
+}
+
 /// The list's bars and rows, and how many in view didn't read. Every one is read each way in
 /// [`PASSES`], except that a row `sure` takes from one reading isn't read again.
 fn read_list(view: &Frame, anchor: &Anchor, ocr: &Ocr, sure: Option<Sure>) -> Result<(Vec<LogItem>, u32)> {
@@ -610,31 +689,15 @@ fn read_list(view: &Frame, anchor: &Anchor, ocr: &Ocr, sure: Option<Sure>) -> Re
     if kinds.iter().all(|&k| k == Slot::Empty) {
         return Ok((Vec::new(), 0));
     }
-    let mut unread = 0;
     let (keyed, area) = keyed_list(view, anchor, &kinds);
-    // With `sure`, each way reads only the slots no earlier way settled; the others are left out
-    // of its picture. Bars are read every way: their counts are short and easily misread.
-    let mut settled: Vec<Option<(String, bool)>> = vec![None; kinds.len()];
-    let mut passes = Vec::new();
-    for (scale, filter) in PASSES {
-        let left: Vec<Slot> =
-            kinds.iter().zip(&settled).map(|(&kind, done)| if done.is_some() { Slot::Empty } else { kind }).collect();
-        if left.iter().all(|&k| k == Slot::Empty) {
-            break;
-        }
-        let narrowed = settled.iter().any(Option::is_some).then(|| keyed_list(view, anchor, &left).0);
-        let lines = ocr_lines(ocr, narrowed.as_ref().unwrap_or(&keyed), scale, filter)?;
-        if let Some(sure) = sure {
-            for (i, &kind) in left.iter().enumerate() {
-                if matches!(kind, Slot::Row | Slot::Picked) {
-                    settled[i] = line_in(&lines, area, anchor.slot(i))
-                        .map(|text| untruncated(&text, ends_in_dots(view, text_area(anchor, i), ink_of(kind))))
-                        .filter(|(title, cut)| sure(title, *cut));
-                }
-            }
-        }
-        passes.push(lines);
-    }
+    let mut job = ListJob { settled: vec![None; kinds.len()], kinds, passes: Vec::new() };
+    while list_pass(view, anchor, ocr, sure, &mut job, &keyed, area)? {}
+    Ok(list_items(view, anchor, &job.kinds, area, &job.passes, &job.settled))
+}
+
+/// The items the ways of reading agree on.
+fn list_items(view: &Frame, anchor: &Anchor, kinds: &[Slot], area: Rect, passes: &[Vec<Line>], settled: &[Option<(String, bool)>]) -> (Vec<LogItem>, u32) {
+    let mut unread = 0;
     let mut items = Vec::new();
     for (i, &kind) in kinds.iter().enumerate() {
         if kind == Slot::Empty {
@@ -687,7 +750,7 @@ fn read_list(view: &Frame, anchor: &Anchor, ocr: &Ocr, sure: Option<Sure>) -> Re
             Slot::Empty => {}
         }
     }
-    Ok((items, unread))
+    (items, unread)
 }
 
 /// Of several readings of one line, the one most like the others: two passes that agree outvote
@@ -1319,5 +1382,18 @@ mod tests {
         assert!(watch.settled(Some(first.clone())), "the last try");
         watch.retry();
         assert!(!watch.settled(Some(first)), "then it waits for a change");
+    }
+
+    #[test]
+    fn a_read_in_steps_holds_while_the_view_does() {
+        let mut watch = Watch::default();
+        let first = glance(&window(1, &[Slot::Region, Slot::Row]), None).unwrap();
+        assert!(!watch.holds(&Some(first.clone())), "nothing read yet");
+        assert!(!watch.settled(Some(first.clone())));
+        assert!(watch.settled(Some(first.clone())));
+        assert!(watch.holds(&Some(first.clone())), "the view being read");
+        let other = glance(&window(1, &[Slot::Region, Slot::Row, Slot::Row]), None).unwrap();
+        assert!(!watch.holds(&Some(other)), "another view");
+        assert!(!watch.holds(&None), "closed");
     }
 }
