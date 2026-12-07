@@ -274,6 +274,10 @@ struct Windows {
     /// the call now being timed.
     quest_job: Option<questlog::ListJob>,
     quest_stepped: bool,
+    /// Whether the view now marked as read gave a reading, and where the window stands for the
+    /// page (see `quest_view`).
+    quest_got: bool,
+    quest_view: &'static str,
     /// The last name the HUD read, kept through reads that miss it: the Quest window is kept under it.
     quest_name: Option<String>,
     look: charinfo::LookWatch,
@@ -871,6 +875,13 @@ impl LiveReader {
         self.windows.quest_hold_until = self.windows.quest_read_at + ms.clamp(0.0, 60_000.0) * factor / 1000.0;
     }
 
+    /// Where the Quest window stands, for the page to say: `reading` (open, not yet got: keep it
+    /// still), `done` (this view is read), `stuck` (given up on this view until it changes), or
+    /// empty with it closed.
+    pub fn quest_view(&self) -> &'static str {
+        if self.choice.quest_log { self.windows.quest_view } else { "" }
+    }
+
     /// What the windows gave since this was last asked; `None` with nothing new.
     pub fn take_windows(&mut self) -> Option<WindowReads> {
         let mut reads = std::mem::take(&mut self.windows.reads);
@@ -949,6 +960,18 @@ impl LiveReader {
         } else {
             self.windows.quest_closed = None;
         }
+        self.read_quest_window_now(frame, glance.clone(), at);
+        self.windows.quest_view = match &glance {
+            None => "",
+            Some(_) if !self.windows.quest_log.holds(&glance) || self.windows.quest_job.is_some() => "reading",
+            Some(_) if self.windows.quest_got => "done",
+            Some(_) => "stuck",
+        };
+    }
+
+    /// Reads on with the Quest window as `glance` shows it, when it is time to.
+    fn read_quest_window_now(&mut self, frame: &Frame, glance: Option<questlog::Glance>, at: f64) {
+        let scale = self.windows.scale;
         if at < self.windows.quest_hold_until {
             return;
         }
@@ -960,6 +983,7 @@ impl LiveReader {
             if !self.windows.quest_log.settled(glance) {
                 return;
             }
+            self.windows.quest_got = false;
         }
         self.windows.quest_read_at = at;
         // Without a name nothing could be kept, so the view isn't marked as read.
@@ -971,6 +995,7 @@ impl LiveReader {
         self.windows.quest_stepped = true;
         match self.read_quest_step(frame, scale) {
             Some(questlog::Step::Done(reading)) => {
+                self.windows.quest_got = true;
                 let fresh = std::mem::take(&mut self.windows.quest_fresh);
                 self.windows.reads.quest_log = Some(QuestLogSeen { name, reading, fresh });
                 self.sight.saw(Reader::QuestWindow, at);

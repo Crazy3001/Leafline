@@ -155,6 +155,11 @@ mod web {
             self.0.take_windows().map(|reads| serde_json::to_string(&reads).unwrap_or_default()).unwrap_or_default()
         }
 
+        /// Where the Quest window stands: `reading`, `done`, `stuck` or an empty string.
+        pub fn quest_view(&self) -> String {
+            self.0.quest_view().to_string()
+        }
+
         /// The item tooltips last read, as JSON, if they changed since this was last asked; else
         /// an empty string.
         pub fn take_items(&mut self) -> String {

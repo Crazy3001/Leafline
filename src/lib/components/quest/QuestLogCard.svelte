@@ -77,10 +77,10 @@
       Share the game window, then open your Quest window and scroll each tab to its end.
     </p>
   {:else if !hasLog()}
-    <p class="lead">Open your Quest window in game and scroll each tab to its end once. Leafline reads it while it's open.</p>
+    <p class="lead">Open your Quest window in game and scroll each tab to its end once. Leafline reads it while it's open, with your mouse off it for a few seconds.</p>
   {:else}
     {#if unseenTabs.length}
-      <p class="looks">Scroll {unseenTabs.length > 1 ? `${unseenTabs.slice(0, -1).join(", ")} and ${unseenTabs.at(-1)}` : unseenTabs[0]} to the end in your Quest window to see every quest.</p>
+      <p class="looks">Scroll {unseenTabs.length > 1 ? `${unseenTabs.slice(0, -1).join(", ")} and ${unseenTabs.at(-1)}` : unseenTabs[0]} to the end in your Quest window to see every quest. Pause on each screenful with your mouse off the window.</p>
     {/if}
 
     {#if ready.length}
