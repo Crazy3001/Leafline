@@ -50,6 +50,8 @@ const CONFIRMATIONS: usize = 2;
 /// Seconds without the Quest window before it counts as closed, and the next opening as a fresh
 /// look.
 const QUEST_WINDOW_CLOSED_AFTER: f64 = 5.0;
+/// After a read of the Quest window that took some time, it waits this many times as long.
+const QUEST_HOLD_FACTOR: f64 = 6.0;
 /// Reads in a row with no inventory found before the tab kept for hovered items is let go.
 const SHOWN_MISSES: u32 = 3;
 /// Views handed over that a hovered item can still be put on, the website keeping as many per tab.
@@ -263,6 +265,9 @@ struct Windows {
     /// Since when the Quest window hasn't shown.
     quest_closed: Option<f64>,
     quest_fresh: bool,
+    /// When the Quest window was last read, and until when it isn't read again (see `quest_took`).
+    quest_read_at: f64,
+    quest_hold_until: f64,
     /// The last name the HUD read, kept through reads that miss it: the Quest window is kept under it.
     quest_name: Option<String>,
     look: charinfo::LookWatch,
@@ -849,6 +854,12 @@ impl LiveReader {
         }
     }
 
+    /// The call that just read the Quest window took `ms`: it isn't read again for several times
+    /// that, so the other readers keep their turn. Reading it is slow in a browser.
+    pub fn quest_took(&mut self, ms: f64) {
+        self.windows.quest_hold_until = self.windows.quest_read_at + ms.clamp(0.0, 60_000.0) * QUEST_HOLD_FACTOR / 1000.0;
+    }
+
     /// What the windows gave since this was last asked; `None` with nothing new.
     pub fn take_windows(&mut self) -> Option<WindowReads> {
         let mut reads = std::mem::take(&mut self.windows.reads);
@@ -927,9 +938,13 @@ impl LiveReader {
         } else {
             self.windows.quest_closed = None;
         }
+        if at < self.windows.quest_hold_until {
+            return;
+        }
         if !self.windows.quest_log.settled(glance) {
             return;
         }
+        self.windows.quest_read_at = at;
         // Without a name nothing could be kept, so the view isn't marked as read.
         let name = self.windows.quest_name.clone();
         match name.zip(self.read_quest_window(frame, scale)) {
