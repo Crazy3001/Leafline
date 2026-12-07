@@ -8,7 +8,7 @@
 // this PC.
 
 import { base } from "$lib/base";
-import { noteReads, questWindow, type WindowPart } from "$lib/readNotes.svelte";
+import { noteReads, openWindows, type WindowPart } from "$lib/readNotes.svelte";
 import { page } from "$app/state";
 import type { Analysis, LiveStatus, QuickSlotUse, SessionSummary, SessionTurn, Sight } from "../types";
 import { emit, listen } from "./bus";
@@ -72,7 +72,7 @@ export function setLiveCharacter(get: () => string | null) {
 
 function setStatus(next: LiveStatus) {
   status = next;
-  if (next.state !== "reading") questWindow.view = "";
+  if (next.state !== "reading") openWindows.views = {};
   void emit("live", next);
 }
 
@@ -409,8 +409,8 @@ function onWorker({ data }: MessageEvent<FromLive>) {
       }
       if (data.tooltips.length) void emit("item-read", { found: data.tooltips.length, problem: null });
       break;
-    case "questView":
-      questWindow.view = data.view;
+    case "views":
+      openWindows.views = data.views;
       break;
     case "windows":
       void keepWindows(data.reads);

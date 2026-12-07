@@ -8,6 +8,7 @@
   import { isHudPart, lastRead, partHint, partName, readState, type Part } from "$lib/gameReads.svelte";
   import { isWeb } from "$lib/platform";
   import { profile } from "$lib/profile.svelte";
+  import { viewOf } from "$lib/readNotes.svelte";
   import { sight, watchSight } from "$lib/sight.svelte";
   import { tip } from "$lib/tip.svelte";
 
@@ -36,7 +37,7 @@
     const noted = isHudPart(part) && !profile.live ? null : lastRead(part);
     return noted == null ? at : at == null ? noted : Math.max(noted, at);
   });
-  const state = $derived(busy ? "now" : readState(part, last));
+  const state = $derived(busy || (profile.live && viewOf(part) === "reading") ? "now" : readState(part, last));
   const words = $derived(
     state === "now"
       ? "Reading"
