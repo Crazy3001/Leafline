@@ -176,6 +176,12 @@ mod web {
             self.0.snapshot().to_string()
         }
 
+        /// How long, in milliseconds, the call that read the Quest window took: the next read waits
+        /// a multiple of it, so a slow browser isn't left reading the window most of the time.
+        pub fn quest_took(&mut self, ms: f64) {
+            self.0.quest_took(ms);
+        }
+
         pub fn set_held(&mut self, held: bool) {
             self.0.set_held(held);
         }

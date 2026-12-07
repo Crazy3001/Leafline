@@ -27,6 +27,7 @@ interface Live {
   take_items(): string;
   set_windows(character: boolean, bag: boolean, questLog: boolean, look: boolean, worn: boolean): void;
   take_windows(): string;
+  quest_took(ms: number): void;
   reset(): void;
   resume(saved: string): boolean;
 }
@@ -229,10 +230,13 @@ async function handle(frame: VideoFrame) {
     frame.close();
     if (!full) {
       begin("a look", width, height);
+      const started = performance.now();
       const looked = live.look(data, width, height, at / 1000);
+      const took = performance.now() - started;
       doing = "";
       const items = live.take_items();
       const windows = live.take_windows();
+      if (windows.includes('"questLog"')) live.quest_took(took);
       busy = false;
       if (looked) post({ type: "summary", session: JSON.parse(looked) as SessionSummary });
       if (windows) post({ type: "windows", reads: JSON.parse(windows) as WindowReads });
@@ -242,10 +246,13 @@ async function handle(frame: VideoFrame) {
     const before = live.summary();
     lastPicture = { data, width, height };
     begin("a full read", width, height);
+    const started = performance.now();
     const text = live.read(data, width, height, at / 1000);
+    const took = performance.now() - started;
     doing = "";
     const items = live.take_items();
     const windows = live.take_windows();
+    if (windows.includes('"questLog"')) live.quest_took(took);
     busy = false;
     if (items) post({ type: "items", tooltips: JSON.parse(items) as ItemTooltip[] });
     if (windows) post({ type: "windows", reads: JSON.parse(windows) as WindowReads });
