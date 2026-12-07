@@ -187,6 +187,16 @@ impl Watch {
         self.last = glance;
         settled
     }
+
+    /// Whether a window showed in the last picture.
+    pub fn open(&self) -> bool {
+        self.last.is_some()
+    }
+
+    /// Whether the windows as last seen are the ones already given to be read.
+    pub fn is_read(&self) -> bool {
+        self.last.is_some() && self.last == self.read
+    }
 }
 
 /// What the open windows show at a glance, or `None` with neither open. `level` is the HUD's,

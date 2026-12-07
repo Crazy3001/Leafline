@@ -8,10 +8,16 @@ import type { BagTab } from "./types";
 /** Read when the player opens one of the game's windows. */
 export type WindowPart = "stat" | "skills" | "equip" | `bag:${BagTab}` | "quests" | "look";
 
-/** Where the Quest window stands while the game is read: closed (empty), being read, this view
- *  read, or a view that couldn't be. */
-export type QuestWindowView = "" | "reading" | "done" | "stuck";
-export const questWindow = $state<{ view: QuestWindowView }>({ view: "" });
+/** Where each of the game's windows that shows stands while the game is read: being read, read,
+ *  or couldn't be. `stats` is the Character Stat and Skill windows. */
+export type ViewState = "reading" | "done" | "stuck";
+export type ViewedWindow = "quests" | "equip" | "stats" | "look" | `bag:${BagTab}`;
+export type WindowViews = Partial<Record<ViewedWindow, ViewState>>;
+export const openWindows = $state<{ views: WindowViews }>({ views: {} });
+
+/** Where the window holding `part` stands, if it shows. */
+export const viewOf = (part: string): ViewState | undefined =>
+  openWindows.views[(part === "stat" || part === "skills" ? "stats" : part) as ViewedWindow];
 
 const BAG_NAMES: Record<BagTab, string> = { equip: "Equip", use: "Use", setup: "Set-up", etc: "Etc", cash: "Cash", deco: "Deco" };
 

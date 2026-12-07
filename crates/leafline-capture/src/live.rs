@@ -138,6 +138,15 @@ struct WornWatch {
 }
 
 impl WornWatch {
+    /// Where the window stands for the page: closed (empty), `reading` or `done`.
+    fn view(&self) -> &'static str {
+        match (&self.last, &self.handed) {
+            (None, _) => "",
+            (Some(last), Some(handed)) if same_worn(last, handed) => "done",
+            _ => "reading",
+        }
+    }
+
     /// The window to hand over, once it has shown the same twice and differs from the last handed.
     fn settled(&mut self, now: Option<EquipWindow>) -> Option<EquipWindow> {
         let now = now.filter(|w| w.tab == EquipTab::Equip);
@@ -278,6 +287,12 @@ struct Windows {
     /// page (see `quest_view`).
     quest_got: bool,
     quest_view: &'static str,
+    /// The same for the open inventory tab, the stat and skill windows (with whether their last
+    /// read gave anything) and the Character Info window.
+    bag_view: Option<(inventory::Tab, &'static str)>,
+    character_got: bool,
+    character_view: &'static str,
+    look_view: &'static str,
     /// The last name the HUD read, kept through reads that miss it: the Quest window is kept under it.
     quest_name: Option<String>,
     look: charinfo::LookWatch,
@@ -875,11 +890,29 @@ impl LiveReader {
         self.windows.quest_hold_until = self.windows.quest_read_at + ms.clamp(0.0, 60_000.0) * factor / 1000.0;
     }
 
-    /// Where the Quest window stands, for the page to say: `reading` (open, not yet got: keep it
-    /// still), `done` (this view is read), `stuck` (given up on this view until it changes), or
-    /// empty with it closed.
-    pub fn quest_view(&self) -> &'static str {
-        if self.choice.quest_log { self.windows.quest_view } else { "" }
+    /// Where each of the game's windows that shows stands, for the page to say, as a list of the
+    /// window (`quests`, `bag:<tab>`, `equip`, `stats`, `look`) and `reading` (not yet got: keep
+    /// it still), `done` (read) or `stuck` (given up until it changes).
+    pub fn window_views(&self) -> Vec<(String, &'static str)> {
+        let w = &self.windows;
+        if w.unsettled {
+            return Vec::new();
+        }
+        let bag = w.bag_view.filter(|_| self.choice.bag).and_then(|(tab, view)| {
+            let tab = serde_json::to_value(tab).ok()?;
+            Some((format!("bag:{}", tab.as_str()?), view))
+        });
+        [
+            ("quests", self.choice.quest_log, w.quest_view),
+            ("equip", self.choice.worn, w.worn.view()),
+            ("stats", self.choice.character, w.character_view),
+            ("look", self.choice.look, w.look_view),
+        ]
+        .into_iter()
+        .filter(|(_, on, view)| *on && !view.is_empty())
+        .map(|(window, _, view)| (window.to_string(), view))
+        .chain(bag)
+        .collect()
     }
 
     /// What the windows gave since this was last asked; `None` with nothing new.
@@ -918,13 +951,22 @@ impl LiveReader {
         {
             let glance = character::glance(frame, layout, level);
             // A window can't be matched to a build without the player's name.
-            if self.windows.character.settled(glance)
-                && name.is_some()
-                && let Some(windows) = self.read_character_windows(frame, Some(layout))
-            {
-                self.windows.reads.character = Some(CharacterScan { name: name.clone(), level, windows });
-                self.sight.saw(Reader::CharacterWindows, at);
+            if self.windows.character.settled(glance) {
+                self.windows.character_got = false;
+                if name.is_some()
+                    && let Some(windows) = self.read_character_windows(frame, Some(layout))
+                {
+                    self.windows.reads.character = Some(CharacterScan { name: name.clone(), level, windows });
+                    self.windows.character_got = true;
+                    self.sight.saw(Reader::CharacterWindows, at);
+                }
             }
+            self.windows.character_view = match (self.windows.character.open(), self.windows.character.is_read()) {
+                (false, _) => "",
+                (true, false) => "reading",
+                (true, true) if self.windows.character_got => "done",
+                (true, true) => "stuck",
+            };
         }
         if self.choice.bag {
             self.follow_bag(frame, at, tooltip_shown);
@@ -933,12 +975,18 @@ impl LiveReader {
             // Only the player's own window is cut out (the name under the picture must be the
             // HUD's); another player's gives nothing, and nothing of it is kept.
             let portrait = name.as_deref().and_then(|own| charinfo::read(frame, analysis.hud_layout.as_ref(), own, self.text.as_ref()));
+            let shows = portrait.is_some();
             if let Some(kept) = self.windows.look.follow(portrait)
                 && let Some(seen) = name.as_deref().and_then(|own| kept.seen(own))
             {
                 self.windows.reads.look = Some(seen);
                 self.sight.saw(Reader::CharacterLook, at);
             }
+            self.windows.look_view = match (shows, self.windows.look.kept()) {
+                (false, _) => "",
+                (true, true) => "done",
+                (true, false) => "reading",
+            };
         }
         self.windows.scale = scale;
         self.follow_quest_window(frame, at);
@@ -1065,6 +1113,7 @@ impl LiveReader {
                 self.windows.shown = Some((*read_id, kept));
                 self.windows.scrolled = false;
             }
+            let open = view.as_ref().and_then(|view| view.tab);
             let at_once = self.windows.scrolled && self.windows.shown.is_none();
             let settled = self.windows.bag.settled(view.clone());
             let seen = settled.or_else(|| view.filter(|view| at_once && view.tab.is_some() && view.scroll.is_some()));
@@ -1088,6 +1137,11 @@ impl LiveReader {
                 }
                 self.windows.bag.checked(seen);
             }
+            // A picture the window couldn't be read from leaves it as it stood while it is kept.
+            self.windows.bag_view = match (&self.windows.shown, open) {
+                (Some((_, kept)), _) if !self.windows.provisional => kept.tab.map(|tab| (tab, "done")),
+                (_, open) => open.map(|tab| (tab, "reading")),
+            };
         }
     }
 

@@ -8,7 +8,7 @@
 // @ts-ignore
 import init, * as built from "../capture/wasm/leafline_capture.js";
 
-import type { QuestWindowView } from "../readNotes.svelte";
+import type { WindowViews } from "../readNotes.svelte";
 import type { Analysis, BagSlotRead, ItemTooltip, SessionSummary, Sight } from "../types";
 import { followTrack, frameRgba, type FrameMessage } from "./capture";
 
@@ -29,7 +29,7 @@ interface Live {
   set_windows(character: boolean, bag: boolean, questLog: boolean, look: boolean, worn: boolean): void;
   take_windows(): string;
   quest_took(ms: number): void;
-  quest_view(): QuestWindowView;
+  window_views(): string;
   reset(): void;
   resume(saved: string): boolean;
 }
@@ -125,8 +125,8 @@ export type FromLive =
   | { type: "items"; tooltips: ItemTooltip[] }
   /** A window held open was read. */
   | { type: "windows"; reads: WindowReads }
-  /** Where the Quest window stands, when that changes. */
-  | { type: "questView"; view: QuestWindowView }
+  /** Where the game's windows that show stand, when that changes. */
+  | { type: "views"; views: WindowViews }
   | { type: "snapshot"; tracker: string }
   /** The session's tracker just before a reset put it aside, for Undo or Continue. */
   | { type: "aside"; tracker: string }
@@ -141,12 +141,12 @@ export type FromLive =
 
 const post = (message: FromLive) => self.postMessage(message);
 
-let questView: QuestWindowView = "";
-function postQuestView(from: Live) {
-  const view = from.quest_view();
-  if (view === questView) return;
-  questView = view;
-  post({ type: "questView", view });
+let lastViews = "{}";
+function postViews(from: Live) {
+  const views = from.window_views();
+  if (views === lastViews) return;
+  lastViews = views;
+  post({ type: "views", views: JSON.parse(views) as WindowViews });
 }
 
 const ready = (init as () => Promise<unknown>)();
@@ -262,7 +262,7 @@ async function handle(frame: VideoFrame) {
       live.quest_took(took);
       busy = false;
       rest(at, false);
-      postQuestView(live);
+      postViews(live);
       if (looked) post({ type: "summary", session: JSON.parse(looked) as SessionSummary });
       if (windows) post({ type: "windows", reads: JSON.parse(windows) as WindowReads });
       if (items) post({ type: "items", tooltips: JSON.parse(items) as ItemTooltip[] });
@@ -280,7 +280,7 @@ async function handle(frame: VideoFrame) {
     live.quest_took(took);
     busy = false;
     rest(at, true);
-    postQuestView(live);
+    postViews(live);
     if (items) post({ type: "items", tooltips: JSON.parse(items) as ItemTooltip[] });
     if (windows) post({ type: "windows", reads: JSON.parse(windows) as WindowReads });
     if (text === "null") return;

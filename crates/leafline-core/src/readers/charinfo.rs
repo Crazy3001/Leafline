@@ -140,6 +140,11 @@ pub struct LookWatch {
 const REMEMBERED: usize = 8;
 
 impl LookWatch {
+    /// Whether this opening's portrait has been given back.
+    pub fn kept(&self) -> bool {
+        self.kept
+    }
+
     /// Takes this read's portrait, `None` when the window isn't open or isn't the player's own,
     /// and gives it back when it is the one to keep.
     pub fn follow(&mut self, portrait: Option<Portrait>) -> Option<Portrait> {
