@@ -50,8 +50,10 @@ const CONFIRMATIONS: usize = 2;
 /// Seconds without the Quest window before it counts as closed, and the next opening as a fresh
 /// look.
 const QUEST_WINDOW_CLOSED_AFTER: f64 = 5.0;
-/// After a read of the Quest window that took some time, it waits this many times as long.
-const QUEST_HOLD_FACTOR: f64 = 6.0;
+/// After a way of reading the Quest window, the next waits this many times as long as the last took,
+/// and after a whole read, this many.
+const QUEST_STEP_HOLD: f64 = 1.0;
+const QUEST_READ_HOLD: f64 = 3.0;
 /// Reads in a row with no inventory found before the tab kept for hovered items is let go.
 const SHOWN_MISSES: u32 = 3;
 /// Views handed over that a hovered item can still be put on, the website keeping as many per tab.
@@ -268,6 +270,10 @@ struct Windows {
     /// When the Quest window was last read, and until when it isn't read again (see `quest_took`).
     quest_read_at: f64,
     quest_hold_until: f64,
+    /// A read of the Quest window under way, a way of reading per picture, and whether one ran in
+    /// the call now being timed.
+    quest_job: Option<questlog::ListJob>,
+    quest_stepped: bool,
     /// The last name the HUD read, kept through reads that miss it: the Quest window is kept under it.
     quest_name: Option<String>,
     look: charinfo::LookWatch,
@@ -854,10 +860,15 @@ impl LiveReader {
         }
     }
 
-    /// The call that just read the Quest window took `ms`: it isn't read again for several times
-    /// that, so the other readers keep their turn. Reading it is slow in a browser.
+    /// The call just made took `ms`. If it read some of the Quest window, the next reading of it
+    /// waits a while, longer once a read is done than between its steps, so the other readers
+    /// keep their turn: reading it is slow in a browser.
     pub fn quest_took(&mut self, ms: f64) {
-        self.windows.quest_hold_until = self.windows.quest_read_at + ms.clamp(0.0, 60_000.0) * QUEST_HOLD_FACTOR / 1000.0;
+        if !std::mem::take(&mut self.windows.quest_stepped) {
+            return;
+        }
+        let factor = if self.windows.quest_job.is_some() { QUEST_STEP_HOLD } else { QUEST_READ_HOLD };
+        self.windows.quest_hold_until = self.windows.quest_read_at + ms.clamp(0.0, 60_000.0) * factor / 1000.0;
     }
 
     /// What the windows gave since this was last asked; `None` with nothing new.
@@ -941,19 +952,34 @@ impl LiveReader {
         if at < self.windows.quest_hold_until {
             return;
         }
-        if !self.windows.quest_log.settled(glance) {
-            return;
+        // A read under way goes on with the next picture of the same view; otherwise a view that
+        // has held still is begun.
+        let continuing = self.windows.quest_job.is_some() && self.windows.quest_log.holds(&glance);
+        if !continuing {
+            self.windows.quest_job = None;
+            if !self.windows.quest_log.settled(glance) {
+                return;
+            }
         }
         self.windows.quest_read_at = at;
         // Without a name nothing could be kept, so the view isn't marked as read.
-        let name = self.windows.quest_name.clone();
-        match name.zip(self.read_quest_window(frame, scale)) {
-            Some((name, reading)) => {
+        let Some(name) = self.windows.quest_name.clone() else {
+            self.windows.quest_job = None;
+            self.windows.quest_log.retry();
+            return;
+        };
+        self.windows.quest_stepped = true;
+        match self.read_quest_step(frame, scale) {
+            Some(questlog::Step::Done(reading)) => {
                 let fresh = std::mem::take(&mut self.windows.quest_fresh);
                 self.windows.reads.quest_log = Some(QuestLogSeen { name, reading, fresh });
                 self.sight.saw(Reader::QuestWindow, at);
             }
-            None => self.windows.quest_log.retry(),
+            Some(questlog::Step::More) => {}
+            Some(questlog::Step::Closed) | None => {
+                self.windows.quest_job = None;
+                self.windows.quest_log.retry();
+            }
         }
     }
 
@@ -1048,11 +1074,21 @@ impl LiveReader {
         (windows.stats.is_some() || windows.skills.is_some() || windows.detail.is_some()).then_some(windows)
     }
 
-    /// The Quest window in `frame`, read by ocrs; `None` with it closed (or before the page has
-    /// handed over ocrs's model).
+    /// The Quest window in `frame`, read whole by ocrs (the measuring examples'); `None` with it
+    /// closed (or before the page has handed over ocrs's model).
     pub fn read_quest_window(&self, frame: &Frame, scale: Option<f32>) -> Option<QuestLogReading> {
         let sure = |title: &str, cut: bool| self.atlas.as_ref().is_some_and(|atlas| atlas.quest_title_sure(title, cut));
         questlog::read_list_only(frame, scale, self.text.as_ref()?, &sure).ok().flatten()
+    }
+
+    /// A way of reading the Quest window in `frame` by ocrs, the last of them giving the reading
+    /// (`Step::Done`); `None` before the page has handed over ocrs's model or if reading failed.
+    fn read_quest_step(&mut self, frame: &Frame, scale: Option<f32>) -> Option<questlog::Step> {
+        let sure = |title: &str, cut: bool| self.atlas.as_ref().is_some_and(|atlas| atlas.quest_title_sure(title, cut));
+        let mut job = self.windows.quest_job.take();
+        let step = questlog::read_list_step(frame, scale, self.text.as_ref()?, &sure, &mut job).ok();
+        self.windows.quest_job = job;
+        step
     }
 }
 

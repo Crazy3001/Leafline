@@ -167,6 +167,9 @@ function begin(what: string, width: number, height: number) {
 }
 /** A stream that goes quiet is picked up again this often at most. */
 const REFOLLOW_AFTER = 10_000;
+/** The reader leaves this many times as long as a read took before the next, so a big picture or a
+ *  slow PC isn't read flat out: it would starve the page's own pictures and everything else running. */
+const REST = 1.5;
 
 // Tells the page the worker is alive and what it sees. A worker stuck in one read can't, which
 // the page notices. A stream that has gone quiet (some browsers stop sending after a while) is
@@ -209,6 +212,14 @@ function glance(rgba: Uint8Array): { dark: boolean; sig: number } {
   return { dark: n > 0 && sum / n < 8, sig };
 }
 
+/** Pushes the next look and read back so the work just done (from `since`) is at most a part of the time. */
+function rest(since: number, full: boolean) {
+  const end = now();
+  const spent = end - since;
+  nextLook = Math.max(nextLook, end + spent * REST);
+  if (full) nextRead = Math.max(nextRead, end + spent * REST);
+}
+
 async function handle(frame: VideoFrame) {
   try {
     const at = now();
@@ -236,8 +247,9 @@ async function handle(frame: VideoFrame) {
       doing = "";
       const items = live.take_items();
       const windows = live.take_windows();
-      if (windows.includes('"questLog"')) live.quest_took(took);
+      live.quest_took(took);
       busy = false;
+      rest(at, false);
       if (looked) post({ type: "summary", session: JSON.parse(looked) as SessionSummary });
       if (windows) post({ type: "windows", reads: JSON.parse(windows) as WindowReads });
       if (items) post({ type: "items", tooltips: JSON.parse(items) as ItemTooltip[] });
@@ -252,8 +264,9 @@ async function handle(frame: VideoFrame) {
     doing = "";
     const items = live.take_items();
     const windows = live.take_windows();
-    if (windows.includes('"questLog"')) live.quest_took(took);
+    live.quest_took(took);
     busy = false;
+    rest(at, true);
     if (items) post({ type: "items", tooltips: JSON.parse(items) as ItemTooltip[] });
     if (windows) post({ type: "windows", reads: JSON.parse(windows) as WindowReads });
     if (text === "null") return;
