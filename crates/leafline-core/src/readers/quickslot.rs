@@ -305,9 +305,16 @@ fn run_at(frame: &Frame, start: u32, y: u32, length: u32) -> bool {
 /// Whether `(x, y)` could be the top line's: light, with the bar's dark a pixel or two below
 /// (blur or a video's scaling greys the line, but not that step).
 fn line_pixel(frame: &Frame, x: u32, y: u32) -> bool {
-    let low = |y: u32| frame.get_pixel(x, y).0[..3].iter().copied().min().unwrap_or(0);
-    let here = low(y);
-    here >= WHITE && u16::from(low(y + 1).min(low(y + 2))) + 50 <= u16::from(here)
+    // Straight into the picture's bytes: this is asked of most pixels in the lower frame.
+    let raw = frame.as_raw();
+    let at = (y as usize * frame.width() as usize + x as usize) * 4;
+    let low = |at: usize| raw[at].min(raw[at + 1]).min(raw[at + 2]);
+    let here = low(at);
+    if here < WHITE {
+        return false;
+    }
+    let row = frame.width() as usize * 4;
+    u16::from(low(at + row).min(low(at + 2 * row))) + 50 <= u16::from(here)
 }
 
 /// A font pixel at `(gx, gy)` of a grid whose left edge's top corner is at `(x, y)`, `scale`
@@ -351,9 +358,32 @@ fn whiteness(frame: &Frame, place: (f32, f32, f32)) -> i64 {
     line + edges
 }
 
+/// Whether a white edge runs down from the top line's left end, as the bar's does: a quick look
+/// at the size the run suggests, before the search for the exact size and place. Most light runs
+/// of the right length in a lit scene are no bar, and the search is dear. The edge is lenient to
+/// a pixel or two of blur and to a size a little off, and to a few rows lost to a video.
+fn has_left_edge(frame: &Frame, start: u32, top: u32, scale: f32) -> bool {
+    let x0 = start as f32 - CORNER as f32 * scale + 0.5 * scale;
+    let tolerance = 1.25 * scale + 1.0;
+    let (from, to) = ((x0 - tolerance).floor().max(0.0) as u32, ((x0 + tolerance).ceil() as u32).min(frame.width().saturating_sub(1)));
+    let (mut rows, mut hits) = (0u32, 0u32);
+    for gy in (EDGE_FROM + 2..EDGE_TWO_ROWS - 4).step_by(4) {
+        let y = (top as f32 + (gy as f32 + 0.5) * scale) as u32;
+        if y >= frame.height() {
+            return false;
+        }
+        rows += 1;
+        hits += u32::from((from..=to).any(|x| frame.get_pixel(x, y).0[..3].iter().all(|&c| c >= WHITE + 5)));
+    }
+    hits * 10 >= rows * 7
+}
+
 fn read_at(frame: &Frame, start: u32, top: u32, length: u32) -> Option<QuickSlots> {
     // The run is the line give or take a pixel of blur at each end.
     let rough = length as f32 / TOP_LINE as f32;
+    if !has_left_edge(frame, start, top, rough) {
+        return None;
+    }
     let fits = |scale: f32| {
         let (x, y) = (start as f32 - CORNER as f32 * scale, top as f32);
         x >= 0.0 && x + WIDTH as f32 * scale <= frame.width() as f32 && y + (EDGE_TWO_ROWS as f32 + 4.0) * scale <= frame.height() as f32

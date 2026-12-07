@@ -28,16 +28,48 @@ impl Bitmap {
         x < self.width && y < self.height && self.bits[(y * self.width + x) as usize]
     }
 
-    /// Fills gaps a pixel or two wide, such as those letters leave in a button.
+    /// Fills gaps a pixel or two wide, such as those letters leave in a button: grown by a pixel in
+    /// every direction, then shrunk by one, the picture's edge counting as off. Each step is done
+    /// along rows, then along columns (a 3x3 square is both), which is the same picture much faster.
     pub fn closed(&self) -> Self {
-        let any_around = |x: u32, y: u32, test: &dyn Fn(i64, i64) -> bool| {
-            (-1..=1).any(|dy| (-1..=1).any(|dx| test(i64::from(x) + dx, i64::from(y) + dy)))
+        let (w, h) = (self.width as usize, self.height as usize);
+        // Each pixel with its left and right neighbours: any (grow) or all (shrink); off outside.
+        let along_rows = |from: &[bool], all: bool| -> Vec<bool> {
+            let mut out = vec![false; from.len()];
+            for y in 0..h {
+                let row = &from[y * w..(y + 1) * w];
+                let into = &mut out[y * w..(y + 1) * w];
+                for x in 0..w {
+                    let left = x > 0 && row[x - 1];
+                    let right = x + 1 < w && row[x + 1];
+                    into[x] = if all {
+                        left && row[x] && right
+                    } else {
+                        left || row[x] || right
+                    };
+                }
+            }
+            out
         };
-        let on = |map: &Self, x: i64, y: i64| {
-            x >= 0 && y >= 0 && x < i64::from(map.width) && y < i64::from(map.height) && map.get(x as u32, y as u32)
+        let along_columns = |from: &[bool], all: bool| -> Vec<bool> {
+            let mut out = vec![false; from.len()];
+            for y in 0..h {
+                for x in 0..w {
+                    let i = y * w + x;
+                    let up = y > 0 && from[i - w];
+                    let down = y + 1 < h && from[i + w];
+                    out[i] = if all {
+                        up && from[i] && down
+                    } else {
+                        up || from[i] || down
+                    };
+                }
+            }
+            out
         };
-        let grown = Self::from_fn(self.width, self.height, |x, y| any_around(x, y, &|nx, ny| on(self, nx, ny)));
-        Self::from_fn(self.width, self.height, |x, y| !any_around(x, y, &|nx, ny| !on(&grown, nx, ny)))
+        let grown = along_columns(&along_rows(&self.bits, false), false);
+        let bits = along_columns(&along_rows(&grown, true), true);
+        Self { width: self.width, height: self.height, bits }
     }
 
     /// The connected blobs, joined by edges and corners.
@@ -103,6 +135,24 @@ mod tests {
 
     fn bitmap(rows: &[&str]) -> Bitmap {
         Bitmap::from_fn(rows[0].len() as u32, rows.len() as u32, |x, y| rows[y as usize].as_bytes()[x as usize] == b'#')
+    }
+
+    #[test]
+    fn closing_by_rows_and_columns_matches_looking_at_all_nine_neighbours() {
+        let (w, h) = (23u32, 17u32);
+        let noisy = Bitmap::from_fn(w, h, |x, y| {
+            let seed = (y * w + x).wrapping_add(7).wrapping_mul(2654435761);
+            (seed >> 24) % 5 != 0
+        });
+        let any_around = |x: u32, y: u32, test: &dyn Fn(i64, i64) -> bool| {
+            (-1..=1).any(|dy| (-1..=1).any(|dx| test(i64::from(x) + dx, i64::from(y) + dy)))
+        };
+        let on = |map: &Bitmap, x: i64, y: i64| {
+            x >= 0 && y >= 0 && x < i64::from(map.width) && y < i64::from(map.height) && map.get(x as u32, y as u32)
+        };
+        let grown = Bitmap::from_fn(w, h, |x, y| any_around(x, y, &|nx, ny| on(&noisy, nx, ny)));
+        let slow = Bitmap::from_fn(w, h, |x, y| !any_around(x, y, &|nx, ny| !on(&grown, nx, ny)));
+        assert_eq!(noisy.closed().bits, slow.bits);
     }
 
     #[test]
