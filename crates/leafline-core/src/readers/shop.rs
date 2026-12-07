@@ -5,6 +5,8 @@
 //! orange BUY ITEM, storage the same, and a trade's orange TRADE over the green CANCEL. Orange
 //! chat lines and lone buttons are not such a column.
 
+use std::cell::Cell;
+
 use image::{Rgba, imageops};
 
 use crate::vision::Frame;
@@ -22,15 +24,45 @@ pub fn is_open(frame: &Frame) -> bool {
     } else {
         frame
     };
-    let buttons = |matches: fn(f32, f32, f32) -> bool| -> Vec<Blob> {
+    // Cheap tests that every pixel the exact colour tests take also passes, so the colour maths is
+    // done only for the few pixels that might match. A colour with too few pixels to hold a button
+    // is let go before any blob work (a frame with no shop in it has next to none).
+    let buttons = |quick: fn(&[u8; 4]) -> bool, matches: fn(f32, f32, f32) -> bool| -> Vec<Blob> {
+        let found = Cell::new(0u32);
         let mask = Bitmap::from_fn(look.width(), look.height(), |x, y| {
-            let (h, s, v) = hsv(look.get_pixel(x, y));
-            matches(h, s, v)
+            let px = look.get_pixel(x, y);
+            if !quick(&px.0) {
+                return false;
+            }
+            let (h, s, v) = hsv(px);
+            let on = matches(h, s, v);
+            found.set(found.get() + u32::from(on));
+            on
         });
+        if found.get() < MIN_BUTTON_PIXELS {
+            return Vec::new();
+        }
         mask.closed().blobs().into_iter().filter(is_button).collect()
     };
-    let (orange, green) = (buttons(is_orange), buttons(is_green));
+    let orange = buttons(maybe_orange, is_orange);
+    if orange.is_empty() {
+        return false;
+    }
+    let green = buttons(maybe_green, is_green);
     orange.iter().any(|o| green.iter().any(|g| stacked(g, o) || stacked(o, g)))
+}
+
+/// Well under what a button of the smallest size holds in one colour (letters on it take some).
+const MIN_BUTTON_PIXELS: u32 = 48;
+
+fn maybe_orange(&[r, g, b, _]: &[u8; 4]) -> bool {
+    r >= 171 && r >= g && r >= b && u32::from(r - b) * 100 >= 58 * u32::from(r)
+}
+
+fn maybe_green(px: &[u8; 4]) -> bool {
+    let max = px[..3].iter().copied().max().unwrap_or(0);
+    let min = px[..3].iter().copied().min().unwrap_or(0);
+    max >= 141 && u32::from(max - min) * 100 >= 23 * u32::from(max)
 }
 
 fn is_button(blob: &Blob) -> bool {
