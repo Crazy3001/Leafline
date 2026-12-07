@@ -6,6 +6,8 @@
   // reading off. A pinned window shows only what you're on now.
   import ReadMark from "$lib/ui/ReadMark.svelte";
   import { can } from "$lib/platform";
+  import { profile } from "$lib/profile.svelte";
+  import { questWindow } from "$lib/readNotes.svelte";
   import { tip } from "$lib/tip.svelte";
   import { FilterBoxState } from "$lib/filterbox.svelte";
   import { ArrowLeft, Search, SlidersHorizontal, X } from "@lucide/svelte";
@@ -23,6 +25,7 @@
   import QuestBook from "./quest/QuestBook.svelte";
   import QuestLine from "./quest/QuestLine.svelte";
   import ReadAgain from "./ReadAgain.svelte";
+  import QuestWindowLine from "./quest/QuestWindowLine.svelte";
   import Segmented from "$lib/ui/Segmented.svelte";
   import Switch from "$lib/ui/Switch.svelte";
   import { backend } from "$lib/api";
@@ -228,7 +231,7 @@
 {#if ready && !pinned}
   <div class="controls">
     <Segmented label="Quests view" options={views} value={view} onchange={setView} />
-    <ReadMark part="quests" at={questLog.log?.looks.length ? Math.max(...questLog.log.looks.map((l) => l.seenAt)) : null} />
+    <ReadMark part="quests" busy={profile.live && questWindow.view === "reading"} at={questLog.log?.looks.length ? Math.max(...questLog.log.looks.map((l) => l.seenAt)) : null} />
     <ReadAgain window="quests" />
     {#if !topSearch}
       <div class="search">
@@ -245,6 +248,7 @@
       </div>
     {/if}
   </div>
+  <QuestWindowLine />
 
   <LookupSplit bind:split narrow open={questView.id != null} onback={() => (questView.id = null)} empty={view === "all" ? nothingPicked : undefined}>
     {#snippet list()}

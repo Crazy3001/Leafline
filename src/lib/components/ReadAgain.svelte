@@ -28,7 +28,7 @@
   const WHAT = {
     bag: "Forgets what was read of this tab. Then open it in game and hold it still.",
     worn: "Forgets what was read of your worn gear. Then open the Equipment window in game and hold it still.",
-    quests: "Reads the Quest window again. Open it in game and hold it still.",
+    quests: "Reads the Quest window again. Open it in game and keep your mouse off it for a few seconds.",
   };
 
   const shown = $derived(isWeb && live.liveStatus.state === "reading" && profile.live);

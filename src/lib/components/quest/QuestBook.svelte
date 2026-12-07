@@ -414,11 +414,11 @@
     {@render below?.()}
     <!-- Only while something is still to be read: otherwise the list starts at the top. -->
     {#if !hasLog()}
-      <p class="lead note">{can.liveReading ? "Open your Quest window in game" : "Share the game window and open your Quest window"}: Leafline marks what you've done and what you're on.</p>
+      <p class="lead note">{can.liveReading ? "Open your Quest window in game" : "Share the game window and open your Quest window"}: keep it open with your mouse off it for a few seconds, and Leafline marks what you've done and what you're on.</p>
     {:else if unseenTabs.length}
       <p class="lead note">
         Scroll {unseenTabs.length > 1 ? `${unseenTabs.slice(0, -1).join(", ")} and ${unseenTabs.at(-1)}` : unseenTabs[0]} to the end in your Quest
-        window to see every quest.
+        window to see every quest. Pause on each screenful with your mouse off the window while Leafline reads it.
       </p>
     {/if}
 
