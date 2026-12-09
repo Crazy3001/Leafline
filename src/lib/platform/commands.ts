@@ -246,6 +246,7 @@ export function commandBackend(invoke: Invoke, listen: Listen, emit: Emit): Back
     craftingRecipes: (query) => invoke("crafting_recipes", { query }),
     shopPrices: (ids) => invoke("shop_prices", { ids }),
     sessionTimeline: (id) => invoke("session_timeline", { id }),
+    mapHeat: (map, character) => invoke("map_heat", { map, character }),
     showTraining: () => invoke("show_training"),
     showDesk: () => invoke("show_desk"),
     deskStatus: () => invoke("desk_status"),

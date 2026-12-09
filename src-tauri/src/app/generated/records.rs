@@ -18,6 +18,7 @@ use leafline_core::userdata::{RecordsSummary, UserData};
 use leafline_core::readers::charinfo::SeenLook;
 use leafline_core::userdata::characters::{KnownCharacter, SeenCharacter};
 use leafline_core::userdata::drops::{LoggedDrop, NewDrop};
+use leafline_core::userdata::heat::MapHeat;
 use leafline_core::userdata::notes::{ItemNote, MapNote};
 use leafline_core::userdata::potions::{PotionSlot, SessionPotion};
 use leafline_core::userdata::sessions::{LevelExp, MapRate, SavedSession, SessionTimeline};
@@ -142,6 +143,11 @@ pub fn delete_drop(app: AppHandle, id: i64) -> Result<()> {
 #[tauri::command]
 pub fn session_history(app: AppHandle) -> Result<History> {
     service::records::session_history(&AppHost(app))
+}
+
+#[tauri::command]
+pub fn map_heat(app: AppHandle, map: String, character: Option<String>) -> Result<MapHeat> {
+    service::records::map_heat(&AppHost(app), map, character)
 }
 
 #[tauri::command]

@@ -68,6 +68,8 @@ pub struct Sample {
     pub kill_exp: Vec<u32>,
     /// The quick slots holding something, when the bar was found.
     pub quick_slots: Option<Vec<SeenSlot>>,
+    /// Where the player's dot is on the minimap picture, as fractions of its width and height.
+    pub position: Option<(f32, f32)>,
 }
 
 /// A quick slot as read: its number, its count (`None` with none, or one not read for sure),
@@ -118,6 +120,7 @@ impl Sample {
             quick_slots: analysis.quick_slots.as_ref().map(|bar| {
                 bar.slots.iter().map(|s| SeenSlot { slot: s.index, count: s.count, look: s.picture.look(), picture: s.picture.clone() }).collect()
             }),
+            position: analysis.minimap.map(|dot| (dot.x, dot.y)),
         }
     }
 }
@@ -336,6 +339,34 @@ pub struct SessionSummary {
     pub rejected: Rejected,
     /// What the Pickup Log showed picked up.
     pub loot: LootSummary,
+    /// Where on each map the time and gains came from, by cell of the minimap picture. It stays
+    /// on this PC.
+    pub heat: Vec<HeatCell>,
+}
+
+/// Cells across and down a minimap picture that the player's position is counted in.
+pub const HEAT_GRID: u8 = 32;
+/// A position read longer ago than this places nothing: the minimap was closed or covered.
+const POSITION_STALE: f64 = 6.0;
+
+/// One cell of a map's minimap picture and what was gained while the player stood in it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct HeatCell {
+    /// `Street : Name`, as the tracker keys maps.
+    pub map: String,
+    /// From 0 at the left (top) to [`HEAT_GRID`] - 1.
+    pub x: u8,
+    pub y: u8,
+    /// Counted active time, as the session's own clock counts it.
+    pub seconds: f64,
+    /// Hunted EXP; quest EXP is left out.
+    pub exp: i64,
+    pub kills: u64,
+    /// Mesos gained, shared out over the cells the player stood in since the last meso look.
+    pub mesos: i64,
+    /// Percent of a level, for a HUD that shows only a percentage.
+    pub percent: f64,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -840,6 +871,14 @@ pub struct SessionTracker {
     /// What the Pickup Log showed picked up.
     #[serde(default)]
     loot: LootTally,
+    /// The last position read, as (x, y, when).
+    #[serde(default)]
+    position: Option<(f32, f32, f64)>,
+    #[serde(default)]
+    heat: Vec<HeatCell>,
+    /// Counted seconds per heat cell since the last meso look, which share out the next gain.
+    #[serde(default)]
+    heat_since_mesos: Vec<(usize, f64)>,
 }
 
 impl SessionTracker {
@@ -906,6 +945,13 @@ impl SessionTracker {
                 }
             }
             self.last_read_at = Some(sample.at);
+        }
+        if sample.map.is_some() && sample.map != self.map {
+            // A position from the last map says nothing about this one.
+            self.position = None;
+        }
+        if let Some((x, y)) = sample.position {
+            self.position = Some((x, y, sample.at));
         }
         if sample.map.is_some() {
             self.map.clone_from(&sample.map);
@@ -1258,6 +1304,11 @@ impl SessionTracker {
             if hunted > 0 {
                 totals.gains.add(hunted as f64);
             }
+            if let Some(cell) = self.heat_cell(map.as_deref(), next.at) {
+                self.heat[cell].exp += hunted;
+                self.heat[cell].kills += u64::from(kills.unwrap_or(0));
+                self.heat_seconds(cell, counted);
+            }
             let level = self.level_known.then_some(next.level);
             let line = self.line(map, level);
             line.active_seconds += counted;
@@ -1447,6 +1498,10 @@ impl SessionTracker {
         if counted > 0.0 || gain > 0.0 {
             let map = if moved { None } else { last.map.clone().or_else(|| next.map.clone()) };
             self.totals(map.clone()).active_seconds += counted;
+            if let Some(cell) = self.heat_cell(map.as_deref(), next.at) {
+                self.heat[cell].percent += gain;
+                self.heat_seconds(cell, counted);
+            }
             let level = self.level_known.then_some(next.level);
             let line = self.line(map, level);
             line.active_seconds += counted;
@@ -1669,6 +1724,7 @@ impl SessionTracker {
                 self.mesos_gained += delta;
                 self.meso_seconds += seconds;
                 let map = if previous.map == run.map { previous.map } else { None };
+                self.share_heat_mesos(map.as_deref(), delta);
                 let totals = self.totals(map.clone());
                 totals.mesos_gained += delta;
                 totals.meso_seconds += seconds;
@@ -1681,6 +1737,7 @@ impl SessionTracker {
             }
         }
         // The first amount, a change left out, or no change: still a look that ends a stretch.
+        self.heat_since_mesos.clear();
         if self.meso_looks.back().is_none_or(|&(clock, _)| clock < run.clock) {
             self.meso_look(run.clock);
         }
@@ -1751,6 +1808,61 @@ impl SessionTracker {
             Some((_, requirement)) => *requirement = narrowed,
             None => self.requirements.push((level, narrowed)),
         }
+    }
+
+    /// The heat cell the player stands in now on `map`, made when new; `None` with no recent
+    /// position, no map or in a town.
+    fn heat_cell(&mut self, map: Option<&str>, at: f64) -> Option<usize> {
+        let map = map?;
+        let (x, y, seen) = self.position?;
+        if self.town || at - seen > POSITION_STALE {
+            return None;
+        }
+        let cell = |v: f32| ((v.clamp(0.0, 1.0) * f32::from(HEAT_GRID)) as u8).min(HEAT_GRID - 1);
+        let (x, y) = (cell(x), cell(y));
+        let index = self
+            .heat
+            .iter()
+            .position(|c| c.x == x && c.y == y && c.map == map)
+            .unwrap_or_else(|| {
+                self.heat.push(HeatCell {
+                    map: map.to_string(),
+                    x,
+                    y,
+                    ..HeatCell::default()
+                });
+                self.heat.len() - 1
+            });
+        Some(index)
+    }
+
+    fn heat_seconds(&mut self, cell: usize, seconds: f64) {
+        self.heat[cell].seconds += seconds;
+        match self.heat_since_mesos.iter_mut().find(|(c, _)| *c == cell) {
+            Some((_, s)) => *s += seconds,
+            None => self.heat_since_mesos.push((cell, seconds)),
+        }
+    }
+
+    /// Shares a meso gain on `map` out over the cells stood in since the last look, by time.
+    fn share_heat_mesos(&mut self, map: Option<&str>, delta: i64) {
+        let since = std::mem::take(&mut self.heat_since_mesos);
+        let Some(map) = map else { return };
+        let here: Vec<(usize, f64)> = since
+            .into_iter()
+            .filter(|&(c, s)| s > 0.0 && self.heat[c].map == map)
+            .collect();
+        let total: f64 = here.iter().map(|(_, s)| s).sum();
+        let Some(&(most, _)) = here.iter().max_by(|a, b| a.1.total_cmp(&b.1)) else {
+            return;
+        };
+        let mut left = delta;
+        for &(cell, seconds) in &here {
+            let share = (delta as f64 * seconds / total).trunc() as i64;
+            self.heat[cell].mesos += share;
+            left -= share;
+        }
+        self.heat[most].mesos += left;
     }
 
     fn totals(&mut self, map: Option<String>) -> &mut MapTotals {
@@ -1954,6 +2066,7 @@ impl SessionTracker {
             counters,
             rejected: self.rejected,
             loot: self.loot.summary(self.clock, self.config.min_rate_seconds),
+            heat: self.heat.clone(),
         }
     }
 }
@@ -2823,6 +2936,63 @@ mod tests {
                 hunting(from + f64::from(s), *points, kill_exp)
             })
             .collect()
+    }
+
+    #[test]
+    fn heat_cells_hold_the_time_and_gains_where_the_dot_stood() {
+        let config = TrackerConfig {
+            confirmations: 1,
+            ..TrackerConfig::default()
+        };
+        let mut tracker = SessionTracker::new(config);
+        let mut points = 10_000;
+        let mut mesos = 1_000;
+        for (from, spot) in [(0.0, (0.2, 0.5)), (120.0, (0.8, 0.5))] {
+            for mut s in grind(from, 120, 4, 43, &mut points, &[43]) {
+                s.position = Some(spot);
+                if (s.at as u32).is_multiple_of(10) {
+                    mesos += 10;
+                    s.mesos = Some(mesos);
+                }
+                tracker.push(&s);
+            }
+        }
+        let summary = tracker.summary();
+        assert_eq!(summary.heat.len(), 2, "{:?}", summary.heat);
+        let left = summary
+            .heat
+            .iter()
+            .find(|c| c.x == 6)
+            .expect("the left spot");
+        let right = summary
+            .heat
+            .iter()
+            .find(|c| c.x == 25)
+            .expect("the right spot");
+        assert_eq!((left.y, right.y), (16, 16));
+        assert_eq!(left.exp + right.exp, summary.exp_gained);
+        assert_eq!(left.kills + right.kills, summary.kills);
+        assert!(left.seconds > 100.0 && right.seconds > 100.0);
+        assert!((left.seconds + right.seconds - summary.active_seconds).abs() < 1.0);
+        assert_eq!(left.mesos + right.mesos, summary.mesos_gained);
+        assert!(left.mesos > 0 && right.mesos > 0);
+    }
+
+    #[test]
+    fn no_dot_read_no_heat() {
+        let mut tracker = SessionTracker::new(TrackerConfig::default());
+        let mut points = 10_000;
+        let mut seen = grind(0.0, 60, 4, 43, &mut points, &[43]);
+        // One early sighting goes stale: the minimap was closed after it.
+        seen[0].position = Some((0.5, 0.5));
+        for s in &seen {
+            tracker.push(s);
+        }
+        let heat = tracker.summary().heat;
+        assert!(
+            heat.iter().map(|c| c.seconds).sum::<f64>() < 10.0,
+            "{heat:?}"
+        );
     }
 
     #[test]

@@ -95,13 +95,16 @@ export const webBackend: Backend = {
   saveItemPicture: notHere("Saving game pictures"),
   // The worker cuts the map's picture with the shared code; the page shows it as a data address.
   async mapPicture(id) {
-    const cut = await invoke<{ width: number; height: number; points: MapPicture["points"]; jpeg: string } | null>(
-      "map_picture",
-      { id },
-    );
+    const cut = await invoke<{
+      width: number;
+      height: number;
+      points: MapPicture["points"];
+      crop: MapPicture["crop"];
+      jpeg: string;
+    } | null>("map_picture", { id });
     if (!cut) return null;
     setMapView(id, `data:image/jpeg;base64,${cut.jpeg}`);
-    return { width: cut.width, height: cut.height, points: cut.points };
+    return { width: cut.width, height: cut.height, points: cut.points, crop: cut.crop };
   },
   showQuest: (id) => emit("show-quest", id),
   showMonster: (id, text) => emit("show-monster", { id, text }),

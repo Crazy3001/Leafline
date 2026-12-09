@@ -98,6 +98,7 @@ import type {
   SessionSummary,
   SessionTurn,
   SessionTimeline,
+  MapHeat,
   MapNote,
   ShortcutInfo,
   StarterPlan,
@@ -363,6 +364,8 @@ export interface Backend {
   shopPrices(ids: number[]): Promise<[number, number][]>;
   /** How a saved session's rates moved over time. */
   sessionTimeline(id: number): Promise<SessionTimeline>;
+  /** Where on a map (`Street : Name`) the player stood, as hot areas; one character's or, with null, everyone's. */
+  mapHeat(map: string, character: string | null): Promise<MapHeat>;
   /** Opens the desk view on its Training log tab, or brings it forward there. */
   showTraining(): Promise<void>;
   /** Opens the desk view, the panels side by side in a window of its own, or brings it forward. */

@@ -603,6 +603,41 @@ export interface MapPicture {
   width: number;
   height: number;
   points: ViewPoint[];
+  /** The part of the whole picture shown, as fractions: left, top, width, height. */
+  crop?: [number, number, number, number] | null;
+}
+
+/** One cell of heat, on a 32 × 32 grid over the minimap, from 0 to 1 of the busiest. */
+export interface HeatSpot {
+  x: number;
+  y: number;
+  heat: number;
+}
+
+/** One clump of heat: where the player stood, with what they gained there. */
+export interface HotArea {
+  /** Its box and time-weighted middle, as fractions of the minimap picture. */
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+  x: number;
+  y: number;
+  seconds: number;
+  exp: number;
+  kills: number;
+  mesos: number;
+  percent: number;
+  /** Ten minutes or more here, so its rates are shown. */
+  enough: boolean;
+  cells: HeatSpot[];
+}
+
+/** Where on a map the player spent their time, over every saved session. Stays on this PC. */
+export interface MapHeat {
+  map: string;
+  sessions: number;
+  areas: HotArea[];
 }
 
 export interface MapDetails {

@@ -125,6 +125,7 @@ impl UserData {
         tx.execute("UPDATE session_maps SET map = ?2 WHERE map = ?1", params![from, to])?;
         tx.execute("UPDATE session_lines SET map = ?2 WHERE map = ?1", params![from, to])?;
         tx.execute("UPDATE session_points SET map = ?2 WHERE map = ?1", params![from, to])?;
+        tx.execute("UPDATE session_heat SET map = ?2 WHERE map = ?1", params![from, to])?;
         tx.execute("UPDATE map_renames SET name = ?2 WHERE name = ?1", params![from, to])?;
         tx.execute("INSERT OR REPLACE INTO map_renames (read_as, name) VALUES (?1, ?2)", params![from, to])?;
         tx.commit()?;
@@ -143,6 +144,7 @@ impl UserData {
         tx.execute("DELETE FROM session_events WHERE session_id = ?1", [id])?;
         tx.execute("DELETE FROM session_maps WHERE session_id = ?1", [id])?;
         tx.execute("DELETE FROM session_lines WHERE session_id = ?1", [id])?;
+        tx.execute("DELETE FROM session_heat WHERE session_id = ?1", [id])?;
         tx.execute("DELETE FROM sessions WHERE id = ?1", [id])?;
         tx.commit()?;
         Ok(())
@@ -353,6 +355,7 @@ fn write_session(tx: &rusqlite::Transaction, id: i64, session: &SessionSummary, 
         }
     };
     let town = |map: &str| session.lines.iter().any(|l| l.town && l.map.as_deref() == Some(map));
+    super::heat::write_heat(tx, id, &session.heat, &renamed)?;
     for map in session.maps.iter().filter(|m| m.active_seconds > 0.0) {
         let Some(name) = map.map.as_deref().filter(|name| !town(name)) else { continue };
         tx.execute(

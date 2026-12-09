@@ -839,7 +839,7 @@ pub(crate) mod tests {
     #[test]
     fn names_and_places_the_points_on_a_maps_picture() {
         let atlas = world();
-        let view = MapView { left: 100, top: 0, width: 200, height: 100, out_width: 200, out_height: 100 };
+        let view = MapView { left: 100, top: 0, width: 200, height: 100, out_width: 200, out_height: 100, full_width: 0, full_height: 0 };
         let point = |kind, id, name: Option<&str>, x| MapPoint { kind, id, name: name.map(str::to_string), to_portal: None, x, y: 50 };
         let points = [
             point(PointKind::Portal, 3, Some("h_east00"), 300),

@@ -9,6 +9,7 @@ use crate::readers::character::CharacterReading;
 use crate::readers::hud::{HudLayout, HudReading};
 use crate::readers::map::MapReading;
 use crate::readers::mesos::MesoReading;
+use crate::readers::minimap::{self, MinimapDot};
 use crate::readers::quest::QuestReading;
 use crate::readers::questdone::{self, QuestDone};
 use crate::readers::tooltip::ItemTooltip;
@@ -37,6 +38,8 @@ pub struct Analysis {
     /// How many are in the party, the player included; 1 with no party list in view.
     pub party_size: u32,
     pub map: Option<MapReading>,
+    /// Where the player's yellow dot is on the opened-out minimap's picture.
+    pub minimap: Option<MinimapDot>,
     /// The counts on the quick-slot bar, for the potions drunk.
     pub quick_slots: Option<QuickSlots>,
     /// Every line from the whole-frame OCR pass, for the analyze example's debug output.
@@ -158,6 +161,10 @@ fn read(frame: &Frame, ocr: &Ocr, items: bool) -> Result<Analysis> {
     let map = kept(&mut failed, "map name", map::read(frame, ocr)).flatten();
     timed("Map", started);
 
+    let started = Instant::now();
+    let minimap = minimap::read(frame);
+    timed("Minimap dot", started);
+
     Ok(Analysis {
         width: frame.width(),
         height: frame.height(),
@@ -171,6 +178,7 @@ fn read(frame: &Frame, ocr: &Ocr, items: bool) -> Result<Analysis> {
         shop_open,
         party_size,
         map,
+        minimap,
         quick_slots,
         overview,
         timings,

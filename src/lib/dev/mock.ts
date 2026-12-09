@@ -6,6 +6,7 @@ import type { Backend } from "../api";
 import { palette } from "../ui/themes";
 import type {
   WholeQuest,
+  MapHeat,
   Analysis,
   BagCheck,
   WornCheck,
@@ -1139,6 +1140,7 @@ export const mockBackend: Backend = {
     { level: 21, needed: 6_900 },
   ],
   sessionTimeline: async (id) => sampleTimelines.get(id) ?? { points: [], events: [] },
+  mapHeat: async (map) => sampleHeat(map),
   setTyping: async () => {},
   mapNote: async (mapId) => mapNotes.get(mapId) ?? null,
   async setMapNote(mapId, map, note) {
@@ -1980,4 +1982,47 @@ function mockStats(): StatsView {
     ? { ...sheet, accuracy: sheet.accuracy! + add("accuracy"), evasion: sheet.evasion! + add("evasion") }
     : null;
   return { sheet, readAt: Date.now() / 1000 - 260, buffs, base: sheet, buffed, weaponAttack: 49, attackUnscaled: false };
+}
+
+/** Two made-up hot areas on any map: a long stay on the left, a short one on the right. */
+function sampleHeat(map: string): MapHeat {
+  const area = (
+    cx: number,
+    cy: number,
+    w: number,
+    seconds: number,
+    perSecond: number,
+  ) => {
+    const cells: MapHeat["areas"][number]["cells"] = [];
+    for (let x = cx - w; x <= cx + w; x++)
+      for (let y = cy - 1; y <= cy + 1; y++)
+        cells.push({
+          x,
+          y,
+          heat: Math.max(
+            0.15,
+            1 - (Math.abs(x - cx) + Math.abs(y - cy)) / (w + 2),
+          ),
+        });
+    return {
+      left: (cx - w) / 32,
+      top: (cy - 1) / 32,
+      right: (cx + w + 1) / 32,
+      bottom: (cy + 2) / 32,
+      x: (cx + 0.5) / 32,
+      y: (cy + 0.5) / 32,
+      seconds,
+      exp: Math.round(seconds * perSecond),
+      kills: Math.round(seconds / 6),
+      mesos: Math.round(seconds * 2.4),
+      percent: seconds / 90,
+      enough: seconds >= 600,
+      cells,
+    };
+  };
+  return {
+    map,
+    sessions: 3,
+    areas: [area(9, 20, 3, 2400, 14), area(24, 11, 1, 260, 9)],
+  };
 }
