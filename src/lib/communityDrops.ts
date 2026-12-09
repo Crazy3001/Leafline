@@ -63,6 +63,21 @@ export interface MapSessionMap {
   kills: number;
   items: MapSessionItem[];
   rates?: RateStretch[];
+  /** Where on the map the time went: seconds per square of a 64 × 64 grid over the minimap. */
+  heat?: HeatSquare[];
+}
+
+/** Seconds the player's minimap dot spent in one square, added up over the session: no path, no times. */
+export interface HeatSquare {
+  x: number;
+  y: number;
+  seconds: number;
+}
+
+/** Where players train on a map, from 3 or more reporters: [x, y, heat 0–1 of the busiest]. */
+export interface CommunityHeat {
+  reporters: number;
+  squares: [number, number, number][];
 }
 
 /** One play session, sent once when it ends. Repeats of the same sessionId count once. */
@@ -144,6 +159,7 @@ export interface MapTotals extends PublishedHeader {
   kills?: number;
   items: MapItemTotal[];
   rates?: BandRates[];
+  heat?: CommunityHeat;
 }
 
 export interface MonsterTotals extends PublishedHeader {

@@ -5,7 +5,8 @@
 // carries is listed, field by field, in communityWording.ts, which the toggle, the offer and the
 // Privacy page all show: map, items and counts from pickups made soon after a kill on that map
 // (LootSummary.afterKill), kills, and per map the training rates (active minutes, EXP from kills,
-// mesos, solo or party, a 5-level band, the job branch), plus session length and client version.
+// mesos, solo or party, a 5-level band, the job branch) and where on the map the time went (seconds
+// per minimap square, added up: no path, no times), plus session length and client version.
 // Never the character name, exact level, chat, pictures or the time of day. A session under 10
 // active minutes is never sent (training.ts longEnough).
 //
@@ -39,6 +40,7 @@ import {
   type MapTotals,
   type MonsterReport,
   type RateStretch,
+  type HeatSquare,
   type MonsterTotals,
   type Sender,
 } from "$lib/communityDrops";
@@ -63,6 +65,7 @@ interface PendingMap {
   kills: number;
   items: { itemId: number; count: number }[];
   rates: RateStretch[];
+  heat?: HeatSquare[];
 }
 
 /** The session in progress, as it would be sent if it ended now. */
@@ -337,7 +340,30 @@ export function shareable(session: SessionSummary): PendingMap[] {
     if (!fine) map.items = [];
   }
   for (const [label, rates] of rateStretches(session)) mapFor(label).rates = rates;
-  return [...maps.values()].filter((m) => m.items.length || m.rates.length).slice(0, 40);
+  const kept = [...maps.values()].filter((m) => m.items.length || m.rates.length).slice(0, 40);
+  for (const map of kept) {
+    const heat = heatSquares(session, map.label);
+    if (heat.length) map.heat = heat;
+  }
+  return kept;
+}
+
+/** Most squares sent for one map; the busiest are kept. */
+const HEAT_SQUARES_MAX = 1024;
+
+/**
+ * Where on one map the session's time went, in whole seconds per square. Rounded down, and
+ * scaled to fit the session's active time, so the server never sees more time than was played.
+ */
+function heatSquares(session: SessionSummary, label: string): HeatSquare[] {
+  const cells = (session.heat ?? []).filter((c) => c.map === label && c.seconds >= 1 && c.x < 64 && c.y < 64);
+  const total = cells.reduce((sum, c) => sum + c.seconds, 0);
+  const fit = total > session.activeSeconds && total > 0 ? session.activeSeconds / total : 1;
+  return cells
+    .map((c) => ({ x: c.x, y: c.y, seconds: Math.min(86_400, Math.floor(c.seconds * fit)) }))
+    .filter((c) => c.seconds > 0)
+    .sort((a, b) => b.seconds - a.seconds)
+    .slice(0, HEAT_SQUARES_MAX);
 }
 
 /** The first level of the 5-level band a level is in: 1 (levels 1–4), 5, 10, 15, … */
@@ -478,7 +504,7 @@ async function toBatch(pending: Pending): Promise<MapSessionBatch | null> {
     if (!found || found.score < 0.85) continue;
     const mapId = found.card.map.id;
     if (maps.some((m) => m.mapId === mapId)) continue;
-    maps.push({ mapId, kills: map.kills, items: map.items, ...(map.rates?.length ? { rates: map.rates } : {}) });
+    maps.push({ mapId, kills: map.kills, items: map.items, ...(map.rates?.length ? { rates: map.rates } : {}), ...(map.heat?.length ? { heat: map.heat } : {}) });
   }
   if (!maps.length) return null;
   const version = await backend.version().catch(() => "");

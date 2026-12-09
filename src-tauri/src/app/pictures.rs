@@ -50,6 +50,9 @@ pub struct MapPicture {
     pub points: Vec<ViewPoint>,
     /// The part of the whole picture shown, as fractions: left, top, width, height.
     pub crop: Option<[f64; 4]>,
+    /// The shown part's width in the picture's own pixels (one game pixel each), before it was
+    /// made smaller: sizes a monster as the picture draws it.
+    pub native_width: u32,
 }
 
 /// Cuts a map's picture down (downloading it the first time) and says where its points fall.
@@ -77,7 +80,7 @@ pub async fn map_picture(app: AppHandle, id: u32) -> Result<Option<MapPicture>> 
             Some(atlas) => atlas.view_points(id, &data.map_points(id)?, &view),
             None => Vec::new(),
         };
-        Ok(Some(MapPicture { width: view.out_width, height: view.out_height, points, crop: view.crop() }))
+        Ok(Some(MapPicture { width: view.out_width, height: view.out_height, points, crop: view.crop(), native_width: view.width }))
     })
     .await
     .map_err(|err| Error::Invalid(err.to_string()))?

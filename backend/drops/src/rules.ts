@@ -84,6 +84,73 @@ export interface MapPart {
   items: { itemId: number; count: number }[];
   /** Training rates on this map; older clients send none. */
   rates?: RateStretch[];
+  /** Where on the map the time went; older clients send none. */
+  heat?: HeatSquare[];
+}
+
+/**
+ * Where on a map a session's time went: the seconds the player's minimap dot spent in one square
+ * of a 64 × 64 grid over the minimap. Totals only: no path and no times of day.
+ */
+export interface HeatSquare {
+  x: number;
+  y: number;
+  seconds: number;
+}
+
+/** Squares across and down the minimap. */
+export const HEAT_GRID = 64;
+
+/** Whether one map's heat fits the session: no more time in the squares than was played. */
+export function checkHeat(part: MapPart, seconds: number): Verdict {
+  const total = (part.heat ?? []).reduce((sum, s) => sum + s.seconds, 0);
+  if (total > seconds + 60) return { ok: false, reason: 'more time on the map than the session' };
+  return { ok: true };
+}
+
+/** One reporter's heat on one map, over their counted sessions there, by square ("x,y"). */
+export interface ReporterHeat {
+  reporter: string;
+  squares: Map<string, number>;
+}
+
+export interface CommunityHeat {
+  reporters: number;
+  /** [x, y, heat]: heat from 0 to 1 of the busiest square, to two places. */
+  squares: [number, number, number][];
+}
+
+/**
+ * Where players train on a map. Each reporter's time is turned into shares of their own time
+ * there first, so one player's long sessions can't paint the map alone; shares are then added up
+ * by trust weight. Shown only once RATES_SHOW_REPORTERS different reporters have heat here, and
+ * squares fewer than two reporters stood in are left out.
+ */
+export function communityHeat(list: ReporterHeat[], weights: Map<string, number>): CommunityHeat | null {
+  const counted = list.filter((r) => (weights.get(r.reporter) ?? 0) > 0 && r.squares.size > 0);
+  if (new Set(counted.map((r) => r.reporter)).size < RATES_SHOW_REPORTERS) return null;
+  const sum = new Map<string, number>();
+  const who = new Map<string, number>();
+  for (const r of counted) {
+    const total = [...r.squares.values()].reduce((a, b) => a + b, 0);
+    if (total <= 0) continue;
+    const weight = weights.get(r.reporter) ?? 0;
+    for (const [key, seconds] of r.squares) {
+      sum.set(key, (sum.get(key) ?? 0) + (weight * seconds) / total);
+      who.set(key, (who.get(key) ?? 0) + 1);
+    }
+  }
+  const kept = [...sum].filter(([key]) => (who.get(key) ?? 0) >= 2);
+  const busiest = kept.reduce((max, [, v]) => Math.max(max, v), 0);
+  if (busiest <= 0) return null;
+  const squares = kept
+    .map(([key, v]) => {
+      const [x, y] = key.split(',').map(Number);
+      return [x, y, Math.round((v / busiest) * 100) / 100] as [number, number, number];
+    })
+    .filter(([, , h]) => h >= 0.01)
+    .sort((a, b) => a[1] - b[1] || a[0] - b[0]);
+  return { reporters: new Set(counted.map((r) => r.reporter)).size, squares };
 }
 
 export type Verdict = { ok: true } | { ok: false; reason: string };
@@ -144,6 +211,8 @@ export function checkSession(seconds: number, parts: MapPart[], bestExp: Map<num
     if (!verdict.ok) return verdict;
     const rates = checkRates(part, seconds, bestExp.get(part.mapId) ?? null);
     if (!rates.ok) return rates;
+    const heat = checkHeat(part, seconds);
+    if (!heat.ok) return heat;
   }
   return { ok: true };
 }

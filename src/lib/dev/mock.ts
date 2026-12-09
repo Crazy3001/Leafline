@@ -1986,31 +1986,21 @@ function mockStats(): StatsView {
 
 /** Two made-up hot areas on any map: a long stay on the left, a short one on the right. */
 function sampleHeat(map: string): MapHeat {
-  const area = (
-    cx: number,
-    cy: number,
-    w: number,
-    seconds: number,
-    perSecond: number,
-  ) => {
-    const cells: MapHeat["areas"][number]["cells"] = [];
+  // On the 64-across grid: a long stay on one platform, a shorter one on the platform above, and
+  // a few passing cells between them, as a rope climbed now and then leaves.
+  type Area = MapHeat["areas"][number];
+  const G = 64;
+  const area = (cx: number, cy: number, w: number, seconds: number, perSecond: number): Area => {
+    const cells: Area["cells"] = [];
     for (let x = cx - w; x <= cx + w; x++)
-      for (let y = cy - 1; y <= cy + 1; y++)
-        cells.push({
-          x,
-          y,
-          heat: Math.max(
-            0.15,
-            1 - (Math.abs(x - cx) + Math.abs(y - cy)) / (w + 2),
-          ),
-        });
+      for (let y = cy - 1; y <= cy; y++) cells.push({ x, y, heat: Math.max(0.08, 1 - Math.abs(x - cx) / (w + 1)) * (y === cy ? 1 : 0.5) * (seconds / 2400) });
     return {
-      left: (cx - w) / 32,
-      top: (cy - 1) / 32,
-      right: (cx + w + 1) / 32,
-      bottom: (cy + 2) / 32,
-      x: (cx + 0.5) / 32,
-      y: (cy + 0.5) / 32,
+      left: (cx - w) / G,
+      top: (cy - 1) / G,
+      right: (cx + w + 1) / G,
+      bottom: (cy + 1) / G,
+      x: (cx + 0.5) / G,
+      y: (cy + 0.5) / G,
       seconds,
       exp: Math.round(seconds * perSecond),
       kills: Math.round(seconds / 6),
@@ -2020,9 +2010,26 @@ function sampleHeat(map: string): MapHeat {
       cells,
     };
   };
+  const areas = [area(18, 41, 6, 2400, 14), area(48, 23, 4, 1500, 11), area(34, 12, 1, 260, 9)];
+  const passing = [33, 34, 35, 36, 37, 38].map((y) => ({ x: 30, y, heat: 0.02 }));
+  const sum = (f: (a: Area) => number) => areas.reduce((n, a) => n + f(a), 0);
   return {
     map,
     sessions: 3,
-    areas: [area(9, 20, 3, 2400, 14), area(24, 11, 1, 260, 9)],
+    areas,
+    whole: {
+      ...areas[0],
+      left: 0,
+      top: 0,
+      right: 1,
+      bottom: 1,
+      seconds: sum((a) => a.seconds) + 30,
+      exp: sum((a) => a.exp),
+      kills: sum((a) => a.kills),
+      mesos: sum((a) => a.mesos),
+      percent: sum((a) => a.percent),
+      enough: true,
+      cells: [...areas.flatMap((a) => a.cells), ...passing],
+    },
   };
 }
