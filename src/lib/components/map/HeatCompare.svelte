@@ -1,51 +1,95 @@
 <script lang="ts">
-  // Comparing where the player trained on a map: the whole map and each zone (a separate hot area
-  // on the picture) as buttons, and the picked ones side by side with their time and rates. Two
-  // or more zones picked add a row for them together. Rates wait for 10 minutes, as everywhere.
+  // Comparing where the player trained on a map: the whole map, their kept spots and each zone (a
+  // separate hot area on the picture) as buttons, and the picked ones side by side with their time
+  // and rates. Two or more picked add a row for them together, and can be kept as one named spot,
+  // for a loop between platforms. A kept spot can be renamed or split back. Rates wait for 10
+  // minutes, as everywhere.
   import { formatCompact, formatSpan } from "$lib/format";
+  import { freshName, keepSpot, renameSpot, splitSpot, together, type HeatUnit } from "$lib/heatSpots.svelte";
   import { tip } from "$lib/tip.svelte";
   import type { HotArea, MapHeat } from "$lib/types";
 
   let {
     heat,
+    map,
+    units,
     picked = [],
     whole = false,
     onpick,
     onwhole,
     onclear,
+    onkept,
   }: {
     heat: MapHeat;
-    picked?: number[];
+    /** The map's label, where spots are kept. */
+    map: string;
+    units: HeatUnit[];
+    picked?: string[];
     /** The whole map is in the comparison. */
     whole?: boolean;
-    onpick?: (index: number) => void;
+    onpick?: (key: string) => void;
     onwhole?: () => void;
     onclear?: () => void;
+    /** Spots changed: what to pick now. */
+    onkept?: (picked: string[]) => void;
   } = $props();
 
-  /** The zones offered: the busiest few, as a long tail of tiny ones helps nobody. */
+  /** The zones offered: the busiest few, as a long tail of tiny ones helps nobody. Spots always show. */
   const SHOWN = 8;
   const ENOUGH = 600;
 
   type Row = { key: string; name: string; area: Pick<HotArea, "seconds" | "exp" | "kills" | "mesos" | "percent">; note?: string };
 
-  function sum(areas: HotArea[]): Row["area"] {
-    const add = (f: (a: HotArea) => number) => areas.reduce((n, a) => n + f(a), 0);
-    return { seconds: add((a) => a.seconds), exp: add((a) => a.exp), kills: add((a) => a.kills), mesos: add((a) => a.mesos), percent: add((a) => a.percent) };
-  }
+  const offered = $derived([...units.filter((u) => u.spot), ...units.filter((u) => !u.spot).slice(0, SHOWN)]);
+  const chosen = $derived(units.filter((u) => picked.includes(u.key)));
+  /** The one kept spot picked alone, which can be renamed or split. */
+  const lone = $derived(chosen.length === 1 && chosen[0].spot ? chosen[0] : null);
 
   const rows = $derived.by(() => {
     const out: Row[] = [];
     if (whole && heat.whole) out.push({ key: "whole", name: "Whole map", area: heat.whole, note: "Every spot, walking between included" });
-    for (const i of [...picked].sort((a, b) => a - b)) {
-      const area = heat.areas[i];
-      if (area) out.push({ key: `zone${i}`, name: `Zone ${i + 1}`, area });
-    }
-    if (picked.length >= 2) {
-      out.push({ key: "together", name: "Picked zones together", area: sum(picked.map((i) => heat.areas[i]).filter(Boolean)) });
-    }
+    for (const u of chosen) out.push({ key: u.key, name: u.name, area: u.area });
+    if (chosen.length >= 2) out.push({ key: "together", name: "Picked together", area: together(chosen.map((u) => u.area)) });
     return out;
   });
+
+  // Naming: a new spot from what is picked, or a new name for a kept one.
+  let naming = $state<"keep" | "rename" | null>(null);
+  let name = $state("");
+  let field = $state<HTMLInputElement | null>(null);
+  $effect(() => {
+    if (naming) field?.select();
+  });
+  $effect(() => {
+    // A change of pick or map ends any naming.
+    void picked;
+    void map;
+    naming = null;
+  });
+  const startKeep = () => {
+    name = freshName(map);
+    naming = "keep";
+  };
+  const startRename = () => {
+    name = lone?.name ?? "";
+    naming = "rename";
+  };
+  function finish() {
+    if (naming === "keep") {
+      const key = keepSpot(map, name, chosen);
+      naming = null;
+      onkept?.([key]);
+    } else if (naming === "rename" && lone?.spot) {
+      renameSpot(map, lone.spot.id, name);
+      naming = null;
+    }
+  }
+  function split() {
+    if (!lone?.spot) return;
+    const zones = lone.members;
+    splitSpot(map, lone.spot.id);
+    onkept?.(zones.map((i) => `zone:${i}`));
+  }
 
   /** One rate's cell: per hour (or per minute for kills), or a dash before 10 minutes. */
   const rate = (value: number, area: Row["area"], per: number) => (area.seconds >= ENOUGH && value > 0 ? (value * per) / area.seconds : null);
@@ -59,20 +103,50 @@
     {#if heat.whole}
       <button class="pick" class:on={whole} aria-pressed={whole} onclick={onwhole}>Whole map · {formatSpan(heat.whole.seconds)}</button>
     {/if}
-    {#each heat.areas.slice(0, SHOWN) as area, i (i)}
+    {#each offered as unit (unit.key)}
       <button
-        class="pick zone"
-        class:on={picked.includes(i)}
-        class:short={!area.enough}
-        aria-pressed={picked.includes(i)}
-        use:tip={area.enough ? "Click to compare this zone" : "Under 10 minutes here: no rates yet"}
-        onclick={() => onpick?.(i)}><b class="tabular">{i + 1}</b> {formatSpan(area.seconds)}</button
+        class="pick"
+        class:kept={unit.spot}
+        class:on={picked.includes(unit.key)}
+        class:short={!unit.area.enough}
+        aria-pressed={picked.includes(unit.key)}
+        use:tip={!unit.area.enough ? "Under 10 minutes here: no rates yet" : unit.spot ? "Click to compare your spot" : "Click to compare this zone"}
+        onclick={() => onpick?.(unit.key)}
+        >{#if unit.spot}{unit.name}{:else}<b class="tabular">{unit.zone}</b>{/if} {formatSpan(unit.area.seconds)}</button
       >
     {/each}
     {#if rows.length}
       <button class="clear" onclick={onclear}>Clear</button>
     {/if}
   </div>
+
+  {#if naming}
+    <form
+      class="naming"
+      onsubmit={(e) => {
+        e.preventDefault();
+        finish();
+      }}
+    >
+      <label for="spot-name">{naming === "keep" ? "Name this spot" : "New name"}</label>
+      <input id="spot-name" bind:this={field} bind:value={name} maxlength="40" autocomplete="off" onkeydown={(e) => e.key === "Escape" && (naming = null)} />
+      <button type="submit" class="act main">{naming === "keep" ? "Keep" : "Rename"}</button>
+      <button type="button" class="act" onclick={() => (naming = null)}>Cancel</button>
+    </form>
+  {:else if lone}
+    <div class="acts">
+      <button class="act" onclick={startRename}>Rename</button>
+      <button class="act" use:tip={"Show its zones on their own again"} onclick={split}>Split apart</button>
+    </div>
+  {:else if chosen.length}
+    <div class="acts">
+      <button
+        class="act main"
+        use:tip={chosen.length >= 2 ? "Keep these as one training spot, for a loop between platforms: its time and rates add up from every session" : "Keep this zone as a named training spot"}
+        onclick={startKeep}>{chosen.length >= 2 ? "Keep as one spot" : "Name this spot"}</button
+      >
+    </div>
+  {/if}
 
   {#if rows.length}
     <table class="tabular">
@@ -105,7 +179,7 @@
       <p class="note">— under 10 minutes there: not enough time for a rate.</p>
     {/if}
   {:else}
-    <p class="note">Pick the whole map or one or more zones, here or on the picture, to see their rates side by side.</p>
+    <p class="note">Pick the whole map, a spot or zones, here or on the picture, to see their rates side by side. Zones you loop between can be kept as one spot.</p>
   {/if}
 </div>
 
@@ -149,6 +223,53 @@
   }
   .pick b {
     color: #ff7a45;
+  }
+  .pick.kept {
+    border-style: dashed;
+    border-color: color-mix(in srgb, #ffd27a 70%, var(--border));
+  }
+  .pick.kept.on {
+    border-style: solid;
+    border-color: #ff5a2a;
+  }
+  .acts,
+  .naming {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .naming label {
+    color: var(--muted);
+  }
+  .naming input {
+    width: 14em;
+    padding: 2px 8px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface, transparent);
+    color: var(--text);
+    font: inherit;
+  }
+  .naming input:focus {
+    border-color: #ff5a2a;
+    outline: none;
+  }
+  .act {
+    padding: 2px 10px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    cursor: pointer;
+  }
+  .act:hover {
+    border-color: color-mix(in srgb, #ff5a2a 60%, var(--border));
+  }
+  .act.main {
+    border-color: #ff5a2a;
+    background: color-mix(in srgb, #ff5a2a 22%, transparent);
   }
   .clear {
     color: var(--muted);

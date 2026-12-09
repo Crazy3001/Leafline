@@ -3,15 +3,18 @@
   // drawn on the map's picture as soft spots about the size of the player, light orange
   // where they spent a little time and bright red where they spent a lot. Each separate hot area
   // (a zone) can be pointed at for its rates and clicked to pick it for comparing; while some are
-  // picked, the rest of the heat fades. Kept in squares of the game's own pixels, so it lines up
+  // picked, the rest of the heat fades. A training spot the player kept (several zones as one) has
+  // one named outline around all its zones. Kept in squares of the game's own pixels, so it lines up
   // with the picture on every map. Read from the player's own screen; it stays on their PC.
   import { formatCompact, formatSpan } from "$lib/format";
   import { tip } from "$lib/tip.svelte";
+  import type { HeatUnit } from "$lib/heatSpots.svelte";
   import type { HeatSpot, HotArea, MapHeat } from "$lib/types";
 
   let {
     heat,
     frame,
+    units = [],
     picked = [],
     onpick,
     players = false,
@@ -19,10 +22,12 @@
     heat: MapHeat;
     /** The picture's shown part in game pixels: left, top, width, height. */
     frame: [number, number, number, number];
-    /** The zones picked for comparing, by their place in `heat.areas`. */
-    picked?: number[];
-    /** A zone was clicked: pick it, or put it back. */
-    onpick?: (index: number) => void;
+    /** What can be picked: the player's spots and the zones in none. */
+    units?: HeatUnit[];
+    /** The spots and zones picked for comparing, by key. */
+    picked?: string[];
+    /** A spot or zone was clicked: pick it, or put it back. */
+    onpick?: (key: string) => void;
     /** Everyone's shared heat rather than the player's own: drawn in cool blues, with no zones. */
     players?: boolean;
   } = $props();
@@ -38,12 +43,14 @@
 
   /** Every cell with time: the whole map's, or the zones' alone from a backend without it. */
   const spots = $derived<HeatSpot[]>(heat.whole?.cells ?? heat.areas.flatMap((a) => a.cells));
-  /** Which zone each cell is in, by "x,y". */
-  const zoneOf = $derived(new Map(heat.areas.flatMap((a, i) => a.cells.map((c) => [`${c.x},${c.y}`, i] as const))));
+  /** Which spot or zone each cell is in, by "x,y". */
+  const unitOf = $derived(new Map(units.flatMap((u) => u.members.flatMap((i) => heat.areas[i]?.cells.map((c) => [`${c.x},${c.y}`, u.key] as const) ?? []))));
   const isPicked = (cell: HeatSpot) => {
-    const zone = zoneOf.get(`${cell.x},${cell.y}`);
-    return zone != null && picked.includes(zone);
+    const unit = unitOf.get(`${cell.x},${cell.y}`);
+    return unit != null && picked.includes(unit);
   };
+  /** A box a little bigger than its zones, so a spot's outline sits around theirs. */
+  const PAD = 10;
 
   /**
    * Light orange to bright red. The square root lifts the middle, so a platform used for twenty
@@ -71,28 +78,32 @@
     ></span>
   {/each}
 </div>
-{#each players ? [] : heat.areas as area, i (i)}
-  {@const at = picked.indexOf(i)}
+{#each players ? [] : units as unit (unit.key)}
+  {@const area = unit.area}
+  {@const on = picked.includes(unit.key)}
+  {@const pad = unit.spot ? PAD : 0}
   <button
     class="area"
+    class:spot-box={unit.spot}
     class:short={!area.enough}
-    class:picked={at >= 0}
-    aria-pressed={at >= 0}
-    aria-label="Zone {i + 1}, where you trained {formatSpan(area.seconds)}{at >= 0 ? ', picked to compare' : ''}"
-    style:left="{ax(area.left) * 100}%"
-    style:top="{ay(area.top) * 100}%"
-    style:width="{((area.right - area.left) / frameWidth) * 100}%"
-    style:height="{((area.bottom - area.top) / frameHeight) * 100}%"
+    class:picked={on}
+    aria-pressed={on}
+    aria-label="{unit.name}, where you trained {formatSpan(area.seconds)}{on ? ', picked to compare' : ''}"
+    style:left="{ax(area.left - pad) * 100}%"
+    style:top="{ay(area.top - pad) * 100}%"
+    style:width="{((area.right - area.left + 2 * pad) / frameWidth) * 100}%"
+    style:height="{((area.bottom - area.top + 2 * pad) / frameHeight) * 100}%"
     use:tip={areaTip}
     onclick={(e) => {
       e.stopPropagation();
-      onpick?.(i);
+      onpick?.(unit.key);
     }}
   >
-    {#if at >= 0}<span class="badge tabular">{i + 1}</span>{/if}
+    {#if unit.spot}<span class="name">{unit.name}</span>{:else if on}<span class="badge tabular">{unit.zone}</span>{/if}
   </button>
   {#snippet areaTip()}
-    <span class="tip-title">Zone {i + 1} · {formatSpan(area.seconds)}</span>
+    <span class="tip-title">{unit.name} · {formatSpan(area.seconds)}</span>
+    {#if unit.spot}<span class="tip-sub">Your spot: {unit.members.length === 1 ? "one zone" : `${unit.members.length} zones together`}</span>{/if}
     {#if area.enough}
       <span class="tip-stats tabular">
         {#if area.exp > 0}<span><b>EXP</b> {formatCompact(perHour(area.exp, area))}/hr</span>{:else if area.percent > 0}<span
@@ -104,7 +115,7 @@
     {:else}
       <span class="tip-sub">Not enough time here yet for rates: they show after 10 minutes.</span>
     {/if}
-    <span class="tip-sub">{at >= 0 ? "Click to take it out of the comparison" : "Click to compare it"} · from your minimap, stays on this PC</span>
+    <span class="tip-sub">{on ? "Click to take it out of the comparison" : "Click to compare it"} · from your minimap, stays on this PC</span>
   {/snippet}
 {/each}
 
@@ -147,6 +158,38 @@
   .area.picked {
     border: 1.5px solid #ff5a2a;
     box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55);
+  }
+  /* A kept spot: always outlined and named, as the player made it; it lies under the zones' own boxes. */
+  .area.spot-box {
+    z-index: 0;
+    border: 1.5px dashed color-mix(in srgb, #ffd27a 75%, transparent);
+    border-radius: 8px;
+  }
+  .area.spot-box:hover {
+    border-color: #ffd27a;
+  }
+  .area.spot-box.picked {
+    border: 2px solid #ff5a2a;
+  }
+  .name {
+    position: absolute;
+    bottom: calc(100% + 2px);
+    left: 4px;
+    max-width: 16em;
+    overflow: hidden;
+    padding: 0 6px;
+    border-radius: 8px;
+    background: rgba(20, 16, 12, 0.78);
+    color: #ffe2a8;
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 16px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .picked .name {
+    background: #ff5a2a;
+    color: #fff;
   }
   .area:focus-visible {
     outline: 2px solid var(--accent);

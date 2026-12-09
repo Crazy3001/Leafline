@@ -26,6 +26,7 @@
   import { mapLabel } from "$lib/format";
   import { mapTotals } from "$lib/communityShare.svelte";
   import HeatCompare from "./HeatCompare.svelte";
+  import { growSpots, heatUnits } from "$lib/heatSpots.svelte";
   import MapHeatLayer from "./MapHeatLayer.svelte";
   import { formatNumber } from "$lib/format";
   import { questNpcs, watchNextUp, type QuestNpcPart } from "$lib/nextup.svelte";
@@ -88,10 +89,14 @@
   watchHistory();
   let heat = $state<MapHeat | null>(null);
   let showHeat = $state(true);
-  /** Zones picked to compare, by their place in the heat's areas, and whether the whole map is. */
-  let picked = $state<number[]>([]);
+  /** Spots and zones picked to compare, by key, and whether the whole map is. */
+  let picked = $state<string[]>([]);
   let wholePicked = $state(false);
-  const pick = (i: number) => (picked = picked.includes(i) ? picked.filter((p) => p !== i) : [...picked, i]);
+  const pick = (key: string) => (picked = picked.includes(key) ? picked.filter((p) => p !== key) : [...picked, key]);
+  /** The player's kept spots with time here, then the zones in none. */
+  const heatMap = $derived(map ? mapLabel(map) : "");
+  const units = $derived(heat && heatMap ? heatUnits(heatMap, heat) : []);
+  $effect(() => growSpots(units));
   let showSpawns = $state(true);
 
   // Where everyone who shares trains here, from the community totals (3 or more players). Off until
@@ -364,7 +369,7 @@
         onerror={() => (failed = true)}
       />
       {#if loaded && heat && frame && showHeat}
-        <MapHeatLayer {heat} {frame} {picked} onpick={pick} />
+        <MapHeatLayer {heat} {frame} {units} {picked} onpick={pick} />
       {:else if loaded && playersHeat && frame && showPlayers}
         <MapHeatLayer heat={playersHeat} {frame} players />
       {/if}
@@ -550,8 +555,11 @@
   {#if heat && frame && showHeat}
     <HeatCompare
       {heat}
+      map={heatMap}
+      {units}
       {picked}
       whole={wholePicked}
+      onkept={(keys) => (picked = keys)}
       onpick={pick}
       onwhole={() => (wholePicked = !wholePicked)}
       onclear={() => {
