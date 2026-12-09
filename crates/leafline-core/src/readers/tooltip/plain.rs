@@ -182,41 +182,67 @@ fn bullet_extent(frame: &Frame, core: Rect) -> (Rect, f32) {
 
 /// Connected patches of pixels that `matches`, as their bounding box and pixel count. Only small
 /// patches are kept: big ones can't be a bullet and would only cost time.
+///
+/// This runs on every look, so it is kept cheap: a patch is looked for on every other row only
+/// (a bullet's patch is several rows tall, so it always shows on one), then followed pixel by
+/// pixel in full; and the marks of where it has been are kept between calls and wiped only where
+/// they were set, not made afresh for the whole picture each time.
 fn blobs(frame: &Frame, matches: fn(&Rgba<u8>) -> bool) -> Vec<(Rect, f32)> {
     const MAX_PIXELS: usize = 400;
-    let (width, height) = (frame.width(), frame.height());
-    let mut seen = vec![false; (width * height) as usize];
-    let mut found = Vec::new();
-    for y in 0..height {
-        for x in 0..width {
-            let i = (y * width + x) as usize;
-            if seen[i] || !matches(frame.get_pixel(x, y)) {
-                continue;
-            }
-            seen[i] = true;
-            let mut stack = vec![(x, y)];
-            let (mut left, mut top, mut right, mut bottom, mut count) = (x, y, x, y, 0usize);
-            while let Some((px, py)) = stack.pop() {
-                count += 1;
-                (left, top, right, bottom) = (left.min(px), top.min(py), right.max(px), bottom.max(py));
-                for (nx, ny) in [(px.wrapping_sub(1), py), (px + 1, py), (px, py.wrapping_sub(1)), (px, py + 1)] {
-                    if nx >= width || ny >= height {
-                        continue;
-                    }
-                    let j = (ny * width + nx) as usize;
-                    if !seen[j] && matches(frame.get_pixel(nx, ny)) {
-                        seen[j] = true;
-                        stack.push((nx, ny));
+    const ROW_STEP: usize = 2;
+    thread_local! {
+        static SEEN: std::cell::RefCell<Vec<bool>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+    let (width, height) = (frame.width() as usize, frame.height() as usize);
+    let raw: &[u8] = frame.as_raw();
+    let at = |i: usize| Rgba([raw[4 * i], raw[4 * i + 1], raw[4 * i + 2], raw[4 * i + 3]]);
+    SEEN.with_borrow_mut(|seen| {
+        if seen.len() < width * height {
+            *seen = vec![false; width * height];
+        }
+        let mut marked: Vec<usize> = Vec::new();
+        let mut found = Vec::new();
+        let mut stack: Vec<usize> = Vec::new();
+        for y in (0..height).step_by(ROW_STEP) {
+            let row = y * width;
+            for i in row..row + width {
+                if seen[i] || !matches(&at(i)) {
+                    continue;
+                }
+                seen[i] = true;
+                marked.push(i);
+                stack.push(i);
+                let (x, y) = (i % width, y);
+                let (mut left, mut top, mut right, mut bottom, mut count) = (x, y, x, y, 0usize);
+                while let Some(p) = stack.pop() {
+                    let (px, py) = (p % width, p / width);
+                    count += 1;
+                    (left, top, right, bottom) = (left.min(px), top.min(py), right.max(px), bottom.max(py));
+                    let next = [
+                        (px > 0).then(|| p - 1),
+                        (px + 1 < width).then(|| p + 1),
+                        (py > 0).then(|| p - width),
+                        (py + 1 < height).then(|| p + width),
+                    ];
+                    for j in next.into_iter().flatten() {
+                        if !seen[j] && matches(&at(j)) {
+                            seen[j] = true;
+                            marked.push(j);
+                            stack.push(j);
+                        }
                     }
                 }
-            }
-            if count <= MAX_PIXELS {
-                let rect = Rect::new(left as f32, top as f32, (right - left + 1) as f32, (bottom - top + 1) as f32);
-                found.push((rect, count as f32));
+                if count <= MAX_PIXELS {
+                    let rect = Rect::new(left as f32, top as f32, (right - left + 1) as f32, (bottom - top + 1) as f32);
+                    found.push((rect, count as f32));
+                }
             }
         }
-    }
-    found
+        for i in marked {
+            seen[i] = false;
+        }
+        found
+    })
 }
 
 fn read(frame: &Frame, name: &Line, ocr: &Ocr) -> Result<ItemTooltip> {

@@ -10,7 +10,7 @@ import init, * as built from "../capture/wasm/leafline_capture.js";
 
 import type { WindowViews } from "../readNotes.svelte";
 import type { Analysis, BagSlotRead, ItemTooltip, SessionSummary, Sight } from "../types";
-import { followTrack, frameRgba, type FrameMessage } from "./capture";
+import { followTrack, frameRgbaQuick, type FrameMessage } from "./capture";
 
 interface Live {
   read(rgba: Uint8Array, width: number, height: number, at: number): string;
@@ -249,7 +249,7 @@ async function handle(frame: VideoFrame) {
     // TypeScript's DOM types lack the HDR values the WebCodecs spec gives.
     const transfer = frame.colorSpace?.transfer as string | null | undefined;
     hdrFrames = transfer === "pq" || transfer === "hlg";
-    const { data, width, height } = frameRgba(frame);
+    const { data, width, height } = await frameRgbaQuick(frame);
     frame.close();
     if (!full) {
       begin("a look", width, height);
