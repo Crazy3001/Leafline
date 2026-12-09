@@ -232,3 +232,63 @@ export function frameRgba(frame: VideoFrame): { data: Uint8Array; width: number;
   const image = context!.getImageData(0, 0, width, height);
   return { data: new Uint8Array(image.data.buffer), width, height };
 }
+
+/** Formats whose bytes are already the picture's colours, only perhaps in another order. */
+const PLAIN_FORMATS = new Set(["RGBA", "RGBX", "BGRA", "BGRX"]);
+/** Milliseconds each way took, over the first frames, while it isn't known which is quicker. */
+const TRIALS = 6;
+const copyTimes: number[] = [];
+const drawTimes: number[] = [];
+/** Whether copying a frame's bytes beats drawing it: unknown (null) until both have been timed. */
+let copyWins: boolean | null = null;
+
+/**
+ * [`frameRgba`], taking the frame's bytes straight when it holds plain RGB (some browsers and
+ * PCs send that, others video formats). Those bytes are the colours exactly, as the drawing gives
+ * them; a video format is always drawn. Which is quicker differs by browser and PC, so the first
+ * frames are taken both ways and the quicker kept.
+ */
+export async function frameRgbaQuick(frame: VideoFrame): Promise<{ data: Uint8Array; width: number; height: number }> {
+  const width = frame.displayWidth;
+  const height = frame.displayHeight;
+  const rect = frame.visibleRect;
+  const plain =
+    copyWins !== false &&
+    frame.format !== null &&
+    PLAIN_FORMATS.has(frame.format) &&
+    rect !== null &&
+    rect.width === width &&
+    rect.height === height;
+  const tryCopy = plain && (copyWins === true || copyTimes.length <= drawTimes.length);
+  const started = performance.now();
+  if (tryCopy) {
+    try {
+      const data = new Uint8Array(width * height * 4);
+      await frame.copyTo(data, { rect: { x: rect!.x, y: rect!.y, width, height }, layout: [{ offset: 0, stride: width * 4 }] });
+      const pixels = new Uint32Array(data.buffer);
+      const blueFirst = frame.format === "BGRA" || frame.format === "BGRX";
+      // Little-endian words: 0xAABBGGRR is RGBA's order, 0xAARRGGBB BGRA's. Opaque either way.
+      for (let i = 0; i < pixels.length; i++) {
+        const v = pixels[i];
+        pixels[i] = blueFirst ? (0xff000000 | (v & 0x0000ff00) | ((v >>> 16) & 0xff) | ((v & 0xff) << 16)) >>> 0 : (v | 0xff000000) >>> 0;
+      }
+      time(copyTimes, performance.now() - started);
+      return { data, width, height };
+    } catch {
+      copyWins = false;
+    }
+  }
+  const drawn = frameRgba(frame);
+  if (plain) time(drawTimes, performance.now() - started);
+  return drawn;
+}
+
+function time(times: number[], took: number) {
+  if (copyWins !== null) return;
+  times.push(took);
+  if (copyTimes.length >= TRIALS && drawTimes.length >= TRIALS) {
+    // The first of each way pays for setting up, so it is left out.
+    const mean = (t: number[]) => t.slice(1).reduce((a, b) => a + b, 0) / (t.length - 1);
+    copyWins = mean(copyTimes) < mean(drawTimes);
+  }
+}

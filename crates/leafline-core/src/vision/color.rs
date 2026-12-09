@@ -35,20 +35,37 @@ pub fn find_blocks_at(frame: &Frame, region: Rect, min_run: u32, matches: impl F
     done.into_iter().map(Block::rect).collect()
 }
 
+/// The row's runs of `matches` at least `min_run` long. A run that long covers at least one of
+/// every `min_run`th pixel, so only those are tested, and each hit is followed both ways to its
+/// run's exact ends: the same runs as testing every pixel, for a fraction of the tests.
 fn row_runs(y: u32, from: u32, to: u32, min_run: u32, matches: &impl Fn(u32, u32) -> bool) -> Vec<(u32, u32)> {
+    let step = min_run.max(1);
     let mut runs = Vec::new();
-    let mut start = None;
-    for x in from..=to {
-        let hit = x < to && matches(x, y);
-        match (hit, start) {
-            (true, None) => start = Some(x),
-            (false, Some(s)) => {
-                if x - s >= min_run {
-                    runs.push((s, x));
-                }
-                start = None;
-            }
-            _ => {}
+    // Where the last run followed ended: the pixel there missed, so nothing left of it is looked at again.
+    let mut after = from;
+    let mut x = from;
+    while x < to {
+        if !matches(x, y) {
+            x += step;
+            continue;
+        }
+        let mut left = x;
+        while left > after && matches(left - 1, y) {
+            left -= 1;
+        }
+        let mut right = x + 1;
+        while right < to && matches(right, y) {
+            right += 1;
+        }
+        if right - left >= min_run {
+            runs.push((left, right));
+        }
+        after = right;
+        // The next sample on the grid past the run's end.
+        x = right + 1;
+        let off = (x - from) % step;
+        if off != 0 {
+            x += step - off;
         }
     }
     runs
@@ -132,5 +149,48 @@ mod tests {
         });
         let blocks = find_blocks(&frame, Rect::new(0.0, 0.0, 40.0, 20.0), 10, |p| p.0[0] > 200);
         assert_eq!(blocks, vec![Rect::new(5.0, 8.0, 25.0, 4.0)]);
+    }
+
+    /// Every pixel tested, as `row_runs` once did.
+    fn every_pixel(from: u32, to: u32, min_run: u32, hit: &impl Fn(u32) -> bool) -> Vec<(u32, u32)> {
+        let mut runs = Vec::new();
+        let mut start = None;
+        for x in from..=to {
+            match (x < to && hit(x), start) {
+                (true, None) => start = Some(x),
+                (false, Some(s)) => {
+                    if x - s >= min_run {
+                        runs.push((s, x));
+                    }
+                    start = None;
+                }
+                _ => {}
+            }
+        }
+        runs
+    }
+
+    #[test]
+    fn sampled_runs_are_the_runs_every_pixel_gives() {
+        // A fixed scramble of hits and misses, with long stretches of each.
+        let mut seed = 12345u32;
+        for _ in 0..300 {
+            let pattern: Vec<bool> = (0..200)
+                .scan(false, |on, _| {
+                    seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
+                    if (seed >> 16).is_multiple_of(9) {
+                        *on = !*on;
+                    }
+                    Some(*on)
+                })
+                .collect();
+            let hit = |x: u32| pattern[x as usize];
+            for (from, to) in [(0, 200), (3, 197), (17, 120)] {
+                for min_run in [1, 2, 5, 8, 13, 40] {
+                    let sampled = row_runs(0, from, to, min_run, &|x, _| hit(x));
+                    assert_eq!(sampled, every_pixel(from, to, min_run, &hit), "{from}..{to} min {min_run}");
+                }
+            }
+        }
     }
 }

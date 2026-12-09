@@ -90,7 +90,8 @@ pub fn name_lines(frame: &Frame) -> Vec<NameLines> {
         .filter(|name| !found.iter().any(|other| (other.bullet.x - name.bullet.x).abs() <= 6.0 * name.unit && (other.bullet.y - name.bullet.y).abs() <= 40.0 * name.unit))
         .collect();
     found.extend(centred);
-    found.sort_by(|a, b| a.bullet.y.total_cmp(&b.bullet.y));
+    // Side by side (a worn item's beside the one hovered), left first.
+    found.sort_by(|a, b| a.bullet.y.total_cmp(&b.bullet.y).then(a.bullet.x.total_cmp(&b.bullet.x)));
     found
 }
 
