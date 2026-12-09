@@ -13,7 +13,7 @@ import { damage, followDamage } from "./damage.svelte";
 import { mapPlace, npcPlace } from "./destination.svelte";
 import { formatCompact, groundDistance, objectiveProgress, questTitle } from "./format";
 import { mapData, watchMapData } from "./mapdata.svelte";
-import { markSeenAt, questLog, readyToHandIn, watchQuestLog } from "./questlog.svelte";
+import { fold, logged, markOf, markSeenAt, ownMark, questLog, readyToHandIn, watchQuestLog } from "./questlog.svelte";
 import { huntOrder, orderGrounds } from "./quests.svelte";
 import { live } from "./readings.svelte";
 import type { Destination, Guide, MapRef, QuestSheet } from "./types";
@@ -45,6 +45,25 @@ const known = $state<{ guide: Guide | null; sheets: Record<number, QuestSheet> }
 const ready = () => mapData.status?.ready ?? false;
 const tracked = () => (live.analysis?.quest?.quests ?? []).filter((q) => q.title);
 const logReady = () => (questLog.log?.quests ?? []).filter(readyToHandIn);
+
+type QuestOn = { questId: number | null; title: string; ready: boolean };
+
+/**
+ * The quests under way as the quest log has them: in progress or ready to hand in, the player's own
+ * marks counted, and quests the player marked "I'm on it" that the Quest window hasn't shown.
+ */
+function logOn(): QuestOn[] {
+  const out: QuestOn[] = [];
+  for (const q of questLog.log?.quests ?? []) {
+    const mark = markOf(q);
+    if (mark === "inProgress" || mark === "ready") out.push({ questId: q.questId, title: q.title, ready: mark === "ready" });
+  }
+  for (const m of questLog.log?.marks ?? []) {
+    if (m.questId == null || logged(m.questId) || ownMark(m.questId) !== "doing") continue;
+    out.push({ questId: m.questId, title: m.title, ready: false });
+  }
+  return out;
+}
 const shownName = () => live.analysis?.hud?.name ?? live.session?.name ?? null;
 
 let watching = false;
@@ -83,12 +102,13 @@ export function watchNextUp() {
     });
 
     $effect(() => {
-      const list = logReady();
+      // Every quest under way, not only the ready ones, so the map can point out who takes each in.
+      const list = [...logOn(), ...logReady()];
       const asked = list.map((q) => q.questId ?? "").join(",");
       if (!ready()) return;
       lastReadyKey = asked;
       untrack(() => {
-        const ids = list.map((q) => q.questId).filter((id): id is number => id != null && !known.sheets[id]);
+        const ids = [...new Set(list.map((q) => q.questId))].filter((id): id is number => id != null && !known.sheets[id]);
         Promise.all(ids.map((id) => backend.questSheet(id, null, null, null)))
           .then((found) => {
             if (asked !== lastReadyKey) return;
@@ -193,4 +213,37 @@ export function nextBoard(): { steps: NextStep[]; moreHandIns: number } {
 /** Every step of a quest read, and full. */
 export function questDone(objectives: { current: number; required: number; unread?: boolean }[]): boolean {
   return objectives.length > 0 && objectives.every((o) => !o.unread && objectiveProgress(o) >= 1);
+}
+
+/** A quest under way that an NPC has a part in: they take it in, or (when who does isn't known) gave it. */
+export type QuestNpcPart = { quest: string; ready: boolean; handIn: boolean };
+
+/**
+ * The NPCs the player's quests under way lead to, by their name folded: who takes each quest in,
+ * or, when that isn't known, who gave it. From the Quest Helper's tracked quests and the quest
+ * log's. Reactive: read it inside `$derived`.
+ */
+export function questNpcs(): Map<string, QuestNpcPart[]> {
+  const out = new Map<string, QuestNpcPart[]>();
+  const seen = new Set<string>();
+  const add = (info: QuestSheet["info"] | null | undefined, title: string, ready: boolean) => {
+    const npc = info?.turnIn ?? info?.giver ?? null;
+    if (!npc) return;
+    const key = fold(npc);
+    const parts = out.get(key) ?? [];
+    if (parts.some((p) => p.quest === title)) return;
+    parts.push({ quest: title, ready, handIn: !!info?.turnIn });
+    out.set(key, parts);
+  };
+  tracked().forEach((q, i) => {
+    seen.add(fold(q.title));
+    const info = known.guide?.quests[i]?.quest ?? null;
+    add(info, questTitle(info?.quest.name ?? q.title).name, questDone(q.objectives));
+  });
+  for (const q of logOn()) {
+    if (seen.has(fold(q.title))) continue;
+    const info = q.questId != null ? known.sheets[q.questId]?.info : null;
+    add(info, questTitle(info?.quest.name ?? q.title).name, q.ready);
+  }
+  return out;
 }

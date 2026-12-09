@@ -8,13 +8,16 @@
   // a double-click zoom in, and dragging moves around; the marks stay the same size, so a crowded
   // town spreads out. The wheel only ever scrolls. The portal the trip takes next, and portals
   // pointed at in the Portals section, stand out. Spawn points show the monster's own picture, growing a little as
-  // the zoom goes in; a dot stands in when pictures are off or missing.
-  import { LoaderCircle, Maximize2, Minus, Plus, Scan } from "@lucide/svelte";
+  // the zoom goes in; a dot stands in when pictures are off or missing. NPCs the player's quests
+  // under way lead to (who takes each in, or gave it when that isn't known) get a gold ring and badge.
+  import { Check, LoaderCircle, Maximize2, Minus, Plus, Scan, ScrollText } from "@lucide/svelte";
 
   import { openBigMap } from "$lib/bigmap.svelte";
   import { openPeek } from "$lib/peek.svelte";
   import { pictureUrl } from "$lib/pictures";
   import { formatNumber } from "$lib/format";
+  import { questNpcs, watchNextUp, type QuestNpcPart } from "$lib/nextup.svelte";
+  import { fold } from "$lib/questlog.svelte";
   import { tip } from "$lib/tip.svelte";
   import type { MapPicture, MobRow, ViewPoint } from "$lib/types";
   import Pic from "$lib/ui/Pic.svelte";
@@ -54,6 +57,8 @@
     /** This is the large view itself: it zooms, where a picture in the page opens that view. */
     large?: boolean;
   } = $props();
+
+  watchNextUp();
 
   let failed = $state(false);
   let loaded = $state(false);
@@ -170,11 +175,19 @@
   );
   const mobOf = (id: number) => mobs.find((m) => m.id === id) ?? null;
   const questsOf = (id: number) => npcs.find((n) => n.id === id)?.quests.length ?? 0;
+  /** The NPCs the player's quests under way lead to, by name folded. */
+  const questParts = $derived(questNpcs());
+  const partsOf = (p: ViewPoint): QuestNpcPart[] | null => (p.kind === "npc" ? (questParts.get(fold(p.name)) ?? null) : null);
+  const partLine = (part: QuestNpcPart) =>
+    part.handIn
+      ? `${part.ready ? "Ready to turn in" : "Turn in"} ${part.quest} here`
+      : `Gave you ${part.quest}${part.ready ? " · ready to turn in" : ""}`;
   const counts = $derived({
     portals: marks.filter((p) => p.kind === "portal" && !p.teleport && !p.hidden).length,
     hidden: marks.filter((p) => p.kind === "portal" && !p.teleport && p.hidden).length,
     teleports: marks.filter((p) => p.teleport).length,
     npcs: marks.filter((p) => p.kind === "npc").length,
+    questNpcs: marks.filter((p) => partsOf(p)).length,
     spawns: marks.filter((p) => p.kind === "mob").length,
   });
 
@@ -211,7 +224,11 @@
   function label(point: ViewPoint) {
     if (point.teleport) return `Teleport ${point.portal ?? ""} within this map`;
     if (point.kind === "portal") return `${point.hidden ? "Hidden portal" : "Portal"} to ${point.name}`;
-    return point.kind === "npc" ? point.name : `${point.name} spawn`;
+    if (point.kind === "npc") {
+      const parts = partsOf(point);
+      return parts ? `${point.name}: ${parts.map(partLine).join(", ")}` : point.name;
+    }
+    return `${point.name} spawn`;
   }
 
   const pairedEnds = $derived(paired == null ? new Set<number>() : endsOf(paired));
@@ -253,6 +270,7 @@
       {#if loaded}
         {#each marks as point, i (i)}
           {@const out = point.kind === "portal" && !point.teleport}
+          {@const parts = partsOf(point)}
           <button
             class="mark {point.kind}"
             class:teleport={point.teleport}
@@ -262,6 +280,8 @@
             class:next={nextMarks.has(point)}
             class:paired={pairedEnds.has(i)}
             class:unknown={!point.known && !point.teleport}
+            class:quest={parts != null}
+            class:ready={parts?.some((p) => p.ready) ?? false}
             style:left="{point.x * 100}%"
             style:top="{point.y * 100}%"
             aria-label={label(point)}
@@ -276,6 +296,11 @@
               </Pic>
             {:else}
               <span class="shape"></span>
+              {#if parts}
+                <span class="badge" aria-hidden="true">
+                  {#if parts.some((p) => p.ready)}<Check size={10} strokeWidth={3.5} />{:else}<ScrollText size={10} strokeWidth={2.5} />{/if}
+                </span>
+              {/if}
             {/if}
           </button>
           {#snippet markTip()}
@@ -310,6 +335,11 @@
                   <span class="tip-sub">NPC{quests ? ` · ${quests} quest${quests === 1 ? "" : "s"}` : ""}</span>
                 </span>
               </span>
+              {#if parts}
+                <span class="tip-quests">
+                  {#each parts as part (part.quest)}<span class:ready={part.ready}>{partLine(part)}</span>{/each}
+                </span>
+              {/if}
             {:else}
               {@const mob = mobOf(point.id)}
               {@const spots = spawnsOf.get(point.id) ?? 1}
@@ -357,6 +387,7 @@
     {#if counts.hidden}<span><i class="key portal hidden"></i>Hidden</span>{/if}
     {#if counts.teleports}<span><i class="key teleport"></i>Teleports</span>{/if}
     {#if counts.npcs}<span><i class="key npc"></i>NPCs</span>{/if}
+    {#if counts.questNpcs}<span><i class="key npc quest"></i>For your quests</span>{/if}
     {#if counts.spawns}<span><i class="key mob"></i>Spawns</span>{/if}
     <span class="hint"
       >{!large
@@ -588,6 +619,76 @@
     transform: scale(1.15);
   }
 
+  /* NPCs a quest under way leads to: bigger, ringed gold, with a small gold badge (a check once it
+     can be handed in). Above portals, as these are where the player is headed. */
+  .npc.quest {
+    z-index: 4;
+  }
+
+  .npc.quest .shape {
+    width: 15px;
+    height: 15px;
+    box-shadow:
+      0 0 0 2px #10130f,
+      0 0 0 4.5px var(--accent-strong),
+      0 0 12px 5px color-mix(in srgb, var(--accent) 55%, transparent);
+  }
+
+  .npc.quest.ready .shape {
+    animation: quest-npc 2.4s ease-in-out infinite;
+  }
+
+  @keyframes quest-npc {
+    0%,
+    100% {
+      box-shadow:
+        0 0 0 2px #10130f,
+        0 0 0 4.5px var(--accent-strong),
+        0 0 12px 5px color-mix(in srgb, var(--accent) 55%, transparent);
+    }
+    50% {
+      box-shadow:
+        0 0 0 2px #10130f,
+        0 0 0 4.5px var(--accent-strong),
+        0 0 20px 9px color-mix(in srgb, var(--accent) 40%, transparent);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .npc.quest.ready .shape {
+      animation: none;
+    }
+  }
+
+  .npc .badge {
+    position: absolute;
+    left: 50%;
+    bottom: calc(50% + 11px);
+    display: grid;
+    place-items: center;
+    width: 17px;
+    height: 17px;
+    border: 1.5px solid #10130f;
+    border-radius: 50%;
+    background: var(--accent-strong);
+    color: #10130f;
+    transform: translateX(-50%);
+    pointer-events: none;
+  }
+
+  .tip-quests {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin-top: var(--space-1);
+    color: var(--accent-strong);
+    font-size: var(--text-xs);
+  }
+
+  .tip-quests .ready {
+    font-weight: 600;
+  }
+
   /* Portals out: a blue ring with a blue dot inside, on a dark disc; hidden ones have a dashed ring. */
   .portal {
     z-index: 3;
@@ -661,19 +762,27 @@
     }
   }
 
-  /* Teleports within the map: small and quiet, a dashed ring and no dot. */
+  /* Teleports within the map: smaller than a portal out, with a light dashed ring on a dark disc
+     and a dark outline, so they read on bright and busy pictures alike. Fixed colours, as the
+     picture under them is the same in every look. */
   .portal.teleport {
-    z-index: 0;
+    z-index: 1;
   }
 
   .portal.teleport .shape {
-    width: 8px;
-    height: 8px;
-    border-width: 2px;
+    width: 11px;
+    height: 11px;
+    border-width: 3px;
     border-style: dashed;
-    background: color-mix(in srgb, var(--bg) 60%, transparent);
-    box-shadow: none;
-    opacity: 0.75;
+    border-color: color-mix(in srgb, var(--marker-portal) 45%, #fff);
+    background: rgba(16, 19, 15, 0.8);
+    box-shadow:
+      0 0 0 1.5px #10130f,
+      0 0 6px 2px rgba(0, 0, 0, 0.5);
+  }
+
+  .portal.teleport:hover .shape {
+    border-style: solid;
   }
 
   .portal.teleport.paired {
@@ -738,9 +847,16 @@
   }
 
   .key.teleport {
-    width: 6px;
-    height: 6px;
-    border: 1.5px dashed var(--marker-portal);
+    width: 8px;
+    height: 8px;
+    border: 1.5px dashed color-mix(in srgb, var(--marker-portal) 55%, #fff);
+    background: #10130f;
+  }
+
+  .key.npc.quest {
+    box-shadow:
+      0 0 0 1px #10130f,
+      0 0 0 2.5px var(--accent-strong);
   }
 
   .note {
