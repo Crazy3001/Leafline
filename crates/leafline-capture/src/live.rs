@@ -632,6 +632,11 @@ impl LiveReader {
         self.windows.unsettled = !self.held
             && (self.tracker.in_doubt()
                 || read_name.is_some_and(|read| !settled_name.is_some_and(|name| name.eq_ignore_ascii_case(read))));
+        // Known before the look, which follows the bag: a tab already open at the first read
+        // would otherwise be kept with no one's name, and never shown.
+        if let Some(hud) = analysis.hud.as_ref().filter(|hud| hud.name.is_some()) {
+            self.windows.who = (hud.name.clone(), hud.level);
+        }
         self.look(frame, at);
         if !self.windows.unsettled {
             self.follow_windows(frame, &analysis, at);
@@ -729,7 +734,7 @@ impl LiveReader {
         let hover = match &mut self.hover {
             Some(hover) if same_places(&hover.places, &places) => hover,
             _ => {
-                self.hover = Some(Hover { places, since: at, read: false, stats_for: Vec::new(), stats_tries: 0, unplaced: Vec::new(), place_tries: 0 });
+                self.hover = Some(Hover { places, since: at, read: false, got: false, stats_for: Vec::new(), stats_tries: 0, unplaced: Vec::new(), place_tries: 0 });
                 return;
             }
         };
@@ -743,6 +748,7 @@ impl LiveReader {
             if named.is_empty() {
                 return;
             }
+            hover.got = true;
             // A new copy of the same item may differ, so its card starts again from the name.
             let items: Vec<ItemTooltip> = named.iter().map(|(item, _)| item.clone()).collect();
             // An item with no stats (a scroll, a potion) is read whole by its name: the hovered one
@@ -892,11 +898,20 @@ impl LiveReader {
 
     /// Where each of the game's windows that shows stands, for the page to say, as a list of the
     /// window (`quests`, `bag:<tab>`, `equip`, `stats`, `look`) and `reading` (not yet got: keep
-    /// it still), `done` (read) or `stuck` (given up until it changes).
+    /// it still), `done` (read) or `stuck` (given up until it changes). A tooltip the mouse rests
+    /// on is listed too, as `item`.
     pub fn window_views(&self) -> Vec<(String, &'static str)> {
+        // A tooltip that names nothing (a skill's, say) isn't spoken of once tried.
+        let item = self.hover.as_ref().and_then(|hover| match (hover.read, hover.got) {
+            (false, _) => Some("reading"),
+            (true, false) => None,
+            (true, true) if !hover.stats_for.is_empty() => Some("reading"),
+            (true, true) => Some("done"),
+        });
+        let item = item.map(|view| ("item".to_string(), view));
         let w = &self.windows;
         if w.unsettled {
-            return Vec::new();
+            return item.into_iter().collect();
         }
         let bag = w.bag_view.filter(|_| self.choice.bag).and_then(|(tab, view)| {
             let tab = serde_json::to_value(tab).ok()?;
@@ -912,6 +927,7 @@ impl LiveReader {
         .filter(|(_, on, view)| *on && !view.is_empty())
         .map(|(window, _, view)| (window.to_string(), view))
         .chain(bag)
+        .chain(item)
         .collect()
     }
 
@@ -1194,6 +1210,8 @@ struct Hover {
     places: Vec<Rect>,
     since: f64,
     read: bool,
+    /// Whether the read named an item.
+    got: bool,
     /// The equipment names read whose stats are still to be read, and the looks spent on them.
     stats_for: Vec<NameLines>,
     stats_tries: u32,

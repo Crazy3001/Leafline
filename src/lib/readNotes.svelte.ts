@@ -9,9 +9,9 @@ import type { BagTab } from "./types";
 export type WindowPart = "stat" | "skills" | "equip" | `bag:${BagTab}` | "quests" | "look";
 
 /** Where each of the game's windows that shows stands while the game is read: being read, read,
- *  or couldn't be. `stats` is the Character Stat and Skill windows. */
+ *  or couldn't be. `stats` is the Character Stat and Skill windows, `item` a tooltip hovered. */
 export type ViewState = "reading" | "done" | "stuck";
-export type ViewedWindow = "quests" | "equip" | "stats" | "look" | `bag:${BagTab}`;
+export type ViewedWindow = "quests" | "equip" | "stats" | "look" | "item" | `bag:${BagTab}`;
 export type WindowViews = Partial<Record<ViewedWindow, ViewState>>;
 export const openWindows = $state<{ views: WindowViews }>({ views: {} });
 

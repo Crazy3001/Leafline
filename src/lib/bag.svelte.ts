@@ -23,8 +23,8 @@ export const bag = $state<{
   knownTab: BagTab | null;
   /** The player closed the kept one. */
   knownClosed: boolean;
-  /** The slot whose hovered copy arrived last, and where it is. */
-  lastCopy: CopyPlace | null;
+  /** The slot whose hovered copy arrived last, where it is and when (ms, as a read id). */
+  lastCopy: (CopyPlace & { when: number }) | null;
 }>({ check: null, seq: 0, known: [], recent: [], knownTab: null, knownClosed: false, lastCopy: null });
 
 /** Where a hovered copy was read: the character's tab, how far it was scrolled, and the slot. */
@@ -246,7 +246,7 @@ function keepSlotRead(payload: BagSlotRead) {
     const { tab, scroll, slot, character, readId } = read;
     console.info("[leafline] hover read", read.item.name, { tab, scroll, slot, character, readId, view: view ? (view.readId ?? "no id") : "none yet", put, items: view?.items.find((found) => found.slot === slot)?.name ?? null, facts: !!read.facts });
   }
-  bag.lastCopy = { tab: read.tab, scroll: read.scroll, character: read.character, slot: read.slot };
+  bag.lastCopy = { tab: read.tab, scroll: read.scroll, character: read.character, slot: read.slot, when: Date.now() };
 }
 
 /** "gear": ordinary gear with nothing against selling it, but its stats are the player's to judge. */

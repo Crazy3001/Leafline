@@ -8,10 +8,17 @@
   /** "Got it" is said this long, then gets out of the way of a window left open. */
   const DONE_MS = 6000;
 
-  const shown = $derived(Object.entries(openWindows.views) as [ViewedWindow, ViewState][]);
+  // While the mouse rests on an item that is what's spoken of: the windows' "mouse off it" would
+  // be the wrong thing to say.
+  const shown = $derived.by(() => {
+    const all = Object.entries(openWindows.views) as [ViewedWindow, ViewState][];
+    const item = all.filter(([w]) => w === "item");
+    return item.length ? item : all;
+  });
   const inState = (state: ViewState) => shown.filter(([, s]) => s === state).map(([w]) => w);
-  const name = (w: ViewedWindow) => (w === "stats" ? "Stat and Skill windows" : windowName(w));
-  const list = (windows: ViewedWindow[]) => windows.map(name).join(" and ");
+  const name = (w: Exclude<ViewedWindow, "item">) => (w === "stats" ? "Stat and Skill windows" : windowName(w));
+  const list = (windows: ViewedWindow[]) => windows.filter((w) => w !== "item").map(name).join(" and ");
+  const onItem = $derived(!!openWindows.views.item);
 
   const reading = $derived(inState("reading"));
   const stuck = $derived(inState("stuck"));
@@ -44,7 +51,11 @@
   {#if status === "reading"}
     <p class="note reading">
       <ScanLine size={18} />
-      <span><b>Reading your {list(reading)}…</b> Keep it open and still, with your mouse off it.</span>
+      {#if onItem}
+        <span><b>Reading that item…</b> Keep your mouse still on it.</span>
+      {:else}
+        <span><b>Reading your {list(reading)}…</b> Keep it open and still, with your mouse off it.</span>
+      {/if}
     </p>
   {:else if status === "stuck"}
     <p class="note stuck">
@@ -54,7 +65,7 @@
   {:else if status === "done"}
     <p class="note done">
       <Check size={18} />
-      <span><b>Got your {list(done)}.</b> {more}</span>
+      <span><b>{onItem ? "Got that item." : `Got your ${list(done)}.`}</b> {onItem ? "" : more}</span>
     </p>
   {:else if readToast.text}
     {#key readToast.id}
