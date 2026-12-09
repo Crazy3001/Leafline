@@ -738,7 +738,8 @@ mod quests {
     use leafline_core::mapdata::wholelog::{Hero, WholeLog, stamp};
     use leafline_core::readers::hud::job_code;
     use leafline_core::readers::questlog::DetailCounter;
-    use leafline_core::userdata::questlog::{HelperSeen, Mark, QuestLog};
+    use leafline_core::readers::text::squash;
+    use leafline_core::userdata::questlog::{HelperSeen, LogState, Mark, QuestLog};
 
     use crate::reply::{Reply, parse, reply, reply_result};
 
@@ -863,6 +864,7 @@ mod records {
     use leafline_core::userdata::characters::{KnownCharacter, SeenCharacter};
     use leafline_core::userdata::drops::{LoggedDrop, NewDrop};
     use leafline_core::userdata::heat::MapHeat;
+    use leafline_core::userdata::heatspots::KeptSpot;
     use leafline_core::userdata::notes::{ItemNote, MapNote};
     use leafline_core::userdata::potions::{PotionSlot, SessionPotion};
     use leafline_core::userdata::sessions::{LevelExp, MapRate, SavedSession, SessionTimeline};
@@ -1107,6 +1109,31 @@ mod records {
                     Err(err) => return Some(Err(err)),
                 };
                 reply_result(service::records::map_heat(host, map, character))
+            }
+            "heat_spots" => {
+                #[derive(serde::Deserialize)]
+                #[serde(rename_all = "camelCase")]
+                struct Args {
+                map: String,
+                }
+                let Args { map } = match parse(args) {
+                    Ok(args) => args,
+                    Err(err) => return Some(Err(err)),
+                };
+                reply_result(service::records::heat_spots(host, map))
+            }
+            "set_heat_spots" => {
+                #[derive(serde::Deserialize)]
+                #[serde(rename_all = "camelCase")]
+                struct Args {
+                map: String,
+                spots: Vec<KeptSpot>,
+                }
+                let Args { map, spots } = match parse(args) {
+                    Ok(args) => args,
+                    Err(err) => return Some(Err(err)),
+                };
+                reply_result(service::records::set_heat_spots(host, map, spots))
             }
             "level_exp" => reply_result(service::records::level_exp(host)),
             "session_timeline" => {

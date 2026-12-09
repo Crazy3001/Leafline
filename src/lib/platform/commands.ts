@@ -247,6 +247,8 @@ export function commandBackend(invoke: Invoke, listen: Listen, emit: Emit): Back
     shopPrices: (ids) => invoke("shop_prices", { ids }),
     sessionTimeline: (id) => invoke("session_timeline", { id }),
     mapHeat: (map, character) => invoke("map_heat", { map, character }),
+    heatSpots: (map) => invoke("heat_spots", { map }),
+    setHeatSpots: (map, spots) => invoke("set_heat_spots", { map, spots }),
     showTraining: () => invoke("show_training"),
     showDesk: () => invoke("show_desk"),
     deskStatus: () => invoke("desk_status"),

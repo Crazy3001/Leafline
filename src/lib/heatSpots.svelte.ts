@@ -1,17 +1,13 @@
 // Training spots the player made from heat zones: several zones they loop between, kept as one
-// named spot on that map. Saved in this PC's (or browser's) storage as the heat squares it covers,
-// not as zone numbers, since zones are numbered busiest first and that order changes with play.
-// Each time the heat loads, a zone counts toward a spot when most of its heat lies in the spot's
-// squares, so new play there adds to the spot.
+// named spot on that map. Saved with the records (so the records file and backup carry them) as
+// the heat squares it covers, not as zone numbers, since zones are numbered busiest first and that
+// order changes with play. Each time the heat loads, a zone counts toward a spot when most of its
+// heat lies in the spot's squares, so new play there adds to the spot.
 
-import type { HeatSpot, HotArea, MapHeat } from "./types";
+import { backend } from "./api";
+import type { HeatSpot, HotArea, KeptSpot, MapHeat } from "./types";
 
-export interface TrainingSpot {
-  id: string;
-  name: string;
-  /** Heat squares, as [x, y] in 32 game pixels. */
-  cells: [number, number][];
-}
+export type TrainingSpot = KeptSpot;
 
 /** One thing to pick and compare: a saved spot, or a zone in no spot. */
 export interface HeatUnit {
@@ -26,26 +22,45 @@ export interface HeatUnit {
   zone: number | null;
 }
 
-const KEY = "leafline.heat.spots";
 const ENOUGH = 600;
 
-function load(): Record<string, TrainingSpot[]> {
+/** Where spots were kept before they went into the records (2026-12-09): moved over once. */
+const OLD_KEY = "leafline.heat.spots";
+
+function oldSpots(): Record<string, TrainingSpot[]> {
   try {
-    const saved = JSON.parse(localStorage.getItem(KEY) ?? "null");
-    return saved && typeof saved === "object" ? saved : {};
+    const kept = JSON.parse(localStorage.getItem(OLD_KEY) ?? "null");
+    return kept && typeof kept === "object" ? kept : {};
   } catch {
     return {};
   }
 }
 
-const saved = $state<Record<string, TrainingSpot[]>>(load());
+/** The kept spots of maps loaded so far, by map. */
+const saved = $state<Record<string, TrainingSpot[]>>({});
 
-function save() {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(saved));
-  } catch {
-    // Storage full or off: the spots last until the page closes.
+/** Reads a map's kept spots from the records, moving over any this browser or PC kept before. */
+export async function loadSpots(map: string): Promise<void> {
+  let spots = await backend.heatSpots(map);
+  const old = oldSpots();
+  if (old[map]?.length) {
+    if (!spots.length) spots = await backend.setHeatSpots(map, old[map]);
+    delete old[map];
+    try {
+      if (Object.keys(old).length) localStorage.setItem(OLD_KEY, JSON.stringify(old));
+      else localStorage.removeItem(OLD_KEY);
+    } catch {
+      // Left there, it is only moved again if the map has no spots.
+    }
   }
+  saved[map] = spots;
+}
+
+function save(map: string) {
+  backend.setHeatSpots(map, $state.snapshot(saved[map] ?? [])).then(
+    (spots) => (saved[map] = spots),
+    () => {},
+  );
 }
 
 export const spotsOn = (map: string): TrainingSpot[] => saved[map] ?? [];
@@ -136,7 +151,7 @@ export function heatUnits(map: string, heat: MapHeat): HeatUnit[] {
 }
 
 /** Widens saved spots to cover their zones as they spread with play, so they keep matching. */
-export function growSpots(units: HeatUnit[]) {
+export function growSpots(map: string, units: HeatUnit[]) {
   let grew = false;
   for (const u of units) {
     if (!u.spot) continue;
@@ -147,7 +162,7 @@ export function growSpots(units: HeatUnit[]) {
       grew = true;
     }
   }
-  if (grew) save();
+  if (grew) save(map);
 }
 
 /** A name for a new spot that no other spot on the map has. */
@@ -170,7 +185,7 @@ export function keepSpot(map: string, name: string, units: HeatUnit[]): string {
     cells: [...cells.values()],
   };
   saved[map] = [...spotsOn(map).filter((s) => !gone.has(s.id)), spot];
-  save();
+  save(map);
   return `spot:${spot.id}`;
 }
 
@@ -178,12 +193,11 @@ export function renameSpot(map: string, id: string, name: string) {
   const spot = spotsOn(map).find((s) => s.id === id);
   if (!spot || !name.trim()) return;
   spot.name = name.trim();
-  save();
+  save(map);
 }
 
 /** Splits a spot back into its zones. */
 export function splitSpot(map: string, id: string) {
   saved[map] = spotsOn(map).filter((s) => s.id !== id);
-  if (!saved[map].length) delete saved[map];
-  save();
+  save(map);
 }

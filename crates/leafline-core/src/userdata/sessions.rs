@@ -126,6 +126,7 @@ impl UserData {
         tx.execute("UPDATE session_lines SET map = ?2 WHERE map = ?1", params![from, to])?;
         tx.execute("UPDATE session_points SET map = ?2 WHERE map = ?1", params![from, to])?;
         tx.execute("UPDATE session_heat SET map = ?2 WHERE map = ?1", params![from, to])?;
+        tx.execute("UPDATE OR IGNORE heat_spots SET map = ?2 WHERE map = ?1", params![from, to])?;
         tx.execute("UPDATE map_renames SET name = ?2 WHERE name = ?1", params![from, to])?;
         tx.execute("INSERT OR REPLACE INTO map_renames (read_as, name) VALUES (?1, ?2)", params![from, to])?;
         tx.commit()?;

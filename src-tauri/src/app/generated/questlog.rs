@@ -14,7 +14,8 @@ use leafline_core::clock::now as unix_now;
 use leafline_core::mapdata::wholelog::{Hero, WholeLog, stamp};
 use leafline_core::readers::hud::job_code;
 use leafline_core::readers::questlog::DetailCounter;
-use leafline_core::userdata::questlog::{HelperSeen, Mark, QuestLog};
+use leafline_core::readers::text::squash;
+use leafline_core::userdata::questlog::{HelperSeen, LogState, Mark, QuestLog};
 
 #[tauri::command]
 pub fn quest_log(app: AppHandle, name: Option<String>) -> Result<QuestLog> {

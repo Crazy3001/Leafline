@@ -635,6 +635,15 @@ export interface HeatSpot {
   heat: number;
 }
 
+/** Heat zones the player kept as one named spot on a map, as the heat squares it covers
+ * (KeptSpot in crates/leafline-core/src/userdata/heatspots.rs). */
+export interface KeptSpot {
+  id: string;
+  name: string;
+  /** Heat squares, as [x, y] in 32 game pixels. */
+  cells: [number, number][];
+}
+
 /** One clump of heat: where the player stood, with what they gained there. */
 export interface HotArea {
   /** Its box and time-weighted middle, in game pixels. */
