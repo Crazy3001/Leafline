@@ -301,9 +301,20 @@ fn line_at(frame: &Frame, from: f32, first_by: f32, middle: f32, unit: f32, colo
         }
         x += 1;
     }
-    let inked_row = |y: u32| (first..=last).any(|x| ink(frame.get_pixel(x, y)));
-    let row_top = (top..bottom).find(|&y| inked_row(y))?;
-    let row_bottom = (top..bottom).rev().find(|&y| inked_row(y))? + 1;
+    let rows = |last: u32| {
+        let inked_row = |y: u32| (first..=last).any(|x| ink(frame.get_pixel(x, y)));
+        Some(((top..bottom).find(|&y| inked_row(y))?, (top..bottom).rev().find(|&y| inked_row(y))? + 1))
+    };
+    let (mut row_top, mut row_bottom) = rows(last)?;
+    // A long name fills its panel, with no room before the border: the run carries on into whatever
+    // bright is behind, and comes out too tall for a name. Letters stop short of the band's top and
+    // bottom rows, so the name ends before the first column that reaches one.
+    if (row_bottom - row_top) as f32 > NAME_HEIGHTS.end() * unit {
+        let spills = |x: u32| ink(frame.get_pixel(x, top)) || ink(frame.get_pixel(x, bottom - 1));
+        let end = (first..=last).find(|&x| spills(x)).unwrap_or(last + 1);
+        last = (first..end).rev().find(|&x| column(x) > 0)?;
+        (row_top, row_bottom) = rows(last)?;
+    }
     let (mut white, mut amber) = (0usize, 0usize);
     for y in row_top..row_bottom {
         for x in first..=last {
@@ -371,6 +382,20 @@ mod tests {
         assert_eq!((line.y, line.bottom()), (97.0, 113.0));
         assert!(!found[0].amber);
         assert_eq!(found[0].lines.len(), 1);
+    }
+
+    #[test]
+    fn a_name_that_fills_its_panel_stops_at_the_border() {
+        let frame = tooltip(&[60, 80], false);
+        // The panel's light border just past the last letter, and a bright wall beyond it.
+        let walled = Frame::from_fn(600, 400, |x, y| match x {
+            274..=275 => Rgba([185, 197, 221, 255]),
+            278.. => Rgba([255, 255, 255, 255]),
+            _ => *frame.get_pixel(x, y),
+        });
+        let line = name_lines(&walled)[0].lines[0];
+        assert_eq!((line.x, line.right()), (124.0, 272.0));
+        assert_eq!((line.y, line.bottom()), (97.0, 113.0));
     }
 
     #[test]

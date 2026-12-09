@@ -196,7 +196,7 @@ const sameLayout = (a: BagCheck, b: BagCheck) =>
   Array.from({ length: ROWS * COLUMNS }, (_, slot) => slot).every((slot) => slotMark(a, slot) === slotMark(b, slot));
 
 const occupied = (view: BagCheck, slot: number) => view.unknown.includes(slot) || view.items.some((item) => item.slot === slot);
-const nameAt = (view: BagCheck, slot: number) => view.items.find((item) => item.slot === slot)?.name ?? null;
+const itemAt = (view: BagCheck, slot: number) => view.items.find((item) => item.slot === slot);
 
 /** Slots that can have changed for two reads of a position still to be taken as one bag. */
 const FEW_CHANGES = 8;
@@ -204,8 +204,8 @@ const FEW_CHANGES = 8;
 const differing = (a: BagCheck, b: BagCheck) =>
   Array.from({ length: ROWS * COLUMNS }, (_, slot) => slot).filter((slot) => {
     if (occupied(a, slot) !== occupied(b, slot)) return true;
-    const [x, y] = [nameAt(a, slot), nameAt(b, slot)];
-    return x != null && y != null && x !== y;
+    const [x, y] = [itemAt(a, slot), itemAt(b, slot)];
+    return !!x && !!y && x.name !== y.name && !x.ids.some((id) => y.ids.includes(id));
   }).length;
 
 /**
@@ -226,7 +226,11 @@ export function carryReads(previous: BagCheck, next: BagCheck): Record<number, S
     const [before, after] = [named(previous), named(next)];
     const there = next.items.find((item) => item.slot === slot);
     // A copy the tooltip named where the picture couldn't stays on whatever the picture names there now: the tooltip outranks it.
-    const holds = there ? copyFits(there, copy) || (previous.unknown.includes(slot) && copy.facts != null) : next.unknown.includes(slot);
+    // Scrolls are drawn alike, and the picture's match can be one the tooltip overruled: such a copy
+    // stays while the slot still shows that drawing (the matches share an item).
+    const was = previous.items.find((item) => item.slot === slot);
+    const sameDrawing = !!there && !!was && was.ids.some((id) => there.ids.includes(id));
+    const holds = there ? sameDrawing || copyFits(there, copy) || (previous.unknown.includes(slot) && copy.facts != null) : next.unknown.includes(slot);
     if (still || (fewChanged && occupied(previous, slot) && holds) || (before.length === 1 && after.length === 1 && before[0].slot === slot && after[0].slot === slot)) out[slot] = copy;
   }
   return { ...out, ...next.reads };
