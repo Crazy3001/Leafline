@@ -5,7 +5,22 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <!-- Leafline has its own dark theme; Dark Reader turned the light one muddy. -->
     <meta name="darkreader-lock" />
-    <link rel="icon" href="data:," />
+    <link rel="icon" href="%sveltekit.assets%/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="%sveltekit.assets%/apple-touch-icon.png" />
+    <meta name="theme-color" content="#37a05c" />
+    <!-- What search results and pasted links show. Here rather than in a page's head, because
+         link previews don't run scripts. The picture needs the website's full address. -->
+    <meta name="description" content="Free, unofficial companion for MapleStory Classic World: EXP and meso rates, quests, routes, item lookup and build planning, in your browser." />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Leafline" />
+    <meta property="og:title" content="Leafline for MapleStory Classic World" />
+    <meta property="og:description" content="Free, unofficial companion: EXP and meso rates, quests, routes, item lookup and build planning, in your browser." />
+    <meta property="og:url" content="https://crazy3001.github.io/Leafline/" />
+    <meta property="og:image" content="https://crazy3001.github.io/Leafline/social-card.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Leafline, a free companion for MapleStory Classic World. Unofficial." />
+    <meta name="twitter:card" content="summary_large_image" />
     <title>Leafline</title>
     %sveltekit.head%
   </head>

@@ -5,6 +5,8 @@ wrong for you, [report it](https://github.com/Crazy3001/Leafline/issues/new?temp
 
 ## Unreleased
 
+- **A new logo:** a two-tone leaf, with a small leaf dotting the i in the name. The website has a
+  tab icon, and a pasted link to it shows a description and a picture.
 - **Community drop lists.** Opt in under Settings → Privacy and Leafline shares anonymous map pickup
   counts from your play sessions (never your name, chat or pictures). The combined drop lists and
   training rates are public and show on monsters, items and maps. You can share anonymously or sign

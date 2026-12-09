@@ -1,0 +1,25 @@
+<!doctype html>
+<!-- Source of static/social-card.png, the picture shown when the website's link is pasted somewhere.
+     Drawn from scratch: no game art. To redraw it, run from the repository's root:
+     msedge --headless --screenshot="<full path>\static\social-card.png" --window-size=1200,630 --hide-scrollbars "<full path>\tools\social-card.html" -->
+<meta charset="utf-8" />
+<style>
+  @font-face { font-family: "Fredoka"; font-weight: 300 700; src: url("../src/lib/ui/fonts/fredoka.woff2"); }
+  @font-face { font-family: "Atkinson"; font-weight: 200 800; src: url("../src/lib/ui/fonts/atkinson-hyperlegible-next.woff2"); }
+  * { margin: 0; box-sizing: border-box; }
+  body { width: 1200px; height: 630px; overflow: hidden; padding: 80px 88px; display: flex; flex-direction: column;
+    background: radial-gradient(900px 600px at 100% 0%, #163024 0%, #10141c 60%); color: #eef0f3; font-family: "Atkinson", sans-serif; }
+  .brand { display: flex; align-items: center; gap: 30px; }
+  .brand img { width: 112px; height: 112px; }
+  h1 { font: 600 112px/1 "Fredoka", sans-serif; }
+  .i { position: relative; display: inline-block; }
+  .i svg { position: absolute; left: 0; top: 0.03em; width: 0.31em; height: 0.28em; }
+  .what { margin-top: 54px; font-size: 52px; line-height: 1.25; font-weight: 700; max-width: 980px; }
+  .list { margin-top: 24px; font-size: 32px; color: #a2a7b1; }
+  .foot { margin-top: auto; display: flex; justify-content: space-between; font-size: 27px; color: #a2a7b1; }
+  .foot b { color: #8fe0a3; font-weight: 700; }
+</style>
+<div class="brand"><img src="../static/favicon.svg" alt="" /><h1>Leafl<span class="i">ı<svg viewBox="0 -29 33 30"><path d="M0 0C0-18 13-28 32-27C32-8 19 2 0 0Z" fill="#37a05c" /></svg></span>ne</h1></div>
+<p class="what">A free companion for MapleStory Classic World, right in your browser</p>
+<p class="list">EXP and meso rates · quests · routes · item lookup · build planner</p>
+<div class="foot"><b>Free and open source</b><span>Unofficial. Not endorsed by Nexon.</span></div>

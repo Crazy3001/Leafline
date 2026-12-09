@@ -23,7 +23,7 @@
   import { backend } from "$lib/api";
   import CharacterSwitch from "./CharacterSwitch.svelte";
   import ShareButton from "./ShareButton.svelte";
-  import MapleMark from "./MapleMark.svelte";
+  import Wordmark from "$lib/components/Wordmark.svelte";
   import Logo from "$lib/components/Logo.svelte";
   import { DESK_TOOL_PAGES, ZOOMS, type DeskView } from "$lib/desk";
   import { can, isWeb } from "$lib/platform";
@@ -115,7 +115,7 @@
 
 <aside class:folded aria-label="Desk view">
   <div class="brand">
-    {#if !folded}{#if webDesk}<MapleMark size={27} />{:else}<Logo size={18} />{/if}<span class="word">Leafline</span>{/if}
+    {#if !folded}<Logo size={webDesk ? 27 : 18} /><span class="word"><Wordmark /></span>{/if}
     {#if !webDesk}
     <button class="icon-btn sm look" aria-label={flip.label} use:tip={flip.label} onclick={() => void changeSettings({ theme: flip.to })}>
       {#if dark}<Sun size={16} />{:else}<Moon size={16} />{/if}
@@ -209,15 +209,11 @@
   }
 
   .word {
-    font-family: var(--font-display);
     font-size: var(--text-lg);
-    font-weight: var(--weight-strong);
   }
 
   :global(:where(html[data-theme^="website-"])) .word {
-    font-family: Georgia, serif;
     font-size: 23px;
-    letter-spacing: -.045em;
   }
 
   :global(:where(html:not([data-theme^="website-"]))) .look {
