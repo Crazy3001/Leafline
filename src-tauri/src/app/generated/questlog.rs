@@ -43,6 +43,11 @@ pub fn keep_quest_helper(app: AppHandle, name: String, quests: Vec<HelperQuest>)
 }
 
 #[tauri::command]
+pub fn keep_quest_complete(app: AppHandle, name: String, title: String, cut: bool) -> Result<()> {
+    service::quests::keep_quest_complete(&AppHost(app), name, title, cut)
+}
+
+#[tauri::command]
 pub fn set_quest_mark(app: AppHandle, name: String, quest_id: Option<u32>, title: String, mark: Option<Mark>) -> Result<()> {
     service::quests::set_quest_mark(&AppHost(app), name, quest_id, title, mark)
 }

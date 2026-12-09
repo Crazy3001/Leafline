@@ -170,6 +170,7 @@ export function commandBackend(invoke: Invoke, listen: Listen, emit: Emit): Back
     questLog: (name) => invoke("quest_log", { name }),
     forgetQuestLog: (name) => invoke("forget_quest_log", { name }),
     keepQuestHelper: (name, quests) => invoke("keep_quest_helper", { name, quests }),
+    keepQuestComplete: (name, title, cut) => invoke("keep_quest_complete", { name, title, cut }),
     setQuestMark: (name, questId, title, mark) => invoke("set_quest_mark", { name, questId, title, mark }),
     setQuestFollow: (name, questId, title, follow) => invoke("set_quest_follow", { name, questId, title, follow }),
     questRegionTotals: () => invoke("quest_region_totals"),

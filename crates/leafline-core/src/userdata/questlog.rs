@@ -334,6 +334,34 @@ impl UserData {
         Ok(())
     }
 
+    /// Keeps that the game said a quest's goals are met ("Quest Complete!"): it is under way and
+    /// ready to hand in, so its counters are taken as full and it gets the ring the Quest window
+    /// shows by such quests. Added to the log if the Quest window never showed it.
+    pub fn record_quest_complete(&mut self, character: &str, quest_id: u32, title: &str, now: i64) -> Result<()> {
+        let key = log_key(Some(quest_id), title);
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "INSERT INTO quest_log (character, key, title, quest_id) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT (character, key) DO NOTHING",
+            params![character, key, title, quest_id],
+        )?;
+        let counters: Option<String> = tx
+            .query_row("SELECT counters FROM quest_log WHERE character = ?1 AND key = ?2", params![character, key], |row| row.get(0))
+            .optional()?
+            .flatten();
+        let full = counters.and_then(|c| serde_json::from_str::<Vec<DetailCounter>>(&c).ok()).map(|counters| {
+            let full: Vec<DetailCounter> = counters.into_iter().map(|c| DetailCounter { have: c.have.max(c.need), ..c }).collect();
+            serde_json::to_string(&full).unwrap_or_default()
+        });
+        tx.execute(
+            "UPDATE quest_log SET state = 'inProgress', state_seen_at = ?3, icon = ?4, counters = COALESCE(?5, counters)
+             WHERE character = ?1 AND key = ?2",
+            params![character, key, now, icon_key(RowIcon::Ring), full],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Keeps the player's mark on a quest, or takes it away (`None`).
     pub fn set_quest_mark(&mut self, character: &str, quest_id: Option<u32>, title: &str, mark: Option<Mark>, now: i64) -> Result<()> {
         let key = log_key(quest_id, title);
@@ -573,6 +601,23 @@ mod tests {
         // Seen on the In Progress tab again, it hasn't been handed in.
         db.record_quest_tab("Mossbank", QuestTab::InProgress, &[seen("Owl Feathers", Some(2))], &[], false, 120).unwrap();
         assert_eq!(state(&db.quest_log(Some("Mossbank")).unwrap(), "Owl Feathers").left_helper_at, None);
+    }
+
+    #[test]
+    fn quest_complete_makes_a_quest_ready_to_hand_in() {
+        let mut db = UserData::open_in_memory().unwrap();
+        let counted = Some(vec![DetailCounter { name: "Pebble".into(), have: 29, need: 30 }]);
+        db.record_quest_helper("Mossbank", &[HelperSeen { title: "Pebble Patrol".into(), quest_id: Some(1), counters: counted }], 100)
+            .unwrap();
+        db.record_quest_complete("Mossbank", 1, "Pebble Patrol", 110).unwrap();
+        // Never seen before: a talk-only quest just taken.
+        db.record_quest_complete("Mossbank", 2, "A Report for the Doctor", 120).unwrap();
+        let log = db.quest_log(Some("Mossbank")).unwrap();
+        let pebbles = state(&log, "Pebble Patrol");
+        assert_eq!((pebbles.state, pebbles.counters[0].have, pebbles.icon), (LogState::InProgress, 30, Some(RowIcon::Ring)));
+        let report = state(&log, "A Report for the Doctor");
+        assert_eq!((report.state, report.state_seen_at, report.icon), (LogState::InProgress, Some(120), Some(RowIcon::Ring)));
+        assert!(report.counters.is_empty());
     }
 
     #[test]

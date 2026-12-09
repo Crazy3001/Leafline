@@ -1509,6 +1509,7 @@ export const mockBackend: Backend = {
     mockMarks = mockMarks.filter((m) => m.follow).map((m) => ({ ...m, mark: null, markedAt: null }));
   },
   keepQuestHelper: async () => {},
+  keepQuestComplete: async () => {},
   setQuestMark: async (name, questId, title, mark) =>
     touchMark(name, questId, title, (m) => {
       m.mark = mark;

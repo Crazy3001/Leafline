@@ -586,6 +586,11 @@ impl LiveReader {
                 words.read(recogniser, picture, area)
             });
         }
+        if analysis.quest_done.is_none()
+            && let Some(text) = self.text.as_ref()
+        {
+            analysis.quest_done = leafline_core::readers::questdone::read(frame, text).ok().flatten();
+        }
         let mut settled = None;
         if analysis.map.is_none()
             && let Some(atlas) = self.atlas.as_ref()

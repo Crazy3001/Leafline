@@ -161,6 +161,13 @@ export interface Timing {
   ms: number;
 }
 
+/** What the game's "Quest Complete!" notice says: the quest's name as drawn, without the dots. */
+export interface QuestDone {
+  title: string;
+  /** The game cut the name short. */
+  cut: boolean;
+}
+
 export interface Analysis {
   width: number;
   height: number;
@@ -168,6 +175,8 @@ export interface Analysis {
   hudLayout: HudLayout | null;
   tooltips: ItemTooltip[];
   quest: QuestReading | null;
+  /** The game's "Quest Complete!" notice, while it shows: a quest ready to hand in. */
+  questDone: QuestDone | null;
   mesos: MesoReading | null;
   /** Meso boxes on screen; more than one means a storage or trade window is open. */
   mesoBoxes: number;

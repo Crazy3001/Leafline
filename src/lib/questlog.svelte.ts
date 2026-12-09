@@ -60,6 +60,7 @@ let helperWatching = false;
 export function watchQuestHelper() {
   if (helperWatching) return;
   helperWatching = true;
+  watchQuestComplete();
   let sent = "";
   let waiting = "";
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -81,6 +82,26 @@ export function watchQuestHelper() {
         waiting = "";
         void backend.keepQuestHelper(name, quests).catch(() => {});
       }, HELPER_HOLD_MS);
+    });
+  });
+}
+
+/** How long the same "Quest Complete!" notice is kept once: it shows for a few seconds. */
+const NOTICE_ONCE_MS = 60_000;
+
+/** Keeps each "Quest Complete!" notice the game shows, once, as that quest ready to hand in. */
+function watchQuestComplete() {
+  const kept = new Map<string, number>();
+  $effect.root(() => {
+    $effect(() => {
+      const done = live.analysis?.questDone ?? null;
+      const name = live.analysis?.hud?.name ?? live.session?.name ?? null;
+      if (!done || !name) return;
+      const key = `${name.toLowerCase()}|${fold(done.title)}`;
+      const now = Date.now();
+      if (now - (kept.get(key) ?? 0) < NOTICE_ONCE_MS) return;
+      kept.set(key, now);
+      void backend.keepQuestComplete(name, done.title, done.cut).catch(() => {});
     });
   });
 }

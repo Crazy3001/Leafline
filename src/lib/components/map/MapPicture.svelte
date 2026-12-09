@@ -17,7 +17,7 @@
   import { pictureUrl } from "$lib/pictures";
   import { formatNumber } from "$lib/format";
   import { questNpcs, watchNextUp, type QuestNpcPart } from "$lib/nextup.svelte";
-  import { fold } from "$lib/questlog.svelte";
+  import { fold, logged, markOf } from "$lib/questlog.svelte";
   import { tip } from "$lib/tip.svelte";
   import type { MapPicture, MobRow, ViewPoint } from "$lib/types";
   import Pic from "$lib/ui/Pic.svelte";
@@ -43,7 +43,7 @@
     /** The map's monsters, for their levels in a spawn point's tooltip. */
     mobs?: Pick<MobRow, "id" | "name" | "level" | "hp" | "exp" | "boss">[];
     /** The map's NPCs, for how many quests each gives. */
-    npcs?: { id: number; quests: unknown[] }[];
+    npcs?: { id: number; quests: { id: number; name: string }[] }[];
     /** A monster whose spawn points stand out, such as the one under the pointer in the list. */
     highlight?: string | null;
     /** The portal the trip being followed takes next from this map. */
@@ -178,6 +178,16 @@
   /** The NPCs the player's quests under way lead to, by name folded. */
   const questParts = $derived(questNpcs());
   const partsOf = (p: ViewPoint): QuestNpcPart[] | null => (p.kind === "npc" ? (questParts.get(fold(p.name)) ?? null) : null);
+  /**
+   * Quests an NPC gives that the player can take now: only ones the Quest window's Available tab
+   * listed (or the player marked so), never ones the data merely suggests they could.
+   */
+  const offersOf = (p: ViewPoint): string[] | null => {
+    if (p.kind !== "npc") return null;
+    const gives = npcs.find((n) => n.id === p.id)?.quests ?? [];
+    const open = gives.filter((q) => markOf(logged(q.id), q.id) === "available").map((q) => q.name);
+    return open.length ? open : null;
+  };
   const partLine = (part: QuestNpcPart) =>
     part.handIn
       ? `${part.ready ? "Ready to turn in" : "Turn in"} ${part.quest} here`
@@ -188,6 +198,7 @@
     teleports: marks.filter((p) => p.teleport).length,
     npcs: marks.filter((p) => p.kind === "npc").length,
     questNpcs: marks.filter((p) => partsOf(p)).length,
+    offers: marks.filter((p) => !partsOf(p) && offersOf(p)).length,
     spawns: marks.filter((p) => p.kind === "mob").length,
   });
 
@@ -226,7 +237,8 @@
     if (point.kind === "portal") return `${point.hidden ? "Hidden portal" : "Portal"} to ${point.name}`;
     if (point.kind === "npc") {
       const parts = partsOf(point);
-      return parts ? `${point.name}: ${parts.map(partLine).join(", ")}` : point.name;
+      const lines = [...(parts ?? []).map(partLine), ...(offersOf(point) ?? []).map((q) => `You can take ${q}`)];
+      return lines.length ? `${point.name}: ${lines.join(", ")}` : point.name;
     }
     return `${point.name} spawn`;
   }
@@ -271,6 +283,7 @@
         {#each marks as point, i (i)}
           {@const out = point.kind === "portal" && !point.teleport}
           {@const parts = partsOf(point)}
+          {@const offers = parts ? null : offersOf(point)}
           <button
             class="mark {point.kind}"
             class:teleport={point.teleport}
@@ -282,6 +295,7 @@
             class:unknown={!point.known && !point.teleport}
             class:quest={parts != null}
             class:ready={parts?.some((p) => p.ready) ?? false}
+            class:offer={offers != null}
             style:left="{point.x * 100}%"
             style:top="{point.y * 100}%"
             aria-label={label(point)}
@@ -300,6 +314,8 @@
                 <span class="badge" aria-hidden="true">
                   {#if parts.some((p) => p.ready)}<Check size={10} strokeWidth={3.5} />{:else}<ScrollText size={10} strokeWidth={2.5} />{/if}
                 </span>
+              {:else if offers}
+                <span class="badge" aria-hidden="true">!</span>
               {/if}
             {/if}
           </button>
@@ -328,6 +344,7 @@
               </span>
             {:else if point.kind === "npc"}
               {@const quests = questsOf(point.id)}
+              {@const offers = offersOf(point)}
               <span class="tip-head">
                 <Pic kind="npc" id={point.id} name={point.name} size={34} />
                 <span>
@@ -338,6 +355,11 @@
               {#if parts}
                 <span class="tip-quests">
                   {#each parts as part (part.quest)}<span class:ready={part.ready}>{partLine(part)}</span>{/each}
+                </span>
+              {/if}
+              {#if offers}
+                <span class="tip-quests tip-offers">
+                  {#each offers as quest (quest)}<span>You can take {quest}</span>{/each}
                 </span>
               {/if}
             {:else}
@@ -388,6 +410,7 @@
     {#if counts.teleports}<span><i class="key teleport"></i>Teleports</span>{/if}
     {#if counts.npcs}<span><i class="key npc"></i>NPCs</span>{/if}
     {#if counts.questNpcs}<span><i class="key npc quest"></i>For your quests</span>{/if}
+    {#if counts.offers}<span><i class="key npc offer"></i>Quests you can take</span>{/if}
     {#if counts.spawns}<span><i class="key mob"></i>Spawns</span>{/if}
     <span class="hint"
       >{!large
@@ -685,6 +708,32 @@
     font-size: var(--text-xs);
   }
 
+  /* NPCs with a quest the Quest window says the player can take: a white ring and a "!" badge,
+     quieter than the gold of quests under way. */
+  .npc.offer {
+    z-index: 4;
+  }
+
+  .npc.offer .shape {
+    width: 14px;
+    height: 14px;
+    box-shadow:
+      0 0 0 2px #10130f,
+      0 0 0 4px #f4f6f8,
+      0 0 9px 3px rgba(255, 255, 255, 0.3);
+  }
+
+  .npc.offer .badge {
+    background: #f4f6f8;
+    font-size: 11px;
+    font-weight: 800;
+    line-height: 1;
+  }
+
+  .tip-offers {
+    color: var(--text);
+  }
+
   .tip-quests .ready {
     font-weight: 600;
   }
@@ -851,6 +900,12 @@
     height: 8px;
     border: 1.5px dashed color-mix(in srgb, var(--marker-portal) 55%, #fff);
     background: #10130f;
+  }
+
+  .key.npc.offer {
+    box-shadow:
+      0 0 0 1px #10130f,
+      0 0 0 2.5px #f4f6f8;
   }
 
   .key.npc.quest {

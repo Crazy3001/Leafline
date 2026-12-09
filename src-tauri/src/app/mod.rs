@@ -273,6 +273,7 @@ pub fn run() {
             generated::questlog::quest_log,
             generated::questlog::forget_quest_log,
             generated::questlog::keep_quest_helper,
+            generated::questlog::keep_quest_complete,
             generated::questlog::set_quest_mark,
             generated::questlog::set_quest_follow,
             generated::questlog::quest_region_totals,
