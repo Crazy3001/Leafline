@@ -4,7 +4,7 @@
   <span class="plain">Leafline</span>
   <span aria-hidden="true"
     >Leafl<span class="i"
-      >ı<svg viewBox="0 -29 33 30"><path d="M0 0C0-18 13-28 32-27C32-8 19 2 0 0Z" fill="#37a05c" /></svg></span
+      >ı<svg viewBox="0 -29 33 30"><path d="M0 0C0-18 13-28 32-27C32-8 19 2 0 0Z" fill="#4fbf73" /></svg></span
     >ne</span
   >
 </span>

@@ -24,7 +24,6 @@
   import CharacterSwitch from "./CharacterSwitch.svelte";
   import ShareButton from "./ShareButton.svelte";
   import Wordmark from "$lib/components/Wordmark.svelte";
-  import Logo from "$lib/components/Logo.svelte";
   import { DESK_TOOL_PAGES, ZOOMS, type DeskView } from "$lib/desk";
   import { can, isWeb } from "$lib/platform";
   import { noteRecordsSaved, recordsSavedAt } from "$lib/recordsfile";
@@ -115,7 +114,7 @@
 
 <aside class:folded aria-label="Desk view">
   <div class="brand">
-    {#if !folded}<Logo size={webDesk ? 27 : 18} /><span class="word"><Wordmark /></span>{/if}
+    {#if !folded}<span class="word"><Wordmark /></span>{/if}
     {#if !webDesk}
     <button class="icon-btn sm look" aria-label={flip.label} use:tip={flip.label} onclick={() => void changeSettings({ theme: flip.to })}>
       {#if dark}<Sun size={16} />{:else}<Moon size={16} />{/if}
@@ -234,10 +233,6 @@
 
   :global(:where(html[data-theme^="website-"])) .fold {
     margin-left: auto;
-  }
-
-  :global(:where(html[data-theme^="website-"])) .brand > :global(svg) {
-    flex: none;
   }
 
   :global(:where(html[data-theme^="website-"])) .folded .fold {
