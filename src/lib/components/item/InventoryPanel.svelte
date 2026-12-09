@@ -65,10 +65,18 @@
   let scroller = $state<HTMLElement | null>(null);
 
   const checks = $derived(inventoryChecks());
-  const tab = $derived<BagTab>(pin?.tab ?? checks[0]?.tab ?? "equip");
+  /** An item hovered in game since the last tab was read: following the game goes to it, as a tab
+   *  read before isn't handed over again just for being shown. */
+  const hoveredSince = $derived.by(() => {
+    const copy = bag.lastCopy;
+    const last = checks[0];
+    if (pin || !copy || !last || copy.when <= (last.readId ?? last.at * 1000)) return null;
+    return checks.some((view) => atPlace(view, copy)) ? copy : null;
+  });
+  const tab = $derived<BagTab>(pin?.tab ?? hoveredSince?.tab ?? checks[0]?.tab ?? "equip");
   const blocks = $derived(joinViews(checks.filter((check) => check.tab === tab)));
   const block = $derived<BagBlock | null>(
-    blocks.find((b) => b.views.some((view) => positionKey(view) === pin?.position)) ?? blocks[0] ?? null,
+    blocks.find((b) => b.views.some((view) => (pin ? positionKey(view) === pin.position : !!hoveredSince && atPlace(view, hoveredSince)))) ?? blocks[0] ?? null,
   );
   /** The block's most recent read. */
   const newest = $derived(block?.views[0] ?? null);
