@@ -1,7 +1,7 @@
 // The two kinds of report: automatic map sessions and manual monster marks.
 
 import { RATES, accountFrom, ipKey, isBanned, rateLimit, requireAccount, verifyTurnstile } from './guard';
-import { HEAT_GRID, HeatSquare, JOB_BRANCHES, JobBranch, MapPart, RateStretch, checkSession, isLevelBand } from './rules';
+import { HEAT_REACH, HeatSquare, JOB_BRANCHES, JobBranch, MapPart, RateStretch, checkSession, isLevelBand } from './rules';
 import { Env, HttpError, SUBMISSION_LICENCE, dayOf, isCount, isId, json, now, readJson, sha256Hex } from './util';
 
 const MAX_MAPS = 40;
@@ -55,7 +55,8 @@ function parseHeat(heat: unknown): HeatSquare[] {
     if (!s || typeof s !== 'object') throw new HttpError(400, 'bad heat entry');
     onlyKnown(s as Record<string, unknown>, BATCH_FIELDS.heat, 'heat');
     const { x, y, seconds } = s as Record<string, unknown>;
-    if (!isCount(x, HEAT_GRID - 1) || !isCount(y, HEAT_GRID - 1)) throw new HttpError(400, 'bad heat square');
+    const inReach = (v: unknown): v is number => Number.isInteger(v) && Math.abs(v as number) <= HEAT_REACH;
+    if (!inReach(x) || !inReach(y)) throw new HttpError(400, 'bad heat square');
     const key = `${x},${y}`;
     if (seen.has(key)) throw new HttpError(400, 'repeated heat square');
     seen.add(key);

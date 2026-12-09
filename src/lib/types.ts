@@ -473,13 +473,14 @@ export interface SessionSummary {
   rejected: { exp: number; mesos: number };
   /** What the Pickup Log showed picked up. */
   loot?: LootSummary;
-  /** Where on each map the time and gains came from, per square of a 64 × 64 grid over the minimap. */
+  /** Where on each map the time and gains came from, per 32-game-pixel square. */
   heat?: SessionHeatCell[];
 }
 
 /** One square of a session's heat (see HeatCell in crates/leafline-core/src/session.rs). */
 export interface SessionHeatCell {
   map: string;
+  /** The square, counted in 32 game pixels from the map's origin; can be below 0. */
   x: number;
   y: number;
   seconds: number;
@@ -622,9 +623,12 @@ export interface MapPicture {
   /** The shown part's width in the game's own pixels, before it was made smaller; the picture is
    * drawn one game pixel to one picture pixel, so this sizes a monster as it is drawn there. */
   nativeWidth?: number | null;
+  /** The shown part in game pixels: left, top, width, height. Heat is kept in game pixels and
+   * placed with this; missing when the picture's place isn't known. */
+  gameFrame?: [number, number, number, number] | null;
 }
 
-/** One cell of heat, on a 64 × 64 grid over the minimap, from 0 to 1 of the busiest. */
+/** One square of heat, counted in 32 game pixels from the map's origin, from 0 to 1 of the busiest. */
 export interface HeatSpot {
   x: number;
   y: number;
@@ -633,7 +637,7 @@ export interface HeatSpot {
 
 /** One clump of heat: where the player stood, with what they gained there. */
 export interface HotArea {
-  /** Its box and time-weighted middle, as fractions of the minimap picture. */
+  /** Its box and time-weighted middle, in game pixels. */
   left: number;
   top: number;
   right: number;

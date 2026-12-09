@@ -37,6 +37,7 @@ use std::collections::VecDeque;
 use serde::{Deserialize, Serialize};
 
 use crate::loot::{LootSummary, LootTally, Pickup};
+use crate::mapdata::layout::MinimapFrame;
 use crate::pipeline::Analysis;
 use crate::readers::hud::{self, Exp};
 use crate::readers::map::MapReading;
@@ -70,6 +71,9 @@ pub struct Sample {
     pub quick_slots: Option<Vec<SeenSlot>>,
     /// Where the player's dot is on the minimap picture, as fractions of its width and height.
     pub position: Option<(f32, f32)>,
+    /// What the map's minimap picture covers, from the map data, which turns `position` into game
+    /// pixels. Without it the position places no heat.
+    pub minimap: Option<MinimapFrame>,
 }
 
 /// A quick slot as read: its number, its count (`None` with none, or one not read for sure),
@@ -121,6 +125,7 @@ impl Sample {
                 bar.slots.iter().map(|s| SeenSlot { slot: s.index, count: s.count, look: s.picture.look(), picture: s.picture.clone() }).collect()
             }),
             position: analysis.minimap.map(|dot| (dot.x, dot.y)),
+            minimap: None,
         }
     }
 }
@@ -339,26 +344,28 @@ pub struct SessionSummary {
     pub rejected: Rejected,
     /// What the Pickup Log showed picked up.
     pub loot: LootSummary,
-    /// Where on each map the time and gains came from, by cell of the minimap picture. It stays
-    /// on this PC.
+    /// Where on each map the time and gains came from, by square of the map in game pixels. It
+    /// stays on this PC.
     pub heat: Vec<HeatCell>,
 }
 
-/// Cells across and down a minimap picture that the player's position is counted in: about the
-/// size of the player's dot on a minimap, so a platform and the one above it stay apart.
-pub const HEAT_GRID: u8 = 64;
+/// The side of a heat square in the game's pixels, the same on every map: two pixels of the
+/// minimap (drawn at a sixteenth), about the player's dot, so a platform and the one above it
+/// stay apart.
+pub const HEAT_SQUARE: f32 = 32.0;
 /// A position read longer ago than this places nothing: the minimap was closed or covered.
 const POSITION_STALE: f64 = 6.0;
 
-/// One cell of a map's minimap picture and what was gained while the player stood in it.
+/// One square of a map and what was gained while the player stood in it.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct HeatCell {
     /// `Street : Name`, as the tracker keys maps.
     pub map: String,
-    /// From 0 at the left (top) to [`HEAT_GRID`] - 1.
-    pub x: u8,
-    pub y: u8,
+    /// The square's place: the game pixel at its left (top) edge over [`HEAT_SQUARE`]. Game
+    /// pixels start at the map's middle, so these can be below 0.
+    pub x: i16,
+    pub y: i16,
     /// Counted active time, as the session's own clock counts it.
     pub seconds: f64,
     /// Hunted EXP; quest EXP is left out.
@@ -951,7 +958,8 @@ impl SessionTracker {
             // A position from the last map says nothing about this one.
             self.position = None;
         }
-        if let Some((x, y)) = sample.position {
+        if let (Some((x, y)), Some(frame)) = (sample.position, sample.minimap) {
+            let (x, y) = frame.game(x, y);
             self.position = Some((x, y, sample.at));
         }
         if sample.map.is_some() {
@@ -1819,7 +1827,7 @@ impl SessionTracker {
         if self.town || at - seen > POSITION_STALE {
             return None;
         }
-        let cell = |v: f32| ((v.clamp(0.0, 1.0) * f32::from(HEAT_GRID)) as u8).min(HEAT_GRID - 1);
+        let cell = |v: f32| (v / HEAT_SQUARE).floor().clamp(f32::from(i16::MIN), f32::from(i16::MAX)) as i16;
         let (x, y) = (cell(x), cell(y));
         let index = self
             .heat
@@ -2948,9 +2956,12 @@ mod tests {
         let mut tracker = SessionTracker::new(config);
         let mut points = 10_000;
         let mut mesos = 1_000;
+        // A minimap covering 2048 x 1024 game pixels from the map's top left.
+        let frame = MinimapFrame { left: 0, top: 0, width: 2048, height: 1024 };
         for (from, spot) in [(0.0, (0.2, 0.5)), (120.0, (0.8, 0.5))] {
             for mut s in grind(from, 120, 4, 43, &mut points, &[43]) {
                 s.position = Some(spot);
+                s.minimap = Some(frame);
                 if (s.at as u32).is_multiple_of(10) {
                     mesos += 10;
                     s.mesos = Some(mesos);
@@ -2970,7 +2981,7 @@ mod tests {
             .iter()
             .find(|c| c.x == 51)
             .expect("the right spot");
-        assert_eq!((left.y, right.y), (32, 32));
+        assert_eq!((left.y, right.y), (16, 16));
         assert_eq!(left.exp + right.exp, summary.exp_gained);
         assert_eq!(left.kills + right.kills, summary.kills);
         assert!(left.seconds > 100.0 && right.seconds > 100.0);
@@ -2986,6 +2997,7 @@ mod tests {
         let mut seen = grind(0.0, 60, 4, 43, &mut points, &[43]);
         // One early sighting goes stale: the minimap was closed after it.
         seen[0].position = Some((0.5, 0.5));
+        seen[0].minimap = Some(MinimapFrame { left: -500, top: -300, width: 1000, height: 600 });
         for s in &seen {
             tracker.push(s);
         }

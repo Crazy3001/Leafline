@@ -113,6 +113,8 @@ fn with_numeral(name: &str, frame: &Frame) -> String {
 /// A title settled against the known maps, as the program settles its own: the map's own name
 /// and street, whether it is a town, and what each of its monsters gives.
 pub struct Settled {
+    /// The map's id in the data.
+    pub id: u32,
     pub reading: MapReading,
     pub town: bool,
     pub kill_exp: Vec<u32>,
@@ -123,6 +125,7 @@ pub fn settle(atlas: &Atlas, title: &RawTitle, rect: leafline_core::vision::Rect
     let town = atlas.is_town(known.id);
     let kill_exp = atlas.card(known.id).map(|c| c.mobs.iter().map(|m| m.exp).collect()).unwrap_or_default();
     Some(Settled {
+        id: known.id,
         reading: MapReading { street: known.street, name: known.name, collapsed: title.collapsed, rect, twin: None },
         town,
         kill_exp,

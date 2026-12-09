@@ -1088,7 +1088,8 @@ mod tests {
         let atlas = world();
         let measured = [rate("Fern Road : Mossbank Meadow I", 600.0, 60.0, Some(5))];
         let layout = |map, walkable, spawn_points, spawn_platforms| MapLayout {
-            map, width: Some(1000), height: Some(600), walkable, platforms: spawn_platforms, spawn_points,
+            map, minimap: None,
+            osms_picture: None, width: Some(1000), height: Some(600), walkable, platforms: spawn_platforms, spawn_points,
             spawn_platforms, ropes: 0, ladders: 0,
         };
         let den = |layouts: &Layouts| {

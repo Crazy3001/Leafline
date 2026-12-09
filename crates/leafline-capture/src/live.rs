@@ -14,6 +14,10 @@ use leafline_core::loot::Pickup;
 use leafline_core::mapdata::QuestTitles;
 use leafline_core::mapdata::loot::name_item;
 use leafline_core::mapdata::atlas::Atlas;
+use leafline_core::mapdata::layout::{self, Layouts};
+
+/// The name [`LiveReader::set_data`] takes Leafline's map layout file (`client/maps.json`) by.
+pub const LAYOUTS_FILE: &str = "layouts.json";
 use leafline_core::mapdata::osms::{Dataset, Records};
 use leafline_core::pipeline::{self, Analysis};
 use leafline_core::readers::pickup::{self, PickupReader};
@@ -422,6 +426,9 @@ pub struct LiveReader {
     /// of it that minimap and quest titles are settled against.
     dataset: Dataset,
     atlas: Option<Atlas>,
+    /// Every map's layout from Leafline's data, for what each minimap covers. Empty until handed
+    /// over, and then the dot places no heat.
+    layouts: Layouts,
     /// The Quest Helper's quests held steady from one reading to the next, as the program does.
     quests: QuestTitles,
     /// The Pickup Log, read on every full read and looked at between them; the items it names
@@ -473,6 +480,7 @@ impl LiveReader {
             words: DarkText::default(),
             dataset: Dataset::default(),
             atlas: None,
+            layouts: Layouts::default(),
             quests: QuestTitles::default(),
             pickups: PickupReader::default(),
             catalog: None,
@@ -495,8 +503,14 @@ impl LiveReader {
 
     /// One of the reference data files (OSMS `maps.json`, `quests.json`, `items.json` or
     /// `monsters.json`), to settle titles against. Maps are needed for the minimap; quests (with
-    /// items and monsters) steady the Quest Helper's titles.
+    /// items and monsters) steady the Quest Helper's titles. Also Leafline's layout file as [`LAYOUTS_FILE`],
+    /// which places the minimap dot in game pixels for heat.
     pub fn set_data(&mut self, file: &str, json: &[u8]) -> Result<(), String> {
+        if file == LAYOUTS_FILE {
+            let rows = layout::parse(json).map_err(|e| e.to_string())?;
+            self.layouts = rows.into_iter().map(|l| (l.map, l)).collect();
+            return Ok(());
+        }
         if !["maps.json", "quests.json", "items.json", "monsters.json"].contains(&file) {
             return Err(format!("not a data file the reader uses: {file}"));
         }
@@ -619,6 +633,7 @@ impl LiveReader {
         }
         let mut sample = Sample::from_analysis(at, &analysis);
         if let Some(found) = settled {
+            sample.minimap = self.layouts.get(&found.id).and_then(|l| l.minimap);
             sample.town = found.town;
             sample.kill_exp = found.kill_exp;
         }

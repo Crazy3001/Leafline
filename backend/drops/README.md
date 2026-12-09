@@ -25,7 +25,7 @@ every one of them.
 - Solo or party.
 - The level band, 5 levels wide (1–4, 5–9, 10–14, …).
 - The job branch: Beginner, Warrior, Magician, Bowman, Thief or Pirate.
-- Where on the map the player stood: seconds per square of a 64 × 64 grid over the minimap, added
+- Where on the map the player stood: seconds per square of 32 game pixels, added
   up over the session. No path through the map and no times of day.
 - The Leafline version.
 - A random ID for the session, so it counts once.

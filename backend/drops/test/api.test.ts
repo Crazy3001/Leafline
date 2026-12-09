@@ -529,20 +529,22 @@ describe('where players train', () => {
   const heatOf = async () => ((await call('GET', `/v1/totals/maps/${MAP_A}`)).body as { heat?: { reporters: number; squares: number[][] } }).heat;
 
   it('shows squares only once 3 reporters have heat, and only squares 2 of them stood in', async () => {
-    await post(withHeat(1, [{ x: 10, y: 20, seconds: 900 }, { x: 11, y: 20, seconds: 900 }]), '198.51.100.1');
-    await post(withHeat(2, [{ x: 10, y: 20, seconds: 1200 }, { x: 40, y: 5, seconds: 600 }]), '198.51.100.2');
+    await post(withHeat(1, [{ x: -10, y: 20, seconds: 900 }, { x: 11, y: 20, seconds: 900 }]), '198.51.100.1');
+    await post(withHeat(2, [{ x: -10, y: 20, seconds: 1200 }, { x: 40, y: 5, seconds: 600 }]), '198.51.100.2');
     await buildTotals(env);
     expect(await heatOf()).toBeUndefined();
-    await post(withHeat(3, [{ x: 10, y: 20, seconds: 300 }, { x: 11, y: 20, seconds: 300 }]), '198.51.100.3');
+    await post(withHeat(3, [{ x: -10, y: 20, seconds: 300 }, { x: 11, y: 20, seconds: 300 }]), '198.51.100.3');
     await buildTotals(env);
     const heat = await heatOf();
     expect(heat?.reporters).toBe(3);
-    expect(heat?.squares.map(([x, y]) => `${x},${y}`)).toEqual(['10,20', '11,20']);
+    expect(heat?.squares.map(([x, y]) => `${x},${y}`)).toEqual(['-10,20', '11,20']);
     expect(heat?.squares[0][2]).toBe(1);
   });
 
-  it('refuses squares off the grid, repeats, extra fields and more time than the session', async () => {
-    expect((await post(withHeat(1, [{ x: 64, y: 0, seconds: 10 }]))).status).toBe(400);
+  it('refuses squares out of reach or between squares, repeats, extra fields and more time than the session', async () => {
+    expect((await post(withHeat(1, [{ x: 1025, y: 0, seconds: 10 }]))).status).toBe(400);
+    expect((await post(withHeat(1, [{ x: 0, y: -1025, seconds: 10 }]))).status).toBe(400);
+    expect((await post(withHeat(1, [{ x: 0.5, y: 0, seconds: 10 }]))).status).toBe(400);
     expect((await post(withHeat(1, [{ x: 1, y: 1, seconds: 10 }, { x: 1, y: 1, seconds: 5 }]))).status).toBe(400);
     expect((await post(withHeat(1, [{ x: 1, y: 1, seconds: 10, at: 5 }]))).status).toBe(400);
     await post(withHeat(1, [{ x: 1, y: 1, seconds: 5000 }]));

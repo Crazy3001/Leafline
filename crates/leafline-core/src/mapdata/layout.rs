@@ -32,12 +32,48 @@ const WALK_SHARE: f64 = 0.5;
 /// Seconds lost going up or down to another platform, by rope, ladder or jump.
 const CLIMB_SECONDS: f64 = 2.0;
 
+/// The part of a map its minimap picture covers, in the game's pixels: a spot on the minimap at
+/// fractions `(fx, fy)` of the picture is at `left + fx * width`, `top + fy * height` in the map.
+/// Every map's minimap is drawn at the same scale (a sixteenth), so this is the same measure on
+/// every map.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+pub struct MinimapFrame {
+    pub left: i32,
+    pub top: i32,
+    pub width: u32,
+    pub height: u32,
+}
+
+impl MinimapFrame {
+    /// The game pixel at fractions `(fx, fy)` of the minimap picture.
+    pub fn game(&self, fx: f32, fy: f32) -> (f32, f32) {
+        (
+            self.left as f32 + fx.clamp(0.0, 1.0) * self.width as f32,
+            self.top as f32 + fy.clamp(0.0, 1.0) * self.height as f32,
+        )
+    }
+}
+
+/// How far OSMS's picture of a map is moved from the game's pixels: picture pixel = game pixel +
+/// offset. Matched from the portals, NPCs and spawns both list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+pub struct PictureOffset {
+    pub x: i32,
+    pub y: i32,
+}
+
 /// One map's layout, in the game's pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all(serialize = "camelCase"))]
 pub struct MapLayout {
     #[serde(rename(deserialize = "id"))]
     pub map: u32,
+    /// What the minimap picture covers; `None` for a map without a minimap.
+    #[serde(default)]
+    pub minimap: Option<MinimapFrame>,
+    /// Where OSMS's picture of the map sits; `None` when it couldn't be matched.
+    #[serde(default)]
+    pub osms_picture: Option<PictureOffset>,
     pub width: Option<u32>,
     pub height: Option<u32>,
     /// Summed horizontal length of every floor.
@@ -108,7 +144,8 @@ pub fn refresh(store: &mut Store, source: &dyn Source, now: i64) -> Result<bool>
     }
 }
 
-fn parse(body: &[u8]) -> Result<Vec<MapLayout>> {
+/// Reads the layout file as downloaded.
+pub fn parse(body: &[u8]) -> Result<Vec<MapLayout>> {
     #[derive(Deserialize)]
     struct File {
         schema: u32,
@@ -136,7 +173,8 @@ mod tests {
 
     // Made-up maps in the data repository's shape.
     const FILE: &str = r#"{"schema": 1, "about": "test", "maps": [
-        {"id": 1, "width": 1000, "height": 600, "walkable": 4000, "platforms": 1, "spawn_points": 20,
+        {"id": 1, "minimap": {"left": -300, "top": -400, "width": 1100, "height": 640}, "osms_picture": {"x": 410, "y": 1335},
+         "width": 1000, "height": 600, "walkable": 4000, "platforms": 1, "spawn_points": 20,
          "spawn_platforms": 1, "ropes": 0, "ladders": 0},
         {"id": 2, "width": 2500, "height": 2000, "walkable": 10000, "platforms": 12, "spawn_points": 40,
          "spawn_platforms": 9, "ropes": 5, "ladders": 2},
@@ -162,6 +200,17 @@ mod tests {
         assert!((flat - 200.0 * 0.5 / WALK_SPEED).abs() < 1e-9, "{flat}");
         assert!(spread > flat, "{spread} vs {flat}");
         assert_eq!(all[&3].walk_seconds_per_kill(), None, "no spawns, nothing to walk between");
+    }
+
+    #[test]
+    fn a_minimap_spot_turns_into_game_pixels() {
+        let all = layouts();
+        let frame = all[&1].minimap.unwrap();
+        assert_eq!(frame.game(0.0, 0.0), (-300.0, -400.0));
+        assert_eq!(frame.game(0.5, 1.0), (250.0, 240.0));
+        assert_eq!(all[&2].minimap, None, "a map without a minimap");
+        assert_eq!(all[&1].osms_picture, Some(PictureOffset { x: 410, y: 1335 }));
+        assert_eq!(all[&2].osms_picture, None);
     }
 
     #[test]
@@ -196,7 +245,7 @@ mod tests {
         use crate::mapdata::travel::Travel;
         let route = world().route_with(5, 3, &Travel::none()).unwrap();
         assert_eq!(route.steps.len(), 3);
-        let wide = |id| MapLayout { map: id, width: Some(1000), height: Some(600), walkable: 0, platforms: 1,
+        let wide = |id| MapLayout { map: id, minimap: None, osms_picture: None, width: Some(1000), height: Some(600), walkable: 0, platforms: 1,
             spawn_points: 0, spawn_platforms: 0, ropes: 0, ladders: 0 };
         let mut all: Layouts = (1..=9).map(|id| (id, wide(id))).collect();
         let seconds = route_walk_seconds(&route, &all).unwrap();
