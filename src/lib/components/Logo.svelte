@@ -2,8 +2,8 @@
   let { size = 18 }: { size?: number } = $props();
 </script>
 
-<!-- A simple leaf mark drawn for this project. -->
-<svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
-  <path d="M4.5 19.5C4 11 9.5 4.5 20 4c.4 9.8-5.6 15.6-15.5 15.5Z" fill="var(--accent)" />
-  <path d="M4.5 19.5 14 10" stroke="#2a1a05" stroke-opacity="0.6" stroke-width="1.6" stroke-linecap="square" />
+<!-- Leafline's mark, drawn for this project: the leaf that dots the i in its name (Wordmark.svelte).
+     static/favicon.svg is the same drawing. -->
+<svg width={size} height={size} viewBox="-1 -30.5 34 34" aria-hidden="true">
+  <path d="M0 0C0-18 13-28 32-27C32-8 19 2 0 0Z" fill="#4fbf73" />
 </svg>
