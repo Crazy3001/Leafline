@@ -99,6 +99,7 @@ import type {
   SessionTurn,
   SessionTimeline,
   MapHeat,
+  KeptSpot,
   MapNote,
   ShortcutInfo,
   StarterPlan,
@@ -366,6 +367,10 @@ export interface Backend {
   sessionTimeline(id: number): Promise<SessionTimeline>;
   /** Where on a map (`Street : Name`) the player stood, as hot areas; one character's or, with null, everyone's. */
   mapHeat(map: string, character: string | null): Promise<MapHeat>;
+  /** The heat zones kept as named spots on a map (`Street : Name`). */
+  heatSpots(map: string): Promise<KeptSpot[]>;
+  /** Replaces a map's kept spots; gives back what was saved. */
+  setHeatSpots(map: string, spots: KeptSpot[]): Promise<KeptSpot[]>;
   /** Opens the desk view on its Training log tab, or brings it forward there. */
   showTraining(): Promise<void>;
   /** Opens the desk view, the panels side by side in a window of its own, or brings it forward. */

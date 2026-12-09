@@ -5,6 +5,7 @@ import { isWeb } from "../platform";
 import type { Backend } from "../api";
 import { palette } from "../ui/themes";
 import type {
+  KeptSpot,
   WholeQuest,
   MapHeat,
   Analysis,
@@ -1141,6 +1142,11 @@ export const mockBackend: Backend = {
   ],
   sessionTimeline: async (id) => sampleTimelines.get(id) ?? { points: [], events: [] },
   mapHeat: async (map) => sampleHeat(map),
+  heatSpots: async (map) => structuredClone(keptSpots.get(map) ?? []),
+  setHeatSpots: async (map, spots) => {
+    keptSpots.set(map, structuredClone(spots));
+    return structuredClone(spots);
+  },
   setTyping: async () => {},
   mapNote: async (mapId) => mapNotes.get(mapId) ?? null,
   async setMapNote(mapId, map, note) {
@@ -1985,6 +1991,8 @@ function mockStats(): StatsView {
 }
 
 /** Two made-up hot areas on any map: a long stay on the left, a short one on the right. */
+const keptSpots = new Map<string, KeptSpot[]>();
+
 function sampleHeat(map: string): MapHeat {
   // In 32-game-pixel squares: a long stay on one platform, a shorter one on the platform above, and
   // a few passing cells between them, as a rope climbed now and then leaves.

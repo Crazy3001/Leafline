@@ -9,6 +9,7 @@ pub mod builds;
 pub mod characters;
 pub mod drops;
 pub mod heat;
+pub mod heatspots;
 pub mod loot;
 pub mod notes;
 pub mod potions;
@@ -327,6 +328,17 @@ UPDATE session_heat SET x = -x - 1;
     // The records don't hold each map's minimap frame to move a square kept before, so those go.
     "
 DELETE FROM session_heat;
+",
+    // Heat zones kept together as one named training spot (2026-12-09).
+    "
+CREATE TABLE heat_spots (
+    map TEXT NOT NULL,
+    id TEXT NOT NULL,
+    place INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    cells TEXT NOT NULL,
+    PRIMARY KEY (map, id)
+);
 ",
 ];
 

@@ -16,6 +16,7 @@ use crate::readers::charinfo::SeenLook;
 use crate::userdata::characters::{KnownCharacter, SeenCharacter};
 use crate::userdata::drops::{LoggedDrop, NewDrop};
 use crate::userdata::heat::MapHeat;
+use crate::userdata::heatspots::KeptSpot;
 use crate::userdata::notes::{ItemNote, MapNote};
 use crate::userdata::potions::{PotionSlot, SessionPotion};
 use crate::userdata::sessions::{LevelExp, MapRate, SavedSession, SessionTimeline};
@@ -455,6 +456,19 @@ pub fn session_history(h: &dyn Host) -> Result<History> {
 pub fn map_heat(h: &dyn Host, map: String, character: Option<String>) -> Result<MapHeat> {
     h.records()
         .with(|db| db.map_heat(&map, character.as_deref()))
+}
+
+/// The heat zones the player kept together as named spots on a map (`Street : Name`).
+pub fn heat_spots(h: &dyn Host, map: String) -> Result<Vec<KeptSpot>> {
+    h.records().with(|db| db.heat_spots(&map))
+}
+
+/// Replaces a map's kept spots, and gives back what was saved.
+pub fn set_heat_spots(h: &dyn Host, map: String, spots: Vec<KeptSpot>) -> Result<Vec<KeptSpot>> {
+    h.records().with(|db| {
+        db.set_heat_spots(&map, &spots)?;
+        db.heat_spots(&map)
+    })
 }
 
 /// The EXP each level takes, as far as the player's HUD has shown it.

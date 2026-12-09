@@ -26,7 +26,7 @@
   import { mapLabel } from "$lib/format";
   import { mapTotals } from "$lib/communityShare.svelte";
   import HeatCompare from "./HeatCompare.svelte";
-  import { growSpots, heatUnits } from "$lib/heatSpots.svelte";
+  import { growSpots, heatUnits, loadSpots } from "$lib/heatSpots.svelte";
   import MapHeatLayer from "./MapHeatLayer.svelte";
   import { formatNumber } from "$lib/format";
   import { questNpcs, watchNextUp, type QuestNpcPart } from "$lib/nextup.svelte";
@@ -96,7 +96,7 @@
   /** The player's kept spots with time here, then the zones in none. */
   const heatMap = $derived(map ? mapLabel(map) : "");
   const units = $derived(heat && heatMap ? heatUnits(heatMap, heat) : []);
-  $effect(() => growSpots(units));
+  $effect(() => growSpots(heatMap, units));
   let showSpawns = $state(true);
 
   // Where everyone who shares trains here, from the community totals (3 or more players). Off until
@@ -134,8 +134,8 @@
     heat = null;
     if (!label) return;
     let gone = false;
-    backend.mapHeat(label, character).then(
-      (h) => !gone && (heat = h.areas.length ? h : null),
+    Promise.all([backend.mapHeat(label, character), loadSpots(label).catch(() => {})]).then(
+      ([h]) => !gone && (heat = h.areas.length ? h : null),
       () => {},
     );
     return () => (gone = true);
