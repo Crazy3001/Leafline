@@ -75,10 +75,12 @@
 </script>
 
 {#if !ready}
-  <Card title="Map data">
-    <p class="hint">Items, monsters, maps and NPCs need the map data.</p>
-    <MapDataPanel compact />
-  </Card>
+  <div class="waiting">
+    <Card title="Map data">
+      <p class="hint">Items, monsters, maps and NPCs need the map data.</p>
+      <MapDataPanel compact />
+    </Card>
+  </div>
 {:else}
   <div class="home">
     <div class="column">
@@ -146,6 +148,11 @@
 {/if}
 
 <style>
+  /* Clear of the kind row above, as the lists and the home page are. */
+  .waiting {
+    padding-top: var(--space-3);
+  }
+
   .home {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr));
