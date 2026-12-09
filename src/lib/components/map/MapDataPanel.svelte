@@ -4,6 +4,7 @@
   import { Database, LoaderCircle, RefreshCw } from "@lucide/svelte";
 
   import { backend } from "$lib/api";
+  import { storage } from "$lib/platform/storage.svelte";
   import { OSMS_CREDIT, OSMS_URL, ago, downloadMapData, mapData, watchMapData } from "$lib/mapdata.svelte";
 
   let { compact = false }: { compact?: boolean } = $props();
@@ -11,6 +12,8 @@
   watchMapData();
 
   const status = $derived(mapData.status);
+  /** Another tab of this browser holds Leafline's storage (see storage.svelte.ts). */
+  const elsewhere = $derived(!status?.ready && storage.state === "in-use");
   const maps = $derived(status?.files.find((f) => f.name === "maps.json")?.records);
   const updated = $derived(
     status?.dataUpdatedAt ? new Date(status.dataUpdatedAt).toLocaleDateString(undefined, { dateStyle: "medium" }) : null,
@@ -30,11 +33,14 @@
     </button>
   {:else if mapData.downloading || !mapData.error}
     <p class="explain" role="status"><span class="spin"><LoaderCircle size={13} /></span>Getting map data…</p>
+  {:else if elsewhere}
+    <!-- The notice at the bottom has the button that brings Leafline here. -->
+    <p class="explain">Leafline is open in another tab, so the map data is there.</p>
   {:else}
     <p class="explain">The map data didn't download. Check your connection.</p>
     <button class="btn primary" onclick={() => downloadMapData(false)}><RefreshCw size={13} />Try again</button>
   {/if}
-  {#if mapData.error}<p class="error">{mapData.error}</p>{/if}
+  {#if mapData.error && !elsewhere}<p class="error">{mapData.error}</p>{/if}
   {#if mapData.message && !compact}<p class="message">{mapData.message}</p>{/if}
   {#if !compact}
     <button class="credit" onclick={() => backend.openLink(OSMS_URL)}>{OSMS_CREDIT}</button>

@@ -21,6 +21,9 @@ impl Xhr {
     }
 }
 
+/// How long one download may take before it counts as failed.
+const TIMEOUT_MS: u32 = 60_000;
+
 const WIKI_API: &str = "https://mapleclassic.wiki/api.php";
 
 /// The wiki's API answers another site's page only when asked with `origin=*` (no cookies).
@@ -51,6 +54,10 @@ impl Source for Xhr {
         let request = XmlHttpRequest::new().map_err(|err| js_error(&url, err))?;
         request.open_with_async("GET", &url, false).map_err(|err| js_error(&url, err))?;
         request.set_response_type(XmlHttpRequestResponseType::Arraybuffer);
+        // The worker waits on this request, and every call from the page waits on the worker: a
+        // request that stalls would hold the whole site. The program gives up after 30 seconds;
+        // the browser gets longer for the big files on a slow line.
+        request.set_timeout(TIMEOUT_MS);
         // Browsers don't let pages set User-Agent; the wiki reads this header instead.
         if url.starts_with(WIKI_API) {
             let _ = request.set_request_header("Api-User-Agent", USER_AGENT);

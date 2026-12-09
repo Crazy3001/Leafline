@@ -182,10 +182,12 @@
 </script>
 
 {#if !ready}
-  <Card title="Map search" plain={pinned}>
-    <p class="lead">Search every map once the map data is downloaded.</p>
-    <MapDataPanel compact />
-  </Card>
+  <div class="waiting" class:pinned>
+    <Card title="Map search" plain={pinned}>
+      <p class="lead">Search every map once the map data is downloaded.</p>
+      <MapDataPanel compact />
+    </Card>
+  </div>
 {:else}
   <SearchBar
     value={query.text}
@@ -296,6 +298,15 @@
 {/if}
 
 <style>
+  /* Clear of the kind row above, as the lists and the home page are. */
+  .waiting {
+    padding-top: var(--space-3);
+  }
+
+  .waiting.pinned {
+    padding-top: 0;
+  }
+
   .save-row {
     margin: var(--space-0-5) 0 var(--space-2);
   }

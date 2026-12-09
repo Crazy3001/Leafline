@@ -100,10 +100,12 @@
 </script>
 
 {#if !ready}
-  <Card title="NPC search" plain={pinned}>
-    <p class="lead">Search every NPC once the map data is downloaded.</p>
-    <MapDataPanel compact />
-  </Card>
+  <div class="waiting" class:pinned>
+    <Card title="NPC search" plain={pinned}>
+      <p class="lead">Search every NPC once the map data is downloaded.</p>
+      <MapDataPanel compact />
+    </Card>
+  </div>
 {:else}
   <SearchBar
     value={query.text}
@@ -165,6 +167,15 @@
 {/if}
 
 <style>
+  /* Clear of the kind row above, as the lists and the home page are. */
+  .waiting {
+    padding-top: var(--space-3);
+  }
+
+  .waiting.pinned {
+    padding-top: 0;
+  }
+
   .lead {
     margin: 0 0 var(--space-2);
     color: var(--muted);
