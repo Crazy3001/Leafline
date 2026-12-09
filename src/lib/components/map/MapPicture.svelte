@@ -10,20 +10,28 @@
   // pointed at in the Portals section, stand out. Spawn points show the monster's own picture, growing a little as
   // the zoom goes in; a dot stands in when pictures are off or missing. NPCs the player's quests
   // under way lead to (who takes each in, or gave it when that isn't known) get a gold ring and badge.
+  // Given the map, the heat of where the player stood there (MapHeatLayer) lies under the marks,
+  // and the legend can hide it.
   import { Check, LoaderCircle, Maximize2, Minus, Plus, Scan, ScrollText } from "@lucide/svelte";
 
   import { openBigMap } from "$lib/bigmap.svelte";
   import { openPeek } from "$lib/peek.svelte";
   import { pictureUrl } from "$lib/pictures";
+  import { backend } from "$lib/api";
+  import { characters } from "$lib/characters.svelte";
+  import { history, watchHistory } from "$lib/history.svelte";
+  import { mapLabel } from "$lib/format";
+  import MapHeatLayer from "./MapHeatLayer.svelte";
   import { formatNumber } from "$lib/format";
   import { questNpcs, watchNextUp, type QuestNpcPart } from "$lib/nextup.svelte";
   import { fold, logged, markOf } from "$lib/questlog.svelte";
   import { tip } from "$lib/tip.svelte";
-  import type { MapPicture, MobRow, ViewPoint } from "$lib/types";
+  import type { MapHeat, MapPicture, MapRef, MobRow, ViewPoint } from "$lib/types";
   import Pic from "$lib/ui/Pic.svelte";
 
   let {
     mapId,
+    map = null,
     picture,
     done,
     highlight = null,
@@ -36,6 +44,8 @@
     large = false,
   }: {
     mapId: number;
+    /** The map itself, for the heat of where the player stood on it; none is drawn without it. */
+    map?: MapRef | null;
     /** The picture's size and marks, fetched by the map's card; null while loading or missing. */
     picture: MapPicture | null;
     /** The fetch has finished, found or not. */
@@ -68,6 +78,25 @@
   // Zoom: how many times bigger, and the picture's point (0 to 1 across and down) at the middle.
   const MAX_ZOOM = 6;
   let zoom = $state(1);
+
+  // Where the player stood here, over the active character's saved sessions (or everyone's).
+  watchHistory();
+  let heat = $state<MapHeat | null>(null);
+  let showHeat = $state(true);
+  $effect(() => {
+    void history.value;
+    const label = map ? mapLabel(map) : null;
+    const character = characters.viewing;
+    heat = null;
+    if (!label) return;
+    let gone = false;
+    backend.mapHeat(label, character).then(
+      (h) => !gone && (heat = h.areas.length ? h : null),
+      () => {},
+    );
+    return () => (gone = true);
+  });
+  const crop = $derived(picture?.crop ?? null);
   let cx = $state(0.5);
   let cy = $state(0.5);
   let width = $state(0);
@@ -279,6 +308,9 @@
         onload={() => (loaded = true)}
         onerror={() => (failed = true)}
       />
+      {#if loaded && heat && crop && showHeat}
+        <MapHeatLayer {heat} {crop} />
+      {/if}
       {#if loaded}
         {#each marks as point, i (i)}
           {@const out = point.kind === "portal" && !point.teleport}
@@ -412,6 +444,15 @@
     {#if counts.questNpcs}<span><i class="key npc quest"></i>For your quests</span>{/if}
     {#if counts.offers}<span><i class="key npc offer"></i>Quests you can take</span>{/if}
     {#if counts.spawns}<span><i class="key mob"></i>Spawns</span>{/if}
+    {#if heat && crop}
+      <button
+        class="heat-toggle"
+        class:off={!showHeat}
+        aria-pressed={showHeat}
+        use:tip={"Where you stood, from your minimap over your saved sessions; placed roughly, and it stays on this PC. Point at a patch for its rates."}
+        onclick={() => (showHeat = !showHeat)}><i class="key heat"></i>Where you trained</button
+      >
+    {/if}
     <span class="hint"
       >{!large
         ? "Click to enlarge · click a mark for its card"
@@ -863,6 +904,31 @@
 
   .hint {
     margin-left: auto;
+  }
+
+  .heat-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .heat-toggle:hover {
+    color: var(--text);
+  }
+
+  .heat-toggle.off {
+    text-decoration: line-through;
+  }
+
+  .key.heat {
+    border-radius: 2px;
+    background: var(--warn);
   }
 
   .key {

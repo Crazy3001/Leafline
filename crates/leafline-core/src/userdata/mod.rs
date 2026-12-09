@@ -8,6 +8,7 @@
 pub mod builds;
 pub mod characters;
 pub mod drops;
+pub mod heat;
 pub mod loot;
 pub mod notes;
 pub mod potions;
@@ -301,6 +302,20 @@ CREATE TABLE quest_marks (
     follow_at INTEGER,
     PRIMARY KEY (character, key));
 ALTER TABLE quest_log ADD COLUMN left_helper_at INTEGER;
+",
+    "
+CREATE TABLE session_heat (
+    session_id INTEGER NOT NULL,
+    map TEXT NOT NULL,
+    x INTEGER NOT NULL,
+    y INTEGER NOT NULL,
+    seconds REAL NOT NULL,
+    exp INTEGER NOT NULL,
+    kills INTEGER NOT NULL,
+    mesos INTEGER NOT NULL,
+    percent REAL NOT NULL,
+    PRIMARY KEY (session_id, map, x, y));
+CREATE INDEX session_heat_by_map ON session_heat (map);
 ",
 ];
 

@@ -15,6 +15,7 @@ use crate::userdata::{RecordsSummary, UserData};
 use crate::readers::charinfo::SeenLook;
 use crate::userdata::characters::{KnownCharacter, SeenCharacter};
 use crate::userdata::drops::{LoggedDrop, NewDrop};
+use crate::userdata::heat::MapHeat;
 use crate::userdata::notes::{ItemNote, MapNote};
 use crate::userdata::potions::{PotionSlot, SessionPotion};
 use crate::userdata::sessions::{LevelExp, MapRate, SavedSession, SessionTimeline};
@@ -446,6 +447,14 @@ pub struct History {
 
 pub fn session_history(h: &dyn Host) -> Result<History> {
     h.records().with(|db| Ok(History { sessions: db.sessions()?, maps: db.map_rates()? }))
+}
+
+/// Where on a map (`Street : Name`) the player spent their time over every saved session, as hot
+/// areas with their own rates: one character's, or everyone's with `None`. Read from the player's
+/// own minimap; it never leaves this PC.
+pub fn map_heat(h: &dyn Host, map: String, character: Option<String>) -> Result<MapHeat> {
+    h.records()
+        .with(|db| db.map_heat(&map, character.as_deref()))
 }
 
 /// The EXP each level takes, as far as the player's HUD has shown it.

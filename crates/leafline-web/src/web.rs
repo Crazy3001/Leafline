@@ -551,6 +551,7 @@ fn map_picture(host: &WebHost, id: u32) -> Result<Option<serde_json::Value>> {
         "width": view.out_width,
         "height": view.out_height,
         "points": atlas.view_points(id, &points, &view),
+        "crop": view.crop(),
         "jpeg": base64::engine::general_purpose::STANDARD.encode(jpeg),
     });
     MAP_VIEWS.with(|v| v.borrow_mut().insert(id, done.clone()));

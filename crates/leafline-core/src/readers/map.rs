@@ -177,6 +177,22 @@ pub fn title_area(frame: &Frame) -> Option<(Rect, bool)> {
     None
 }
 
+/// The expanded minimap's name band and the WORLD button's height, for readers that look below
+/// it at the map picture. `None` while the minimap is collapsed or not on screen.
+pub fn expanded_band_and_button(frame: &Frame) -> Option<(Rect, f32)> {
+    for is_orange in [
+        is_button_orange as fn(&Rgba<u8>) -> bool,
+        is_button_orange_through_video,
+    ] {
+        for button in world_buttons(frame, is_orange) {
+            if let Some(band) = expanded_band(frame, button) {
+                return Some((band, button.h));
+            }
+        }
+    }
+    None
+}
+
 /// Orange blocks shaped like the WORLD button, largest first.
 fn world_buttons(frame: &Frame, is_orange: fn(&Rgba<u8>) -> bool) -> Vec<Rect> {
     let whole = Rect::new(0.0, 0.0, frame.width() as f32, frame.height() as f32);

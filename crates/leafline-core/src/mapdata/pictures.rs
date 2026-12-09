@@ -56,9 +56,28 @@ pub struct MapView {
     pub height: u32,
     pub out_width: u32,
     pub out_height: u32,
+    /// The whole picture's size, before the cut; 0 in a view kept before it was noted.
+    #[serde(default)]
+    pub full_width: u32,
+    #[serde(default)]
+    pub full_height: u32,
 }
 
 impl MapView {
+    /// The part kept, as fractions of the whole picture: left, top, width and height. `None`
+    /// when the whole picture's size isn't known.
+    pub fn crop(&self) -> Option<[f64; 4]> {
+        let (w, h) = (f64::from(self.full_width), f64::from(self.full_height));
+        (w > 0.0 && h > 0.0).then(|| {
+            [
+                f64::from(self.left) / w,
+                f64::from(self.top) / h,
+                f64::from(self.width) / w,
+                f64::from(self.height) / h,
+            ]
+        })
+    }
+
     /// Where a point of the full picture falls on the view, from 0 to 1 across and down, or
     /// `None` when it was cut off.
     pub fn place(&self, x: i32, y: i32) -> Option<(f64, f64)> {
@@ -102,7 +121,8 @@ pub fn cut_map(bytes: &[u8], points: &[(i32, i32)]) -> Result<(Vec<u8>, MapView)
     let rgb = image::DynamicImage::ImageRgba8(drawn).to_rgb8();
     let mut jpeg = Vec::new();
     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 85).encode_image(&rgb)?;
-    Ok((jpeg, MapView { left, top, width, height, out_width, out_height }))
+    let (full_width, full_height) = (full_w as u32, full_h as u32);
+    Ok((jpeg, MapView { left, top, width, height, out_width, out_height, full_width, full_height }))
 }
 
 /// What a picture shows.
@@ -332,7 +352,9 @@ impl<S: Source> PictureCache<S> {
     pub fn map_view(&self, url: &str, points: &[(i32, i32)]) -> Result<MapView> {
         let (picture, about) = self.view_paths(url);
         if picture.exists()
-            && let Some(view) = std::fs::read(&about).ok().and_then(|json| serde_json::from_slice(&json).ok())
+            && let Some(view) = std::fs::read(&about).ok().and_then(|json| serde_json::from_slice::<MapView>(&json).ok())
+            // A view kept before the whole picture's size was noted is cut again, so heat can sit on it.
+            && view.full_width > 0
         {
             return Ok(view);
         }

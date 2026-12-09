@@ -11,6 +11,7 @@ pub mod hud;
 pub mod inventory;
 pub mod map;
 pub mod mesos;
+pub mod minimap;
 pub mod npc;
 pub mod party;
 pub mod pickup;

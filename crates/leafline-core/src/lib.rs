@@ -9,6 +9,7 @@ pub mod capture;
 pub mod capturetest;
 pub mod clock;
 pub mod error;
+pub mod heat;
 pub mod loot;
 pub mod mapdata;
 pub mod names;

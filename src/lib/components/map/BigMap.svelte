@@ -103,6 +103,7 @@
       {#key shown.id}
         <MapPicture
           mapId={shown.id}
+          map={details?.map ?? null}
           {picture}
           {done}
           mobs={details?.mobs ?? []}

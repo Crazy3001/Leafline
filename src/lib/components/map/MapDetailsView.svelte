@@ -165,6 +165,7 @@
 {#snippet drawn()}
   <MapPicture
     {mapId}
+    map={details.map}
     {picture}
     done={pictureDone}
     highlight={hovered}

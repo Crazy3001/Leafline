@@ -862,6 +862,7 @@ mod records {
     use leafline_core::readers::charinfo::SeenLook;
     use leafline_core::userdata::characters::{KnownCharacter, SeenCharacter};
     use leafline_core::userdata::drops::{LoggedDrop, NewDrop};
+    use leafline_core::userdata::heat::MapHeat;
     use leafline_core::userdata::notes::{ItemNote, MapNote};
     use leafline_core::userdata::potions::{PotionSlot, SessionPotion};
     use leafline_core::userdata::sessions::{LevelExp, MapRate, SavedSession, SessionTimeline};
@@ -1094,6 +1095,19 @@ mod records {
                 reply_result(service::records::delete_drop(host, id))
             }
             "session_history" => reply_result(service::records::session_history(host)),
+            "map_heat" => {
+                #[derive(serde::Deserialize)]
+                #[serde(rename_all = "camelCase")]
+                struct Args {
+                map: String,
+                character: Option<String>,
+                }
+                let Args { map, character } = match parse(args) {
+                    Ok(args) => args,
+                    Err(err) => return Some(Err(err)),
+                };
+                reply_result(service::records::map_heat(host, map, character))
+            }
             "level_exp" => reply_result(service::records::level_exp(host)),
             "session_timeline" => {
                 #[derive(serde::Deserialize)]
