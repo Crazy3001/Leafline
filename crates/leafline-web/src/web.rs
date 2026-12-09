@@ -84,6 +84,8 @@ impl Host for WebHost {
 thread_local! {
     /// Map pictures cut this visit, by map id: the page asks again each time a map card opens.
     static MAP_VIEWS: RefCell<HashMap<u32, serde_json::Value>> = RefCell::new(HashMap::new());
+    /// How each of those was cut, to place it in game pixels.
+    static MAP_VIEW_FRAMES: RefCell<HashMap<u32, leafline_core::mapdata::pictures::MapView>> = RefCell::new(HashMap::new());
     static HOST: RefCell<Option<Rc<WebHost>>> = const { RefCell::new(None) };
     static POOL: RefCell<Option<OpfsSAHPoolUtil>> = const { RefCell::new(None) };
     /// Item pictures downloaded this visit for sell or keep, decoded, by address (the browser's
@@ -538,8 +540,15 @@ fn map_picture(host: &WebHost, id: u32) -> Result<Option<serde_json::Value>> {
     if !host.settings.get().show_pictures {
         return Ok(None);
     }
+    // Placed in game pixels each time: the layouts can arrive after the picture was cut.
+    let place = |mut done: serde_json::Value| {
+        let frame = MAP_VIEW_FRAMES.with(|v| v.borrow().get(&id).copied());
+        let offset = host.map.layouts().get(&id).and_then(|l| l.osms_picture);
+        done["gameFrame"] = serde_json::json!(frame.zip(offset).map(|(view, o)| view.game_frame(o)));
+        done
+    };
     if let Some(done) = MAP_VIEWS.with(|v| v.borrow().get(&id).cloned()) {
-        return Ok(Some(done));
+        return Ok(Some(place(done)));
     }
     let Some(url) = host.map.pictures().resolve(&format!("/map/{id}")).map(str::to_string) else { return Ok(None) };
     let Some(atlas) = host.map.atlas() else { return Ok(None) };
@@ -556,7 +565,8 @@ fn map_picture(host: &WebHost, id: u32) -> Result<Option<serde_json::Value>> {
         "jpeg": base64::engine::general_purpose::STANDARD.encode(jpeg),
     });
     MAP_VIEWS.with(|v| v.borrow_mut().insert(id, done.clone()));
-    Ok(Some(done))
+    MAP_VIEW_FRAMES.with(|v| v.borrow_mut().insert(id, view));
+    Ok(Some(place(done)))
 }
 
 fn remove(path: &Path) -> Result<()> {

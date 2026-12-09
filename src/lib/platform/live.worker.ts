@@ -389,6 +389,9 @@ async function download(urls: string[]): Promise<Uint8Array> {
  *  read, while the others only steady the Quest Helper's titles and name the Pickup Log's items. */
 const DATA_FILES = ["maps.json", "quests.json", "items.json", "monsters.json"];
 
+/** Leafline's map layouts, with what each map's minimap covers: without them the dot places no heat. */
+const LAYOUTS_URL = "https://raw.githubusercontent.com/Crazy3001/Leafline-data/main/client/maps.json";
+
 /**
  * What reading text needs: ocrs's recognition model (this site's own copy, about 10 MB, kept by the
  * browser's cache after the first time) for the map, the character's name and job and the Quest
@@ -397,6 +400,7 @@ const DATA_FILES = ["maps.json", "quests.json", "items.json", "monsters.json"];
  */
 async function loadTextReading(target: Live, modelUrl: string, sources: string[]) {
   const files = DATA_FILES.map((file) => download(sources.map((source) => source + file)));
+  const layouts = download([LAYOUTS_URL]);
   try {
     target.set_text_model(await download([modelUrl]));
   } catch (err) {
@@ -412,6 +416,13 @@ async function loadTextReading(target: Live, modelUrl: string, sources: string[]
       if (file === "maps.json") post({ type: "unread", readers: ["map"], message: `The map name can't be settled: ${why}` });
       else post({ type: "error", message: `Quest and item names can't be settled: ${why}` });
     }
+  }
+  try {
+    const bytes = await layouts;
+    if (live !== target) return;
+    target.set_data("layouts.json", bytes);
+  } catch {
+    // Only where on the map the time went is lost; everything else reads as before.
   }
 }
 

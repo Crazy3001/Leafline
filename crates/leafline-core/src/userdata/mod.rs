@@ -323,6 +323,11 @@ CREATE INDEX session_heat_by_map ON session_heat (map);
 UPDATE session_heat SET x = -(x * 2) - 1, y = y * 2;
 UPDATE session_heat SET x = -x - 1;
 ",
+    // Heat went from squares of the minimap picture to squares of 32 game pixels (2026-12-09).
+    // The records don't hold each map's minimap frame to move a square kept before, so those go.
+    "
+DELETE FROM session_heat;
+",
 ];
 
 /// Daily copies of the records that are kept.

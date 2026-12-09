@@ -2,9 +2,11 @@
 //! each with its own rates. Everything here comes from the player's own minimap and stays on
 //! their PC.
 
+use std::collections::HashMap;
+
 use serde::Serialize;
 
-use crate::session::{HEAT_GRID, HeatCell};
+use crate::session::{HEAT_SQUARE, HeatCell};
 
 /// Under this share of the map's busiest cell, a cell is only passed through, and joins no area.
 const PASSING_SHARE: f64 = 0.04;
@@ -18,7 +20,7 @@ pub const ENOUGH_SECONDS: f64 = 600.0;
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HotArea {
-    /// The clump's box on the minimap picture, as fractions of its width and height.
+    /// The clump's box on the map, in game pixels.
     pub left: f32,
     pub top: f32,
     pub right: f32,
@@ -37,12 +39,13 @@ pub struct HotArea {
     pub cells: Vec<HeatSpot>,
 }
 
-/// One cell as drawn: where it is and how hot, from 0 to 1 of the map's busiest cell.
+/// One square as drawn: where it is (as [`HeatCell`] places it, in squares of [`HEAT_SQUARE`]
+/// game pixels) and how hot, from 0 to 1 of the map's busiest square.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HeatSpot {
-    pub x: u8,
-    pub y: u8,
+    pub x: i16,
+    pub y: i16,
     pub heat: f32,
 }
 
@@ -54,25 +57,25 @@ pub fn hot_areas(cells: &[HeatCell]) -> Vec<HotArea> {
     if busiest <= 0.0 {
         return Vec::new();
     }
-    let side = usize::from(HEAT_GRID);
-    let mut grid: Vec<Option<usize>> = vec![None; side * side];
+    let mut grid: HashMap<(i16, i16), usize> = HashMap::new();
+    let mut order = Vec::new();
     for (i, cell) in cells.iter().enumerate() {
         if cell.seconds >= PASSING_SECONDS && cell.seconds >= busiest * PASSING_SHARE {
-            grid[usize::from(cell.y) * side + usize::from(cell.x)] = Some(i);
+            grid.insert((cell.x, cell.y), i);
+            order.push((cell.x, cell.y));
         }
     }
-    let mut seen = vec![false; side * side];
+    let mut seen = std::collections::HashSet::new();
     let mut areas = Vec::new();
-    for start in 0..grid.len() {
-        if seen[start] || grid[start].is_none() {
+    for start in order {
+        if !seen.insert(start) {
             continue;
         }
         let mut members = Vec::new();
         let mut stack = vec![start];
-        seen[start] = true;
         while let Some(at) = stack.pop() {
-            members.push(grid[at].expect("only filled cells are pushed"));
-            let (x, y) = ((at % side) as i32, (at / side) as i32);
+            members.push(grid[&at]);
+            let (x, y) = at;
             for (dx, dy) in [
                 (-1, -1),
                 (0, -1),
@@ -83,13 +86,8 @@ pub fn hot_areas(cells: &[HeatCell]) -> Vec<HotArea> {
                 (0, 1),
                 (1, 1),
             ] {
-                let (nx, ny) = (x + dx, y + dy);
-                if nx < 0 || ny < 0 || nx >= side as i32 || ny >= side as i32 {
-                    continue;
-                }
-                let next = ny as usize * side + nx as usize;
-                if !seen[next] && grid[next].is_some() {
-                    seen[next] = true;
+                let next = (x.saturating_add(dx), y.saturating_add(dy));
+                if grid.contains_key(&next) && seen.insert(next) {
                     stack.push(next);
                 }
             }
@@ -109,22 +107,22 @@ pub fn whole_map(cells: &[HeatCell]) -> Option<HotArea> {
 }
 
 fn area(cells: &[HeatCell], members: &[usize], busiest: f64) -> HotArea {
-    let grid = f32::from(HEAT_GRID);
+    let side = f64::from(HEAT_SQUARE);
     let of = |i: usize| &cells[i];
     let seconds: f64 = members.iter().map(|&i| of(i).seconds).sum();
-    let weighted = |at: fn(&HeatCell) -> u8| {
+    let weighted = |at: fn(&HeatCell) -> i16| {
         (members
             .iter()
             .map(|&i| (f64::from(at(of(i))) + 0.5) * of(i).seconds)
             .sum::<f64>()
-            / seconds) as f32
-            / grid
+            / seconds
+            * side) as f32
     };
-    let min = |at: fn(&HeatCell) -> u8| {
-        f32::from(members.iter().map(|&i| at(of(i))).min().unwrap_or(0)) / grid
+    let min = |at: fn(&HeatCell) -> i16| {
+        f32::from(members.iter().map(|&i| at(of(i))).min().unwrap_or(0)) * HEAT_SQUARE
     };
-    let max = |at: fn(&HeatCell) -> u8| {
-        f32::from(members.iter().map(|&i| at(of(i))).max().unwrap_or(0) + 1) / grid
+    let max = |at: fn(&HeatCell) -> i16| {
+        (f32::from(members.iter().map(|&i| at(of(i))).max().unwrap_or(0)) + 1.0) * HEAT_SQUARE
     };
     HotArea {
         left: min(|c| c.x),
@@ -154,7 +152,7 @@ fn area(cells: &[HeatCell], members: &[usize], busiest: f64) -> HotArea {
 mod tests {
     use super::*;
 
-    fn cell(x: u8, y: u8, seconds: f64, exp: i64) -> HeatCell {
+    fn cell(x: i16, y: i16, seconds: f64, exp: i64) -> HeatCell {
         HeatCell {
             map: "Test Road : Field".into(),
             x,
@@ -197,14 +195,11 @@ mod tests {
     }
 
     #[test]
-    fn the_box_and_middle_are_fractions_of_the_picture() {
-        let areas = hot_areas(&[cell(0, 0, 100.0, 0), cell(1, 0, 100.0, 0)]);
+    fn the_box_and_middle_are_in_game_pixels() {
+        let areas = hot_areas(&[cell(-1, 0, 100.0, 0), cell(0, 0, 100.0, 0)]);
         let a = &areas[0];
-        assert_eq!(
-            (a.left, a.top, a.right, a.bottom),
-            (0.0, 0.0, 2.0 / 64.0, 1.0 / 64.0)
-        );
-        assert!((a.x - 1.0 / 64.0).abs() < 1e-6);
+        assert_eq!((a.left, a.top, a.right, a.bottom), (-32.0, 0.0, 32.0, 32.0));
+        assert!(a.x.abs() < 1e-6);
         assert_eq!(a.cells[0].heat, 1.0);
     }
 

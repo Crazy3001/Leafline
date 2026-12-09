@@ -63,12 +63,13 @@ export interface MapSessionMap {
   kills: number;
   items: MapSessionItem[];
   rates?: RateStretch[];
-  /** Where on the map the time went: seconds per square of a 64 × 64 grid over the minimap. */
+  /** Where on the map the time went: seconds per 32-game-pixel square. */
   heat?: HeatSquare[];
 }
 
 /** Seconds the player's minimap dot spent in one square, added up over the session: no path, no times. */
 export interface HeatSquare {
+  /** Counted in 32 game pixels from the map's origin; can be below 0. */
   x: number;
   y: number;
   seconds: number;

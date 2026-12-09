@@ -100,11 +100,20 @@ export const webBackend: Backend = {
       height: number;
       points: MapPicture["points"];
       crop: MapPicture["crop"];
+      nativeWidth: MapPicture["nativeWidth"];
+      gameFrame: MapPicture["gameFrame"];
       jpeg: string;
     } | null>("map_picture", { id });
     if (!cut) return null;
     setMapView(id, `data:image/jpeg;base64,${cut.jpeg}`);
-    return { width: cut.width, height: cut.height, points: cut.points, crop: cut.crop };
+    return {
+      width: cut.width,
+      height: cut.height,
+      points: cut.points,
+      crop: cut.crop,
+      nativeWidth: cut.nativeWidth,
+      gameFrame: cut.gameFrame,
+    };
   },
   showQuest: (id) => emit("show-quest", id),
   showMonster: (id, text) => emit("show-monster", { id, text }),

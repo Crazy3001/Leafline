@@ -106,7 +106,7 @@ mod tests {
         }
     }
 
-    fn cell(x: u8, seconds: f64, exp: i64) -> HeatCell {
+    fn cell(x: i16, seconds: f64, exp: i64) -> HeatCell {
         HeatCell {
             map: "Test Road : Field".into(),
             x,

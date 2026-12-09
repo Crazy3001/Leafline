@@ -135,7 +135,8 @@
     );
     return () => (gone = true);
   });
-  const crop = $derived(picture?.crop ?? null);
+  /** The shown part in game pixels, where heat is kept; without it heat can't be placed. */
+  const frame = $derived(picture?.gameFrame ?? null);
   let cx = $state(0.5);
   let cy = $state(0.5);
   let width = $state(0);
@@ -362,10 +363,10 @@
         onload={() => (loaded = true)}
         onerror={() => (failed = true)}
       />
-      {#if loaded && heat && crop && showHeat}
-        <MapHeatLayer {heat} {crop} {picked} onpick={pick} />
-      {:else if loaded && playersHeat && crop && showPlayers}
-        <MapHeatLayer heat={playersHeat} {crop} players />
+      {#if loaded && heat && frame && showHeat}
+        <MapHeatLayer {heat} {frame} {picked} onpick={pick} />
+      {:else if loaded && playersHeat && frame && showPlayers}
+        <MapHeatLayer heat={playersHeat} {frame} players />
       {/if}
       {#if loaded}
         {#each marks as point, i (i)}
@@ -520,7 +521,7 @@
         onclick={() => (showSpawns = !showSpawns)}><i class="key mob"></i>Spawns</button
       >
     {/if}
-    {#if heat && crop}
+    {#if heat && frame}
       <button
         class="heat-toggle"
         class:off={!showHeat}
@@ -529,7 +530,7 @@
         onclick={toggleHeat}><i class="key heat"></i>Where you trained</button
       >
     {/if}
-    {#if playersHeat && crop}
+    {#if playersHeat && frame}
       <button
         class="heat-toggle"
         class:off={!showPlayers}
@@ -546,7 +547,7 @@
           : "Double-click to zoom · click a mark for its card"}</span
     >
   </p>
-  {#if heat && crop && showHeat}
+  {#if heat && frame && showHeat}
     <HeatCompare
       {heat}
       {picked}

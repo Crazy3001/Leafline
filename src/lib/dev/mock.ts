@@ -1986,21 +1986,21 @@ function mockStats(): StatsView {
 
 /** Two made-up hot areas on any map: a long stay on the left, a short one on the right. */
 function sampleHeat(map: string): MapHeat {
-  // On the 64-across grid: a long stay on one platform, a shorter one on the platform above, and
+  // In 32-game-pixel squares: a long stay on one platform, a shorter one on the platform above, and
   // a few passing cells between them, as a rope climbed now and then leaves.
   type Area = MapHeat["areas"][number];
-  const G = 64;
+  const S = 32;
   const area = (cx: number, cy: number, w: number, seconds: number, perSecond: number): Area => {
     const cells: Area["cells"] = [];
     for (let x = cx - w; x <= cx + w; x++)
       for (let y = cy - 1; y <= cy; y++) cells.push({ x, y, heat: Math.max(0.08, 1 - Math.abs(x - cx) / (w + 1)) * (y === cy ? 1 : 0.5) * (seconds / 2400) });
     return {
-      left: (cx - w) / G,
-      top: (cy - 1) / G,
-      right: (cx + w + 1) / G,
-      bottom: (cy + 1) / G,
-      x: (cx + 0.5) / G,
-      y: (cy + 0.5) / G,
+      left: (cx - w) * S,
+      top: (cy - 1) * S,
+      right: (cx + w + 1) * S,
+      bottom: (cy + 1) * S,
+      x: (cx + 0.5) * S,
+      y: (cy + 0.5) * S,
       seconds,
       exp: Math.round(seconds * perSecond),
       kills: Math.round(seconds / 6),
@@ -2019,10 +2019,10 @@ function sampleHeat(map: string): MapHeat {
     areas,
     whole: {
       ...areas[0],
-      left: 0,
-      top: 0,
-      right: 1,
-      bottom: 1,
+      left: Math.min(...areas.map((a) => a.left)),
+      top: Math.min(...areas.map((a) => a.top)),
+      right: Math.max(...areas.map((a) => a.right)),
+      bottom: Math.max(...areas.map((a) => a.bottom)),
       seconds: sum((a) => a.seconds) + 30,
       exp: sum((a) => a.exp),
       kills: sum((a) => a.kills),

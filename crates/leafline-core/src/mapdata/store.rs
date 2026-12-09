@@ -17,7 +17,7 @@ use super::osms::{
     MonsterDetails, MonsterRecord, NpcRecord, PointKind, Portal, QuestRecord, Records, RecipeRecord, RewardItem, Side, SkillNeed,
     SkillRecord, Spawn,
 };
-use super::layout::{Layouts, MapLayout};
+use super::layout::{Layouts, MapLayout, MinimapFrame, PictureOffset};
 use super::prints::Prints;
 use super::turnins::{ClientLimit, TurnIn};
 use crate::error::{Error, Result};
@@ -92,6 +92,11 @@ CREATE TABLE IF NOT EXISTS map_layouts (
     ropes INTEGER NOT NULL, ladders INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS picture_prints (item_id INTEGER PRIMARY KEY, print BLOB NOT NULL);
+CREATE TABLE IF NOT EXISTS map_minimaps (
+    map_id INTEGER PRIMARY KEY, left_px INTEGER NOT NULL, top_px INTEGER NOT NULL,
+    width INTEGER NOT NULL, height INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS map_picture_offsets (map_id INTEGER PRIMARY KEY, x INTEGER NOT NULL, y INTEGER NOT NULL);
 ";
 
 /// Tables from when items were asked about one at a time, which the whole drop table replaced,
@@ -117,7 +122,9 @@ const TURN_INS_FETCHED_AT: &str = "turn_in_npcs_fetched_at";
 pub const DROPS_FAILED: &str = "drops_failed";
 pub const TURN_INS_FAILED: &str = "turn_in_npcs_failed";
 /// Likewise for Leafline's file of map layouts.
-const LAYOUTS_FETCHED_AT: &str = "layouts_fetched_at";
+/// Named anew when the file gained minimap frames and picture offsets (2026-12-09), so a copy from
+/// before downloads again at once.
+const LAYOUTS_FETCHED_AT: &str = "layouts_frames_fetched_at";
 pub const LAYOUTS_FAILED: &str = "layouts_failed";
 /// Likewise for Leafline's file of picture prints.
 const PRINTS_FETCHED_AT: &str = "prints_fetched_at";
@@ -723,12 +730,24 @@ impl Store {
     /// Every map's layout, as downloaded.
     pub fn layouts(&self) -> Result<Layouts> {
         let mut stmt = self.conn.prepare(
-            "SELECT map_id, width, height, walkable, platforms, spawn_points, spawn_platforms, ropes, ladders
-             FROM map_layouts",
+            "SELECT l.map_id, l.width, l.height, l.walkable, l.platforms, l.spawn_points, l.spawn_platforms, l.ropes, l.ladders,
+                    m.left_px, m.top_px, m.width, m.height, o.x, o.y
+             FROM map_layouts l LEFT JOIN map_minimaps m ON m.map_id = l.map_id
+             LEFT JOIN map_picture_offsets o ON o.map_id = l.map_id",
         )?;
         let rows = stmt.query_map([], |row| {
+            let minimap = match (row.get(9)?, row.get(10)?, row.get(11)?, row.get(12)?) {
+                (Some(left), Some(top), Some(width), Some(height)) => Some(MinimapFrame { left, top, width, height }),
+                _ => None,
+            };
+            let osms_picture = match (row.get(13)?, row.get(14)?) {
+                (Some(x), Some(y)) => Some(PictureOffset { x, y }),
+                _ => None,
+            };
             Ok(MapLayout {
                 map: row.get(0)?,
+                minimap,
+                osms_picture,
                 width: row.get(1)?,
                 height: row.get(2)?,
                 walkable: row.get(3)?,
@@ -746,6 +765,8 @@ impl Store {
     pub fn replace_layouts(&mut self, rows: &[MapLayout], now: i64) -> Result<()> {
         let tx = self.conn.transaction()?;
         tx.execute("DELETE FROM map_layouts", [])?;
+        tx.execute("DELETE FROM map_minimaps", [])?;
+        tx.execute("DELETE FROM map_picture_offsets", [])?;
         for l in rows {
             tx.execute(
                 "INSERT OR REPLACE INTO map_layouts
@@ -753,6 +774,18 @@ impl Store {
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
                 params![l.map, l.width, l.height, l.walkable, l.platforms, l.spawn_points, l.spawn_platforms, l.ropes, l.ladders],
             )?;
+            if let Some(m) = l.minimap {
+                tx.execute(
+                    "INSERT OR REPLACE INTO map_minimaps (map_id, left_px, top_px, width, height) VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![l.map, m.left, m.top, m.width, m.height],
+                )?;
+            }
+            if let Some(o) = l.osms_picture {
+                tx.execute(
+                    "INSERT OR REPLACE INTO map_picture_offsets (map_id, x, y) VALUES (?1, ?2, ?3)",
+                    params![l.map, o.x, o.y],
+                )?;
+            }
         }
         tx.execute("INSERT OR REPLACE INTO source_info (key, value) VALUES (?1, ?2)", [LAYOUTS_FETCHED_AT, &now.to_string()])?;
         tx.execute("DELETE FROM source_info WHERE key = ?1", [LAYOUTS_FAILED])?;

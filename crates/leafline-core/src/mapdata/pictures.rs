@@ -21,6 +21,7 @@ use sha2::{Digest, Sha256};
 use url::Url;
 
 use super::fetch::Source;
+use super::layout::PictureOffset;
 use super::osms::Dataset;
 use crate::error::{Error, Result};
 
@@ -76,6 +77,12 @@ impl MapView {
                 f64::from(self.height) / h,
             ]
         })
+    }
+
+    /// The part kept, in game pixels: left, top, width and height, for a picture moved `offset`
+    /// from the game's pixels. A game pixel `x` is then `(x - left) / width` across the view.
+    pub fn game_frame(&self, offset: PictureOffset) -> [i32; 4] {
+        [self.left - offset.x, self.top - offset.y, self.width as i32, self.height as i32]
     }
 
     /// Where a point of the full picture falls on the view, from 0 to 1 across and down, or
@@ -614,6 +621,8 @@ mod tests {
         let (fx, fy) = view.place(300, 150).unwrap();
         assert!(fx > 0.8 && fy > 0.7);
         assert_eq!(view.place(0, 0), None, "cut off");
+        let [left, top, width, _] = view.game_frame(PictureOffset { x: 100, y: 50 });
+        assert_eq!((left, top, width), (view.left - 100, view.top - 50, view.width as i32));
     }
 
     #[test]

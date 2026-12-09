@@ -22,7 +22,7 @@ export const SHARED: SharedThing[] = [
   { text: "Your level band, 5 levels wide (like 30–34)", fields: ["maps.rates.levelBand"] },
   { text: "Your job branch (like Warrior or Thief)", fields: ["maps.rates.job"] },
   {
-    text: "Where on the map you stood: the time in each small square of the minimap, added up (no path, no times)",
+    text: "Where on the map you stood: the time in each small square of the map, added up (no path, no times)",
     fields: ["maps.heat.x", "maps.heat.y", "maps.heat.seconds"],
   },
   { text: "The Leafline version", fields: ["clientVersion"] },

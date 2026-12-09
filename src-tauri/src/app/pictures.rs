@@ -53,6 +53,9 @@ pub struct MapPicture {
     /// The shown part's width in the picture's own pixels (one game pixel each), before it was
     /// made smaller: sizes a monster as the picture draws it.
     pub native_width: u32,
+    /// The shown part in game pixels (left, top, width, height), to place heat; `None` when the
+    /// picture's place in the game's pixels isn't known.
+    pub game_frame: Option<[i32; 4]>,
 }
 
 /// Cuts a map's picture down (downloading it the first time) and says where its points fall.
@@ -80,7 +83,15 @@ pub async fn map_picture(app: AppHandle, id: u32) -> Result<Option<MapPicture>> 
             Some(atlas) => atlas.view_points(id, &data.map_points(id)?, &view),
             None => Vec::new(),
         };
-        Ok(Some(MapPicture { width: view.out_width, height: view.out_height, points, crop: view.crop(), native_width: view.width }))
+        let game_frame = data.layouts().get(&id).and_then(|l| l.osms_picture).map(|o| view.game_frame(o));
+        Ok(Some(MapPicture {
+            width: view.out_width,
+            height: view.out_height,
+            points,
+            crop: view.crop(),
+            native_width: view.width,
+            game_frame,
+        }))
     })
     .await
     .map_err(|err| Error::Invalid(err.to_string()))?

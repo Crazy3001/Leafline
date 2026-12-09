@@ -89,8 +89,9 @@ export interface MapPart {
 }
 
 /**
- * Where on a map a session's time went: the seconds the player's minimap dot spent in one square
- * of a 64 × 64 grid over the minimap. Totals only: no path and no times of day.
+ * Where on a map a session's time went: the seconds the player's minimap dot spent in one square,
+ * HEAT_SQUARE game pixels a side, counted from the map's origin (so below 0 too). Totals only: no
+ * path and no times of day.
  */
 export interface HeatSquare {
   x: number;
@@ -98,8 +99,10 @@ export interface HeatSquare {
   seconds: number;
 }
 
-/** Squares across and down the minimap. */
-export const HEAT_GRID = 64;
+/** A heat square's side in game pixels, the same on every map. */
+export const HEAT_SQUARE = 32;
+/** The farthest square from the map's origin taken, either way; maps are far smaller. */
+export const HEAT_REACH = 1024;
 
 /** Whether one map's heat fits the session: no more time in the squares than was played. */
 export function checkHeat(part: MapPart, seconds: number): Verdict {

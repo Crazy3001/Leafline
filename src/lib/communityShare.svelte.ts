@@ -348,6 +348,9 @@ export function shareable(session: SessionSummary): PendingMap[] {
   return kept;
 }
 
+/** The farthest square from the map's origin the server takes, either way: 32 768 game pixels. */
+const HEAT_SQUARE_REACH = 1024;
+
 /** Most squares sent for one map; the busiest are kept. */
 const HEAT_SQUARES_MAX = 1024;
 
@@ -356,7 +359,9 @@ const HEAT_SQUARES_MAX = 1024;
  * scaled to fit the session's active time, so the server never sees more time than was played.
  */
 function heatSquares(session: SessionSummary, label: string): HeatSquare[] {
-  const cells = (session.heat ?? []).filter((c) => c.map === label && c.seconds >= 1 && c.x < 64 && c.y < 64);
+  const cells = (session.heat ?? []).filter(
+    (c) => c.map === label && c.seconds >= 1 && Math.abs(c.x) <= HEAT_SQUARE_REACH && Math.abs(c.y) <= HEAT_SQUARE_REACH,
+  );
   const total = cells.reduce((sum, c) => sum + c.seconds, 0);
   const fit = total > session.activeSeconds && total > 0 ? session.activeSeconds / total : 1;
   return cells
