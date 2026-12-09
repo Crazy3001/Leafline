@@ -25,6 +25,8 @@ every one of them.
 - Solo or party.
 - The level band, 5 levels wide (1–4, 5–9, 10–14, …).
 - The job branch: Beginner, Warrior, Magician, Bowman, Thief or Pirate.
+- Where on the map the player stood: seconds per square of a 64 × 64 grid over the minimap, added
+  up over the session. No path through the map and no times of day.
 - The Leafline version.
 - A random ID for the session, so it counts once.
 - A random install ID (the SHA-256 of a secret the app keeps) and a Cloudflare Turnstile check, or
@@ -126,6 +128,7 @@ many report it. Bans and unbans need a reason. Every decision, ban, unban and re
   - training rates that can't be true: a stretch under 10 minutes, more training time than the
     session, over 6,000 kills an hour, over 2,000,000 mesos a minute, or more EXP than the map's
     best monster (×4 for bonuses) could give at that kill rate (for a party, at 6,000 kills an hour)
+  - more time in a map's heat squares than the session lasted
 
   One bad map throws out the whole session. A thrown-out session is stored as rejected, without its
   items, and the answer is the same as for a counted one.
@@ -150,6 +153,9 @@ many report it. Bans and unbans need a reason. Every decision, ban, unban and re
   session's own average). Each is published as a middle value and the range of the middle half,
   never one figure. A band shows only with 3 or more reporters. The job branch is kept but not
   published.
+- **Where players train:** per map, each reporter's square times as shares of their own time
+  there, added up by weight and scaled 0–1 of the busiest square. Shown only with 3 or more
+  reporters, and a square only once 2 of them stood in it.
 - **Rate limits** (hashed IP / install / account):
   - map sessions: 30/h per IP, 60/day per install or account
   - monster reports: 120/h

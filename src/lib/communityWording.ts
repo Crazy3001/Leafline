@@ -21,6 +21,10 @@ export const SHARED: SharedThing[] = [
   { text: "Solo or party", fields: ["maps.rates.party"] },
   { text: "Your level band, 5 levels wide (like 30–34)", fields: ["maps.rates.levelBand"] },
   { text: "Your job branch (like Warrior or Thief)", fields: ["maps.rates.job"] },
+  {
+    text: "Where on the map you stood: the time in each small square of the minimap, added up (no path, no times)",
+    fields: ["maps.heat.x", "maps.heat.y", "maps.heat.seconds"],
+  },
   { text: "The Leafline version", fields: ["clientVersion"] },
   { text: "A random ID for the session, so it counts once", fields: ["sessionId"] },
   {

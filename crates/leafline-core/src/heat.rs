@@ -100,6 +100,14 @@ pub fn hot_areas(cells: &[HeatCell]) -> Vec<HotArea> {
     areas
 }
 
+/// The whole map as one area: every cell, the ones only passed through as well, for drawing all
+/// the heat and for comparing a clump with the map as a whole. `None` when there's no time.
+pub fn whole_map(cells: &[HeatCell]) -> Option<HotArea> {
+    let busiest = cells.iter().map(|c| c.seconds).fold(0.0, f64::max);
+    let members: Vec<usize> = (0..cells.len()).filter(|&i| cells[i].seconds > 0.0).collect();
+    (busiest > 0.0).then(|| area(cells, &members, busiest))
+}
+
 fn area(cells: &[HeatCell], members: &[usize], busiest: f64) -> HotArea {
     let grid = f32::from(HEAT_GRID);
     let of = |i: usize| &cells[i];
@@ -194,10 +202,24 @@ mod tests {
         let a = &areas[0];
         assert_eq!(
             (a.left, a.top, a.right, a.bottom),
-            (0.0, 0.0, 2.0 / 32.0, 1.0 / 32.0)
+            (0.0, 0.0, 2.0 / 64.0, 1.0 / 64.0)
         );
-        assert!((a.x - 1.0 / 32.0).abs() < 1e-6);
+        assert!((a.x - 1.0 / 64.0).abs() < 1e-6);
         assert_eq!(a.cells[0].heat, 1.0);
+    }
+
+    #[test]
+    fn the_whole_map_holds_every_cell_passed_through_or_not() {
+        let cells = [
+            cell(2, 5, 900.0, 9000),
+            cell(3, 5, 2.0, 10),
+            cell(4, 5, 700.0, 7000),
+        ];
+        let whole = whole_map(&cells).unwrap();
+        assert_eq!(whole.cells.len(), 3);
+        assert_eq!(whole.seconds, 1602.0);
+        assert_eq!(whole.exp, 16010);
+        assert!(whole_map(&[]).is_none());
     }
 
     #[test]

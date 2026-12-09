@@ -17,6 +17,8 @@ pub struct MapHeat {
     /// Saved sessions with time on the map's picture.
     pub sessions: u32,
     pub areas: Vec<HotArea>,
+    /// The whole map: every cell with time, passed through or not, and its totals.
+    pub whole: Option<HotArea>,
 }
 
 impl UserData {
@@ -52,6 +54,7 @@ impl UserData {
             map: map.to_string(),
             sessions,
             areas: heat::hot_areas(&cells),
+            whole: heat::whole_map(&cells),
         })
     }
 }
@@ -138,6 +141,7 @@ mod tests {
         assert_eq!(heat.areas[0].seconds, 800.0);
         assert_eq!(heat.areas[0].exp, 8000);
         assert!(heat.areas[0].enough);
+        assert_eq!(heat.whole.as_ref().unwrap().seconds, 850.0);
         db.delete_session(first).unwrap();
         let heat = db.map_heat("Test Road : Field", Some("Someone")).unwrap();
         assert_eq!(

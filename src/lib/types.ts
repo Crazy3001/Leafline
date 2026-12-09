@@ -473,6 +473,20 @@ export interface SessionSummary {
   rejected: { exp: number; mesos: number };
   /** What the Pickup Log showed picked up. */
   loot?: LootSummary;
+  /** Where on each map the time and gains came from, per square of a 64 × 64 grid over the minimap. */
+  heat?: SessionHeatCell[];
+}
+
+/** One square of a session's heat (see HeatCell in crates/leafline-core/src/session.rs). */
+export interface SessionHeatCell {
+  map: string;
+  x: number;
+  y: number;
+  seconds: number;
+  exp: number;
+  kills: number;
+  mesos: number;
+  percent: number;
 }
 
 /** The recent rates at one moment of a session (see crates/leafline-core/src/session.rs). */
@@ -605,9 +619,12 @@ export interface MapPicture {
   points: ViewPoint[];
   /** The part of the whole picture shown, as fractions: left, top, width, height. */
   crop?: [number, number, number, number] | null;
+  /** The shown part's width in the game's own pixels, before it was made smaller; the picture is
+   * drawn one game pixel to one picture pixel, so this sizes a monster as it is drawn there. */
+  nativeWidth?: number | null;
 }
 
-/** One cell of heat, on a 32 × 32 grid over the minimap, from 0 to 1 of the busiest. */
+/** One cell of heat, on a 64 × 64 grid over the minimap, from 0 to 1 of the busiest. */
 export interface HeatSpot {
   x: number;
   y: number;
@@ -638,6 +655,8 @@ export interface MapHeat {
   map: string;
   sessions: number;
   areas: HotArea[];
+  /** The whole map: every cell with time, passed through or not, and its totals. */
+  whole?: HotArea | null;
 }
 
 export interface MapDetails {

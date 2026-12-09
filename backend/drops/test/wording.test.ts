@@ -8,9 +8,10 @@ import { BATCH_FIELDS, parseBatch } from '../src/reports';
 
 const accepted = [
   ...BATCH_FIELDS.top.filter((f) => f !== 'maps'),
-  ...BATCH_FIELDS.map.filter((f) => f !== 'items' && f !== 'rates').map((f) => `maps.${f}`),
+  ...BATCH_FIELDS.map.filter((f) => f !== 'items' && f !== 'rates' && f !== 'heat').map((f) => `maps.${f}`),
   ...BATCH_FIELDS.item.map((f) => `maps.items.${f}`),
   ...BATCH_FIELDS.rates.map((f) => `maps.rates.${f}`),
+  ...BATCH_FIELDS.heat.map((f) => `maps.heat.${f}`),
 ];
 const named = SHARED.flatMap((s) => s.fields);
 

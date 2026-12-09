@@ -10,8 +10,11 @@
   // pointed at in the Portals section, stand out. Spawn points show the monster's own picture, growing a little as
   // the zoom goes in; a dot stands in when pictures are off or missing. NPCs the player's quests
   // under way lead to (who takes each in, or gave it when that isn't known) get a gold ring and badge.
+  // A spawn's monster stands on its spot at the size the picture draws it, so it covers the
+  // monster already in the picture; the legend can hide our spawn marks.
   // Given the map, the heat of where the player stood there (MapHeatLayer) lies under the marks,
-  // and the legend can hide it.
+  // and the legend can hide it. Its zones can be picked, on the picture or under it (HeatCompare),
+  // and compared with each other and the whole map.
   import { Check, LoaderCircle, Maximize2, Minus, Plus, Scan, ScrollText } from "@lucide/svelte";
 
   import { openBigMap } from "$lib/bigmap.svelte";
@@ -21,6 +24,8 @@
   import { characters } from "$lib/characters.svelte";
   import { history, watchHistory } from "$lib/history.svelte";
   import { mapLabel } from "$lib/format";
+  import { mapTotals } from "$lib/communityShare.svelte";
+  import HeatCompare from "./HeatCompare.svelte";
   import MapHeatLayer from "./MapHeatLayer.svelte";
   import { formatNumber } from "$lib/format";
   import { questNpcs, watchNextUp, type QuestNpcPart } from "$lib/nextup.svelte";
@@ -83,6 +88,40 @@
   watchHistory();
   let heat = $state<MapHeat | null>(null);
   let showHeat = $state(true);
+  /** Zones picked to compare, by their place in the heat's areas, and whether the whole map is. */
+  let picked = $state<number[]>([]);
+  let wholePicked = $state(false);
+  const pick = (i: number) => (picked = picked.includes(i) ? picked.filter((p) => p !== i) : [...picked, i]);
+  let showSpawns = $state(true);
+
+  // Where everyone who shares trains here, from the community totals (3 or more players). Off until
+  // the player turns it on; it and their own heat take turns, so the two colours never mix.
+  let playersHeat = $state<MapHeat | null>(null);
+  let showPlayers = $state(false);
+  $effect(() => {
+    const id = mapId;
+    playersHeat = null;
+    showPlayers = false;
+    let gone = false;
+    mapTotals(id).then(
+      (t) => {
+        if (gone || !t?.heat?.squares.length) return;
+        const cells = t.heat.squares.map(([x, y, h]) => ({ x, y, heat: h }));
+        const none = { left: 0, top: 0, right: 1, bottom: 1, x: 0.5, y: 0.5, seconds: 0, exp: 0, kills: 0, mesos: 0, percent: 0, enough: false };
+        playersHeat = { map: "", sessions: t.heat.reporters, areas: [], whole: { ...none, cells } };
+      },
+      () => {},
+    );
+    return () => (gone = true);
+  });
+  const togglePlayers = () => {
+    showPlayers = !showPlayers;
+    if (showPlayers) showHeat = false;
+  };
+  const toggleHeat = () => {
+    showHeat = !showHeat;
+    if (showHeat) showPlayers = false;
+  };
   $effect(() => {
     void history.value;
     const label = map ? mapLabel(map) : null;
@@ -106,6 +145,8 @@
     failed = false;
     loaded = false;
     paired = null;
+    picked = [];
+    wholePicked = false;
     zoom = 1;
     cx = 0.5;
     cy = 0.5;
@@ -183,13 +224,13 @@
 
   /** A click on the picture itself, not on a mark or a button, opens it large. */
   function click(e: MouseEvent) {
-    if (large || !loaded || (e.target as Element).closest(".mark, .zoom")) return;
+    if (large || !loaded || (e.target as Element).closest(".mark, .zoom, .area")) return;
     enlarge();
   }
 
   /** Double-click in the large view: zoom in on the spot, or back out when already in. Not on a mark. */
   function doubleClick(e: MouseEvent) {
-    if (!large || (e.target as Element).closest(".mark, .zoom")) return;
+    if (!large || (e.target as Element).closest(".mark, .zoom, .area")) return;
     if (zoom > 1) return reset();
     const box = (e.currentTarget as HTMLElement).getBoundingClientRect();
     zoomTo(2.5, e.clientX - box.left, e.clientY - box.top);
@@ -276,6 +317,19 @@
 
   /** A spawn point's monster picture: small enough that a crowded map stays readable, bigger zoomed in. */
   const mobSize = $derived(Math.round(Math.min(34, 18 + (zoom - 1) * 6)));
+  /** Each monster picture's own size in game pixels, by monster, once it has loaded. */
+  let natural = $state<Record<number, { width: number; height: number }>>({});
+  /** Screen pixels per game pixel: the picture is drawn one game pixel to one of its own. */
+  const scale = $derived(picture && width ? (width * zoom) / (picture.nativeWidth || picture.width) : 0);
+  /**
+   * A monster as big as the picture draws it, a little over so it hides the one drawn there, and
+   * never so small it's hard to point at. Before its size is known, the old fixed size.
+   */
+  function spawnSize(id: number): number | null {
+    const own = natural[id];
+    if (!own || !scale) return null;
+    return Math.round(Math.min(140, Math.max(16, Math.max(own.width, own.height) * scale * 1.12)));
+  }
 </script>
 
 {#if picture && src && !failed}
@@ -309,10 +363,13 @@
         onerror={() => (failed = true)}
       />
       {#if loaded && heat && crop && showHeat}
-        <MapHeatLayer {heat} {crop} />
+        <MapHeatLayer {heat} {crop} {picked} onpick={pick} />
+      {:else if loaded && playersHeat && crop && showPlayers}
+        <MapHeatLayer heat={playersHeat} {crop} players />
       {/if}
       {#if loaded}
         {#each marks as point, i (i)}
+          {#if point.kind !== "mob" || showSpawns}
           {@const out = point.kind === "portal" && !point.teleport}
           {@const parts = partsOf(point)}
           {@const offers = parts ? null : offersOf(point)}
@@ -328,6 +385,7 @@
             class:quest={parts != null}
             class:ready={parts?.some((p) => p.ready) ?? false}
             class:offer={offers != null}
+            class:feet={point.kind === "mob" && spawnSize(point.id) != null}
             style:left="{point.x * 100}%"
             style:top="{point.y * 100}%"
             aria-label={label(point)}
@@ -337,7 +395,16 @@
             onmouseleave={out ? () => onhoverportal?.(null) : undefined}
           >
             {#if point.kind === "mob"}
-              <Pic kind="mob" id={point.id} name={point.name} size={mobSize} class="mob-pic">
+              <Pic
+                kind="mob"
+                id={point.id}
+                name={point.name}
+                size={spawnSize(point.id) ?? mobSize}
+                class="mob-pic"
+                onstate={(shown, size) => {
+                  if (shown && size && !natural[point.id]) natural[point.id] = size;
+                }}
+              >
                 {#snippet fallback()}<span class="shape"></span>{/snippet}
               </Pic>
             {:else}
@@ -413,6 +480,7 @@
               {/if}
             {/if}
           {/snippet}
+          {/if}
         {/each}
       {/if}
     </div>
@@ -443,14 +511,31 @@
     {#if counts.npcs}<span><i class="key npc"></i>NPCs</span>{/if}
     {#if counts.questNpcs}<span><i class="key npc quest"></i>For your quests</span>{/if}
     {#if counts.offers}<span><i class="key npc offer"></i>Quests you can take</span>{/if}
-    {#if counts.spawns}<span><i class="key mob"></i>Spawns</span>{/if}
+    {#if counts.spawns}
+      <button
+        class="heat-toggle"
+        class:off={!showSpawns}
+        aria-pressed={showSpawns}
+        use:tip={showSpawns ? "Hide the spawn marks (the map's own picture still shows its monsters)" : "Show the spawn marks"}
+        onclick={() => (showSpawns = !showSpawns)}><i class="key mob"></i>Spawns</button
+      >
+    {/if}
     {#if heat && crop}
       <button
         class="heat-toggle"
         class:off={!showHeat}
         aria-pressed={showHeat}
-        use:tip={"Where you stood, from your minimap over your saved sessions; placed roughly, and it stays on this PC. Point at a patch for its rates."}
-        onclick={() => (showHeat = !showHeat)}><i class="key heat"></i>Where you trained</button
+        use:tip={"Where you stood, from your minimap over your saved sessions: light orange for a little time, red for a lot. Placed roughly, and it stays on this PC. Point at a zone for its rates, click to compare."}
+        onclick={toggleHeat}><i class="key heat"></i>Where you trained</button
+      >
+    {/if}
+    {#if playersHeat && crop}
+      <button
+        class="heat-toggle"
+        class:off={!showPlayers}
+        aria-pressed={showPlayers}
+        use:tip={`Where ${playersHeat.sessions} players who share their sessions trained here, as shares of their time: light blue for a little, deep blue for a lot. Placed roughly.`}
+        onclick={togglePlayers}><i class="key players"></i>Where players train</button
       >
     {/if}
     <span class="hint"
@@ -461,6 +546,19 @@
           : "Double-click to zoom · click a mark for its card"}</span
     >
   </p>
+  {#if heat && crop && showHeat}
+    <HeatCompare
+      {heat}
+      {picked}
+      whole={wholePicked}
+      onpick={pick}
+      onwhole={() => (wholePicked = !wholePicked)}
+      onclear={() => {
+        picked = [];
+        wholePicked = false;
+      }}
+    />
+  {/if}
 {:else if !done}
   <p class="note"><span class="spin"><LoaderCircle size={13} /></span> Getting the map picture…</p>
 {:else}
@@ -649,6 +747,20 @@
       opacity 0.14s ease,
       filter 0.14s ease;
     pointer-events: none;
+  }
+
+  /* Standing on its spot: the picture's feet on the point, as the map picture draws its monsters. */
+  .mark.mob.feet {
+    width: auto;
+    height: auto;
+    border-radius: 0;
+    transform: translate(-50%, -100%);
+  }
+
+  .mob.feet :global(.mob-pic) {
+    display: block;
+    object-position: 50% 100%;
+    transform-origin: 50% 100%;
   }
 
   .mob.dim :global(.mob-pic) {
@@ -927,8 +1039,12 @@
   }
 
   .key.heat {
-    border-radius: 2px;
-    background: var(--warn);
+    border-radius: 50%;
+    background: radial-gradient(circle, #ff2418 30%, #ffb54d 75%);
+  }
+  .key.players {
+    border-radius: 50%;
+    background: radial-gradient(circle, #2f6bff 30%, #7fe0ff 75%);
   }
 
   .key {

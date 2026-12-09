@@ -1,7 +1,7 @@
 // The two kinds of report: automatic map sessions and manual monster marks.
 
 import { RATES, accountFrom, ipKey, isBanned, rateLimit, requireAccount, verifyTurnstile } from './guard';
-import { JOB_BRANCHES, JobBranch, MapPart, RateStretch, checkSession, isLevelBand } from './rules';
+import { HEAT_GRID, HeatSquare, JOB_BRANCHES, JobBranch, MapPart, RateStretch, checkSession, isLevelBand } from './rules';
 import { Env, HttpError, SUBMISSION_LICENCE, dayOf, isCount, isId, json, now, readJson, sha256Hex } from './util';
 
 const MAX_MAPS = 40;
@@ -11,6 +11,7 @@ const MAX_COUNT = 100_000;
 const MAX_STRETCHES_PER_MAP = 12;
 const MAX_EXP = 10_000_000_000;
 const MAX_MESOS = 10_000_000_000;
+const MAX_HEAT_SQUARES = 1024;
 
 /**
  * Every field a map session upload may carry, as paths into its JSON. Anything else is refused, so
@@ -19,9 +20,10 @@ const MAX_MESOS = 10_000_000_000;
  */
 export const BATCH_FIELDS = {
   top: ['licence', 'sessionId', 'clientVersion', 'seconds', 'maps', 'installSecret', 'turnstileToken'],
-  map: ['mapId', 'kills', 'items', 'rates'],
+  map: ['mapId', 'kills', 'items', 'rates', 'heat'],
   item: ['itemId', 'count'],
   rates: ['levelBand', 'party', 'job', 'activeMinutes', 'exp', 'mesos', 'kills'],
+  heat: ['x', 'y', 'seconds'],
 } as const;
 
 function onlyKnown(o: Record<string, unknown>, known: readonly string[], where: string) {
@@ -44,6 +46,26 @@ function parseStretch(r: unknown): RateStretch {
   if (party && kills !== null) throw new HttpError(400, 'a party stretch has no kills');
   return { levelBand, party, job: job as JobBranch | null, activeMinutes, exp, mesos, kills };
 }
+
+/** Validates one map's heat squares; throws 400 with what is wrong. */
+function parseHeat(heat: unknown): HeatSquare[] {
+  if (!Array.isArray(heat) || heat.length > MAX_HEAT_SQUARES) throw new HttpError(400, 'bad heat');
+  const seen = new Set<string>();
+  return heat.map((s) => {
+    if (!s || typeof s !== 'object') throw new HttpError(400, 'bad heat entry');
+    onlyKnown(s as Record<string, unknown>, BATCH_FIELDS.heat, 'heat');
+    const { x, y, seconds } = s as Record<string, unknown>;
+    if (!isCount(x, HEAT_GRID - 1) || !isCount(y, HEAT_GRID - 1)) throw new HttpError(400, 'bad heat square');
+    const key = `${x},${y}`;
+    if (seen.has(key)) throw new HttpError(400, 'repeated heat square');
+    seen.add(key);
+    if (!isCount(seconds, 86400) || seconds === 0) throw new HttpError(400, 'bad heat seconds');
+    return { x, y, seconds };
+  });
+}
+
+/** A map's heat as stored: "x,y,seconds" squares joined by ";". */
+export const heatText = (heat: HeatSquare[]) => heat.map((s) => `${s.x},${s.y},${s.seconds}`).join(';');
 
 function requireLicence(body: Record<string, unknown>) {
   if (body.licence !== SUBMISSION_LICENCE) {
@@ -72,7 +94,7 @@ export function parseBatch(body: Record<string, unknown>): MapSessionBatch {
   const parts: MapPart[] = maps.map((m) => {
     if (!m || typeof m !== 'object') throw new HttpError(400, 'bad map entry');
     onlyKnown(m as Record<string, unknown>, BATCH_FIELDS.map, 'map');
-    const { mapId, kills, items, rates } = m as Record<string, unknown>;
+    const { mapId, kills, items, rates, heat } = m as Record<string, unknown>;
     if (!isId(mapId) || seenMaps.has(mapId)) throw new HttpError(400, 'bad or repeated mapId');
     seenMaps.add(mapId);
     if (!isCount(kills, MAX_KILLS)) throw new HttpError(400, 'bad kills');
@@ -88,7 +110,7 @@ export function parseBatch(body: Record<string, unknown>): MapSessionBatch {
       return { itemId, count };
     });
     if (rates !== undefined && (!Array.isArray(rates) || rates.length > MAX_STRETCHES_PER_MAP)) throw new HttpError(400, 'bad rates');
-    return { mapId, kills, items: list, rates: (rates ?? []).map(parseStretch) };
+    return { mapId, kills, items: list, rates: (rates ?? []).map(parseStretch), ...(heat === undefined ? {} : { heat: parseHeat(heat) }) };
   });
   return { sessionId, clientVersion, seconds, maps: parts };
 }
@@ -167,6 +189,9 @@ export async function postMapSession(request: Request, env: Env): Promise<Respon
           ).bind(row.id, r.levelBand, r.party ? 1 : 0, r.job, r.activeMinutes, r.exp, r.mesos, r.kills),
         ),
       );
+    }
+    if (status === 'ok' && part.heat?.length) {
+      await env.DB.prepare('INSERT INTO map_report_heat (report_id, squares) VALUES (?1, ?2)').bind(row.id, heatText(part.heat)).run();
     }
     if (status === 'ok' && part.items.length > 0) {
       await env.DB.batch(

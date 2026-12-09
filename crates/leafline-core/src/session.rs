@@ -344,8 +344,9 @@ pub struct SessionSummary {
     pub heat: Vec<HeatCell>,
 }
 
-/// Cells across and down a minimap picture that the player's position is counted in.
-pub const HEAT_GRID: u8 = 32;
+/// Cells across and down a minimap picture that the player's position is counted in: about the
+/// size of the player's dot on a minimap, so a platform and the one above it stay apart.
+pub const HEAT_GRID: u8 = 64;
 /// A position read longer ago than this places nothing: the minimap was closed or covered.
 const POSITION_STALE: f64 = 6.0;
 
@@ -2962,14 +2963,14 @@ mod tests {
         let left = summary
             .heat
             .iter()
-            .find(|c| c.x == 6)
+            .find(|c| c.x == 12)
             .expect("the left spot");
         let right = summary
             .heat
             .iter()
-            .find(|c| c.x == 25)
+            .find(|c| c.x == 51)
             .expect("the right spot");
-        assert_eq!((left.y, right.y), (16, 16));
+        assert_eq!((left.y, right.y), (32, 32));
         assert_eq!(left.exp + right.exp, summary.exp_gained);
         assert_eq!(left.kills + right.kills, summary.kills);
         assert!(left.seconds > 100.0 && right.seconds > 100.0);

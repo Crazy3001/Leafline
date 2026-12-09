@@ -317,6 +317,12 @@ CREATE TABLE session_heat (
     PRIMARY KEY (session_id, map, x, y));
 CREATE INDEX session_heat_by_map ON session_heat (map);
 ",
+    // Heat cells went from 32 to 64 across: a cell kept before lands on the top-left of its four.
+    // Through negative numbers, so no row lands on one not moved yet.
+    "
+UPDATE session_heat SET x = -(x * 2) - 1, y = y * 2;
+UPDATE session_heat SET x = -x - 1;
+",
 ];
 
 /// Daily copies of the records that are kept.
