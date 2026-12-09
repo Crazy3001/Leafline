@@ -10,6 +10,7 @@ use crate::readers::hud::{HudLayout, HudReading};
 use crate::readers::map::MapReading;
 use crate::readers::mesos::MesoReading;
 use crate::readers::quest::QuestReading;
+use crate::readers::questdone::{self, QuestDone};
 use crate::readers::tooltip::ItemTooltip;
 use crate::readers::ui::{self, CANONICAL_SCALE, Canonical};
 use crate::readers::quickslot::{self, QuickSlots};
@@ -25,6 +26,8 @@ pub struct Analysis {
     pub hud_layout: Option<HudLayout>,
     pub tooltips: Vec<ItemTooltip>,
     pub quest: Option<QuestReading>,
+    /// The game's "Quest Complete!" notice, while it shows: a quest ready to hand in.
+    pub quest_done: Option<QuestDone>,
     pub mesos: Option<MesoReading>,
     /// Meso boxes on screen, read or not. More than one means a storage or trade window is
     /// open, where meso changes are not loot.
@@ -139,6 +142,10 @@ fn read(frame: &Frame, ocr: &Ocr, items: bool) -> Result<Analysis> {
     timed("Quest & mesos", started);
 
     let started = Instant::now();
+    let quest_done = kept(&mut failed, "Quest Complete notice", questdone::read(frame, ocr)).flatten();
+    timed("Quest Complete", started);
+
+    let started = Instant::now();
     let shop_open = shop::is_open(frame);
     let party_size = party::size(frame, hud_layout.as_ref());
     timed("Shop & party", started);
@@ -158,6 +165,7 @@ fn read(frame: &Frame, ocr: &Ocr, items: bool) -> Result<Analysis> {
         hud_layout,
         tooltips,
         quest,
+        quest_done,
         mesos,
         meso_boxes,
         shop_open,

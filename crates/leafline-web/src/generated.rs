@@ -799,6 +799,20 @@ mod quests {
                 };
                 reply_result(service::quests::keep_quest_helper(host, name, quests))
             }
+            "keep_quest_complete" => {
+                #[derive(serde::Deserialize)]
+                #[serde(rename_all = "camelCase")]
+                struct Args {
+                name: String,
+                title: String,
+                cut: bool,
+                }
+                let Args { name, title, cut } = match parse(args) {
+                    Ok(args) => args,
+                    Err(err) => return Some(Err(err)),
+                };
+                reply_result(service::quests::keep_quest_complete(host, name, title, cut))
+            }
             "set_quest_mark" => {
                 #[derive(serde::Deserialize)]
                 #[serde(rename_all = "camelCase")]

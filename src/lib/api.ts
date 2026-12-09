@@ -226,6 +226,8 @@ export interface Backend {
   forgetQuestLog(name: string): Promise<void>;
   /** Keeps what the Quest Helper shows now in a character's quest log. */
   keepQuestHelper(name: string, quests: HelperQuestSeen[]): Promise<void>;
+  /** Keeps that the game's "Quest Complete!" notice named a quest: ready to hand in. */
+  keepQuestComplete(name: string, title: string, cut: boolean): Promise<void>;
   /** Marks a quest done, not done or under way, or clears the mark (null). */
   setQuestMark(name: string, questId: number | null, title: string, mark: PlayerMark | null): Promise<void>;
   /** Follows a quest, or stops following it. */

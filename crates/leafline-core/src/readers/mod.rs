@@ -15,6 +15,7 @@ pub mod npc;
 pub mod party;
 pub mod pickup;
 pub mod quest;
+pub mod questdone;
 pub(crate) mod questfont;
 pub mod questlog;
 pub mod quickslot;
