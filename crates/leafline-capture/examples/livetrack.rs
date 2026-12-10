@@ -15,10 +15,12 @@ fn main() {
     let idle_after: f64 = args.next().map(|a| a.parse().expect("idle_after")).unwrap_or(15.0);
     let text = std::fs::read_to_string(&list).expect("read the list");
     let mut live = LiveReader::new(idle_after);
-    // The minimap title, as on the website: LIVETRACK_MODEL (text-recognition.onnx) and
-    // LIVETRACK_MAPS (maps.json) when set.
-    if let (Ok(model), Ok(maps)) = (std::env::var("LIVETRACK_MODEL"), std::env::var("LIVETRACK_MAPS")) {
+    // The character's name and job, as on the website: LIVETRACK_MODEL (text-recognition.onnx)
+    // when set; the minimap title too with LIVETRACK_MAPS (maps.json).
+    if let Ok(model) = std::env::var("LIVETRACK_MODEL") {
         live.set_text_model(std::fs::read(model).expect("model")).expect("load the model");
+    }
+    if let Ok(maps) = std::env::var("LIVETRACK_MAPS") {
         live.set_data("maps.json", &std::fs::read(maps).expect("maps")).expect("load the maps");
     }
     let mut cache: Option<(String, Frame)> = None;
@@ -41,7 +43,10 @@ fn main() {
             serde_json::json!({
                 "at": at,
                 "path": path,
+                "name": hud.and_then(|h| h.name.clone()),
+                "job": hud.and_then(|h| h.job.clone()),
                 "level": hud.and_then(|h| h.level),
+                "session": { "name": read.session.name, "job": read.session.job, "level": read.session.level },
                 "points": hud.and_then(|h| h.exp.map(|e| e.points)),
                 "percent": hud.and_then(|h| h.exp.map(|e| e.percent).or(h.exp_percent)),
                 "mesos": read.analysis.mesos.map(|m| m.mesos),
