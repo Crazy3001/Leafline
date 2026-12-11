@@ -168,7 +168,7 @@
         <SaveSpot mapId={card.map.id} name={card.map.name} text />
         <MapNote mapId={card.map.id} name={card.map.name} />
       </div>
-      {#snippet search()}<GoTo />{/snippet}
+      {#snippet search()}<GoTo recents={false} />{/snippet}
       <div class="details">
         {#key card.map.id}
           <!-- On a trip the GPS above the page takes over from the search. -->

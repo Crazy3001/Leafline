@@ -8,6 +8,9 @@
   import { forgetPlace, goTo, isHeadingFor, mapPlace, nav, npcPlace, watchDestination } from "$lib/destination.svelte";
   import type { Destination, MapRef, NpcRow } from "$lib/types";
 
+  /** `recents` false leaves the places headed for lately out (the Now page's map card). */
+  let { recents = true }: { recents?: boolean } = $props();
+
   watchDestination();
 
   let text = $state("");
@@ -105,7 +108,7 @@
     </ul>
   {/if}
   {#if error}<p class="error">{error}</p>{/if}
-  {#if recent.length}
+  {#if recents && recent.length}
     <ul class="recent" aria-label="Places headed for lately">
       {#each recent as place (place.kind + place.name + place.maps[0]?.id)}
         <li>

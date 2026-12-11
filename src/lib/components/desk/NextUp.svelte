@@ -82,7 +82,11 @@
     </ol>
     {#if board.moreHandIns}<button class="link more" onclick={onquests}>{board.moreHandIns} more ready to hand in</button>{/if}
   {:else}
-    <p class="empty">Nothing waiting. Quests ready to hand in, AP to spend and where to hunt show here as they come up.</p>
+    {#if level != null && level <= 1}
+      <p class="empty">Nothing yet. Take your first quest in game and it shows up here, along with AP to spend and where to hunt.</p>
+    {:else}
+      <p class="empty">Nothing waiting. Quests ready to hand in, AP to spend and where to hunt show here as they come up.</p>
+    {/if}
   {/if}
 </TitledCard>
 
