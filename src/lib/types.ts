@@ -1816,6 +1816,8 @@ export interface Build {
   guide: string;
   start: BuildStart;
   plan: BuildGoals;
+  /** Added from another player's code or link: shown as imported and untested. */
+  imported?: boolean;
 }
 
 /** A ready-made plan, written for Leafline or following one guide. Nobody has played these yet. */

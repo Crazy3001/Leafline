@@ -77,6 +77,7 @@
   import { monsterView, watchMonsters } from "$lib/monsters.svelte";
   import { mapView, npcView, showHereMap, showMapsIn } from "$lib/places.svelte";
   import { deskWindow, logRequest, plannerRequest, tabRequest } from "$lib/nav.svelte";
+  import { incomingBuild } from "$lib/buildShare.svelte";
   import { placeLinks, watchPlaces } from "$lib/places.svelte";
   import { questLog, watchQuestHelper, watchQuestLog } from "$lib/questlog.svelte";
   import { questView, watchQuests } from "$lib/quests.svelte";
@@ -416,6 +417,11 @@
 
   $effect(() => {
     if (plannerRequest.seq) untrack(() => stays("planner") || go("planner"));
+  });
+
+  // A build share link opened on the website: the planner shows its import screen.
+  $effect(() => {
+    if (incomingBuild.code != null) untrack(() => stays("planner") || go("planner"));
   });
 
   // Reading the character's windows by hotkey shows its result under Me.

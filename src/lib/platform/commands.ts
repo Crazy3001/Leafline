@@ -302,6 +302,7 @@ export function commandBackend(invoke: Invoke, listen: Listen, emit: Emit): Back
     deleteBuild: (id) => invoke("delete_build", { id }),
     exportBuild: (id) => invoke("export_build", { id }),
     importBuild: (code, character) => invoke("import_build", { code, character }),
+    previewBuildCode: (code) => invoke("preview_build_code", { code }),
     buildItemFit: (item, level, character) =>
       invoke("build_item_fit", { requirements: item.requirements, jobs: item.jobs, itemType: item.itemType, level, character }),
     openGuide: (url) => invoke("open_guide", { url }),
