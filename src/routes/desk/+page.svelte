@@ -865,19 +865,14 @@
     padding-top: var(--space-4);
   }
 
-  /* Cards scrolled up fade out in that gap instead of being cut flat under the GPS or the strip. */
-  :global(:where(html[data-theme^="website-"])) .desk:not(.small) .view::before {
-    content: "";
-    position: sticky;
-    top: 0;
-    z-index: 5;
-    flex: none;
-    height: var(--space-4);
-    margin: calc(-1 * var(--space-4)) 0 calc(-1 * (var(--space-4) + var(--space-3)));
-    background: linear-gradient(var(--bg), transparent);
-    pointer-events: none;
+  /* A full-width line where the page starts, under the strip or the GPS: cards scroll up under
+     that clean edge instead of being cut off beside the GPS card. */
+  :global(:where(html[data-theme^="website-"])) .desk:not(.small) .view {
+    margin-top: var(--space-3);
+    border-top: var(--line-w) solid var(--line);
   }
 
+  
   .pane {
     border: var(--line-w) solid var(--line);
     border-radius: var(--radius-lg);

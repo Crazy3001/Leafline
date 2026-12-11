@@ -503,7 +503,7 @@
   /* The count sits right after the name, so it reads as that NPC's. */
   .npcs li {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     flex-wrap: wrap;
     gap: var(--space-1-5);
     font-size: var(--text-md);
