@@ -32,7 +32,7 @@
   import type { FoundKind } from "$lib/search";
   import ShareBanner from "$lib/components/desk/ShareBanner.svelte";
   import GetStarted from "$lib/components/desk/GetStarted.svelte";
-  import { started } from "$lib/getStarted.svelte";
+  import { runFor, started, watchNewCharacters } from "$lib/getStarted.svelte";
   import ReadToast from "$lib/ui/ReadToast.svelte";
   import DeskQuests from "$lib/components/desk/DeskQuests.svelte";
   import NextUp from "$lib/components/desk/NextUp.svelte";
@@ -156,7 +156,8 @@
   });
 
   /** The website's first-time checklist, on Now until it is put away. */
-  const guiding = $derived(isWeb && !started.dismissed);
+  const guiding = $derived(isWeb && (!started.dismissed || runFor(characters.active) != null));
+  if (isWeb) watchNewCharacters();
 
   const NAMES: Record<string, string> = {
     now: "Now",

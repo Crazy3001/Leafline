@@ -7,13 +7,26 @@
   // The website's first-time checklist. It ticks itself off as Leafline really reads things; every
   // step can be skipped, the whole of it put away, and nothing on the site waits for it. It only
   // watches: the player opens their own windows.
-  import { Check, ChevronDown, MonitorPlay, Sparkles, TriangleAlert, X } from "@lucide/svelte";
+  import { Check, ChevronDown, MonitorPlay, Sparkles, TriangleAlert, UserPlus, X } from "@lucide/svelte";
   import { onMount, untrack } from "svelte";
 
   import { backend } from "$lib/api";
   import { bag, watchBag } from "$lib/bag.svelte";
   import { characters } from "$lib/characters.svelte";
-  import { dismiss, skip, started, STEPS, tick, type StepId } from "$lib/getStarted.svelte";
+  import {
+    CHARACTER_STEPS,
+    dismiss,
+    endRun,
+    goThrough,
+    runFor,
+    skip,
+    skipFor,
+    started,
+    STEPS,
+    tick,
+    tickFor,
+    type StepId,
+  } from "$lib/getStarted.svelte";
   import { lookOf, watchLooks } from "$lib/looks.svelte";
   import { can } from "$lib/platform";
   import { cantRead } from "$lib/platform/capture";
@@ -41,6 +54,10 @@
   watchBag(true);
   watchQuestLog();
   watchLooks();
+
+  /** A new character going through the windows and build again; Settings always shows the first list. */
+  const run = $derived(settings ? null : runFor(characters.active));
+  const steps = $derived(run ? CHARACTER_STEPS : STEPS);
 
   /* What the records hold of the windows, so someone who read them before this list sees ticks. */
   let wornAt = $state<number | null>(null);
@@ -80,7 +97,12 @@
   };
 
   function recorded(part: WindowPart): number | null {
-    if (part.startsWith("bag:")) return latest([...bag.recent, ...bag.known].filter((v) => `bag:${v.tab}` === part).map((v) => v.at));
+    if (part.startsWith("bag:"))
+      return latest(
+        [...bag.recent, ...bag.known]
+          .filter((v) => `bag:${v.tab}` === part && (!run || v.character?.trim().toLowerCase() === run.name.trim().toLowerCase()))
+          .map((v) => v.at),
+      );
     if (part === "quests") return latest((questLog.log?.looks ?? []).map((l) => l.seenAt));
     if (part === "look") return lookOf(characters.active)?.readAt ?? null;
     if (part === "equip") return wornAt;
@@ -88,11 +110,13 @@
     return null;
   }
 
-  /** Reads from before this visit don't tick a row: each window is opened again, so the list shows it works now. */
-  const fresh = (at: number | null) => (at != null && at >= VISIT_START ? at : null);
+  /** Reads from before this visit don't tick a row: each window is opened again, so the list shows it works now.
+   *  A new character's run counts its reads from when its name was first seen. */
+  const fresh = (at: number | null) => (at != null && at >= (run?.since ?? VISIT_START) ? at : null);
 
-  /** Anyone's read in this browser ticks a row: the list is about getting going, not one character. */
-  const readAt = (part: WindowPart) => fresh(latest([notedAt(part, null), recorded(part)]));
+  /** On the first list anyone's read in this browser ticks a row: it is about getting going, not one
+   *  character. A new character's run counts only that character's reads. */
+  const readAt = (part: WindowPart) => fresh(latest([notedAt(part, run ? run.name : null), recorded(part)]));
   const wasRead = (part: WindowPart) => readAt(part) != null;
 
   interface Row {
@@ -209,10 +233,10 @@
     if (share.tone === "reading") untrack(() => tick("share"));
   });
   $effect(() => {
-    if (windowsDone) untrack(() => tick("windows"));
+    if (windowsDone) untrack(() => (run ? tickFor("windows") : tick("windows")));
   });
   $effect(() => {
-    if (hasBuild) untrack(() => tick("build"));
+    if (hasBuild) untrack(() => (run ? tickFor("build") : tick("build")));
   });
 
   const TITLES: Record<StepId, string> = {
@@ -223,21 +247,29 @@
     data: "Know where your data lives",
   };
 
-  const isDone = (id: StepId) => started.done.includes(id);
-  const isSkipped = (id: StepId) => !isDone(id) && started.skipped.includes(id);
-  const settled = $derived(STEPS.filter((id) => isDone(id) || isSkipped(id)).length);
-  const finished = $derived(settled === STEPS.length);
+  const isDone = (id: StepId) => (run ? run.done : started.done).includes(id);
+  const isSkipped = (id: StepId) => !isDone(id) && (run ? run.skipped : started.skipped).includes(id);
+  const settled = $derived(steps.filter((id) => isDone(id) || isSkipped(id)).length);
+  const finished = $derived(settled === steps.length);
   /** The step to open by itself: the first neither done nor skipped. */
-  const next = $derived(STEPS.find((id) => !isDone(id) && !isSkipped(id)) ?? null);
+  const next = $derived(steps.find((id) => !isDone(id) && !isSkipped(id)) ?? null);
 
   /** What the player opened or closed by hand; undefined follows `next`. */
   let chosen = $state<StepId | null | undefined>(undefined);
   const open = $derived(chosen === undefined ? next : chosen);
   const toggle = (id: StepId) => (chosen = open === id ? null : id);
   function pass(id: StepId) {
-    skip(id);
+    if (run) skipFor(id);
+    else skip(id);
     chosen = undefined;
   }
+  const bringBack = (id: StepId) => (run ? skipFor(id, false) : skip(id, false));
+  const markDone = (id: StepId) => (run ? tickFor(id) : tick(id));
+  // A run for another character starts on its own first step.
+  $effect(() => {
+    void run?.name;
+    untrack(() => (chosen = undefined));
+  });
 
   const windowsRead = $derived(rows.filter((r) => r.done).length);
   let stuckRow = $state<string | null>(null);
@@ -252,24 +284,46 @@
   };
 </script>
 
+{#if run?.phase === "offer"}
+<section class="start card offer" aria-labelledby="get-started-title">
+  <header>
+    <span class="spark" aria-hidden="true"><UserPlus size={17} /></span>
+    <div class="heading">
+      <h2 id="get-started-title">New character: {run.name}</h2>
+      <p>Open their game windows and pick a build for them? Two steps that tick themselves off, like the first time.</p>
+    </div>
+  </header>
+  <div class="answers">
+    <button class="primary" onclick={() => goThrough(run.name)}>Go through</button>
+    <button class="link" onclick={() => endRun()}>No thanks</button>
+  </div>
+</section>
+{:else}
 <section class="start card" aria-labelledby="get-started-title">
   <header>
-    <span class="spark" aria-hidden="true"><Sparkles size={17} /></span>
+    <span class="spark" aria-hidden="true">{#if run}<UserPlus size={17} />{:else}<Sparkles size={17} />{/if}</span>
     <div class="heading">
-      <h2 id="get-started-title">{finished ? "You're set" : "Get started"}</h2>
-      <p>{finished ? "Leafline keeps reading as you play." : "Ticks itself off as Leafline reads your game. Skip anything."}</p>
+      {#if run}
+        <h2 id="get-started-title">{finished ? `${run.name} is set` : `Get ${run.name} going`}</h2>
+        <p>{finished ? "Leafline keeps reading as you play." : "Your game settings carry over. These two are this character's own."}</p>
+      {:else}
+        <h2 id="get-started-title">{finished ? "You're set" : "Get started"}</h2>
+        <p>{finished ? "Leafline keeps reading as you play." : "Ticks itself off as Leafline reads your game. Skip anything."}</p>
+      {/if}
     </div>
-    <span class="count num">{settled} of {STEPS.length}</span>
-    {#if !settings}
+    <span class="count num">{settled} of {steps.length}</span>
+    {#if run}
+      <button class="close" aria-label="Put away {run.name}'s list" onclick={() => endRun()}><X size={14} />{finished ? "Close" : "Dismiss"}</button>
+    {:else if !settings}
       <button class="close" aria-label="Dismiss Get started. It stays in Settings." onclick={() => dismiss()}><X size={14} />{finished ? "Close" : "Dismiss"}</button>
     {:else if started.dismissed}
       <button class="close" onclick={() => dismiss(false)}>Show on Now</button>
     {/if}
   </header>
-  <div class="progress" aria-hidden="true"><span style:width="{(settled / STEPS.length) * 100}%"></span></div>
+  <div class="progress" aria-hidden="true"><span style:width="{(settled / steps.length) * 100}%"></span></div>
 
   <ol class="steps">
-    {#each STEPS as id, i (id)}
+    {#each steps as id, i (id)}
       <li class:done={isDone(id)} class:skipped={isSkipped(id)} class:open={open === id}>
         <button class="step" aria-expanded={open === id} onclick={() => toggle(id)}>
           <span class="n" aria-hidden="true">{#if isDone(id)}<Check size={13} strokeWidth={3.5} />{:else}{i + 1}{/if}</span>
@@ -351,14 +405,14 @@
               </ul>
             {:else if id === "build"}
               <p>Plan your AP and SP level by level, and Leafline shows what's next as you level. Starter plans are untested.</p>
-              <button class="primary" onclick={() => { tick("build"); onplanner(); }}>Open the build planner</button>
+              <button class="primary" onclick={() => { markDone("build"); onplanner(); }}>Open the build planner</button>
             {:else}
               <p>Everything is saved in this browser, one record for each character. Nothing is sent anywhere.</p>
               <p>Leafline follows the name on your status bar when you switch characters. You can also pick one from the character name at the top.</p>
               <button class="primary" onclick={() => { tick("data"); chosen = undefined; }}><Check size={14} />Got it</button>
             {/if}
             {#if isSkipped(id)}
-              <button class="link skip" onclick={() => skip(id, false)}>Bring this step back</button>
+              <button class="link skip" onclick={() => bringBack(id)}>Bring this step back</button>
             {:else if !isDone(id)}
               <button class="link skip" onclick={() => pass(id)}>Skip this step</button>
             {/if}
@@ -367,7 +421,19 @@
       </li>
     {/each}
   </ol>
+  {#if settings && characters.active}
+    {@const going = runFor(characters.active)?.phase === "running"}
+    <p class="again">
+      {#if going}
+        {characters.active}'s windows and build are on Now.
+      {:else}
+        A new character? Go through the windows and a build for {characters.active} on Now.
+        <button class="link" onclick={() => characters.active && goThrough(characters.active)}>Go through for {characters.active}</button>
+      {/if}
+    </p>
+  {/if}
 </section>
+{/if}
 
 <style>
   .start {
@@ -743,6 +809,30 @@
 
   .link:hover {
     text-decoration: underline;
+  }
+
+  .answers {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding-left: calc(32px + var(--space-3));
+  }
+
+  .answers .link {
+    color: var(--muted);
+    font-size: var(--text-md);
+    font-weight: var(--weight-body);
+  }
+
+  .again {
+    padding-top: var(--space-2);
+    border-top: 1px solid var(--border);
+    font-size: var(--text-xs);
+  }
+
+  .again .link {
+    margin-left: var(--space-1);
+    font-size: var(--text-xs);
   }
 
   .skip {
