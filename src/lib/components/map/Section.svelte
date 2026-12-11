@@ -141,8 +141,10 @@
     color: var(--faint);
   }
 
+  /* What a section holds is set in under its title, past the arrow, so it reads as that section's. */
   .body {
     margin-top: var(--space-2);
+    padding-left: calc(var(--space-1-5) + 12px + var(--space-1));
   }
 
   /* Standing as its own card: the heading is the card's title row, with no band around it. */
@@ -170,6 +172,6 @@
 
   .own > .body {
     margin: 0;
-    padding: var(--space-0-5) var(--space-4) var(--space-3);
+    padding: var(--space-0-5) var(--space-4) var(--space-3) calc(var(--space-3) + 12px + var(--space-1));
   }
 </style>

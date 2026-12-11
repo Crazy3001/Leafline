@@ -496,14 +496,32 @@
     color: var(--faint);
   }
 
+  /* A thin line between rows, as in the Drops list, so each row reads as one. */
+  .quests,
   .npcs {
-    gap: var(--space-0-5);
+    gap: 0;
+  }
+
+  .quests > li,
+  .npcs > li,
+  .shops > li {
+    padding: var(--space-1) 0;
+  }
+
+  .npcs > li {
+    min-height: 30px;
+  }
+
+  .quests > li + li,
+  .npcs > li + li,
+  .shops > li + li {
+    border-top: 1px solid var(--border);
   }
 
   /* The count sits right after the name, so it reads as that NPC's. */
   .npcs li {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     flex-wrap: wrap;
     gap: var(--space-1-5);
     font-size: var(--text-md);
