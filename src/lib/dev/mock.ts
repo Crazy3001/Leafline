@@ -710,10 +710,18 @@ function mockExpand(build: Build): Expansion {
 }
 
 const mockPlan = (build: Build): BuildPlan => {
-  const { id, name, character, guide, start, plan } = build;
-  return { build: { id, name, character, guide, start, plan }, expansion: mockExpand(build) };
+  const { id, name, character, guide, start, plan, imported } = build;
+  return { build: { id, name, character, guide, start, plan, imported }, expansion: mockExpand(build) };
 };
 const newestBuild = () => [...mockBuilds].sort((a, b) => b.usedAt - a.usedAt)[0];
+/** The mock's share codes name one of its builds: `LEAFLINE-BUILD-2:mock<id>`, alone or in a link. */
+function mockShared(code: string): Build {
+  const found = /LEAFLINE-BUILD-(\d+):mock(\d+)/.exec(code);
+  if (found && Number(found[1]) > 2) throw "That build code was made by a newer Leafline. Update Leafline, then paste it again.";
+  const build = found && mockBuilds.find((b) => b.id === Number(found[2]));
+  if (!build) throw "That isn't a Leafline build code.";
+  return { id: 0, name: build.name, character: null, guide: "", start: { level: 1, stats: null, ap: 0, sp: 0, skills: [] }, plan: structuredClone(build.plan), imported: true };
+}
 
 let liveStatus: LiveStatus = preview?.liveStatus ?? { state: "off" };
 const sightHandlers: ((sight: Sight) => void)[] = [];
@@ -1739,9 +1747,13 @@ export const mockBackend: Backend = {
     mockBuilds = mockBuilds.filter((b) => b.id !== id);
     buildsChanged();
   },
-  exportBuild: async (id) => `LEAFLINE-BUILD-1:mock${id}`,
-  async importBuild() {
-    throw "That isn't a Leafline build code.";
+  exportBuild: async (id) => `LEAFLINE-BUILD-2:mock${id}`,
+  async importBuild(code, character) {
+    const build = mockShared(code);
+    return this.saveBuild({ ...build, character });
+  },
+  async previewBuildCode(code) {
+    return mockPlan(mockShared(code));
   },
   async buildItemFit(item, level) {
     const build = newestBuild();

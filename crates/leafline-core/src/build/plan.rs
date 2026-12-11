@@ -244,6 +244,9 @@ pub struct Build {
     pub guide: String,
     pub start: Start,
     pub plan: Plan,
+    /// Added from another player's code or link: shown as imported and untested.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub imported: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

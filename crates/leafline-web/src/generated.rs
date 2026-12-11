@@ -325,6 +325,18 @@ mod builds {
                 };
                 reply_result(service::builds::import_build(host, code, character))
             }
+            "preview_build_code" => {
+                #[derive(serde::Deserialize)]
+                #[serde(rename_all = "camelCase")]
+                struct Args {
+                code: String,
+                }
+                let Args { code } = match parse(args) {
+                    Ok(args) => args,
+                    Err(err) => return Some(Err(err)),
+                };
+                reply_result(service::builds::preview_build_code(host, code))
+            }
             "build_item_fit" => {
                 #[derive(serde::Deserialize)]
                 #[serde(rename_all = "camelCase")]

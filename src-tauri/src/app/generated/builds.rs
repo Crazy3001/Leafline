@@ -154,6 +154,11 @@ pub fn import_build(app: AppHandle, code: String, character: Option<String>) -> 
 }
 
 #[tauri::command]
+pub fn preview_build_code(app: AppHandle, code: String) -> Result<BuildPlan> {
+    service::builds::preview_build_code(&AppHost(app), code)
+}
+
+#[tauri::command]
 pub fn build_item_fit(app: AppHandle, requirements: Requirements, jobs: Vec<ItemJob>, item_type: Option<String>, level: Option<u32>, character: Option<String>) -> Result<Option<ItemFit>> {
     service::builds::build_item_fit(&AppHost(app), requirements, jobs, item_type, level, character)
 }

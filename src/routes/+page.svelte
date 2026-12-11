@@ -5,7 +5,10 @@
   import { base } from "$lib/base";
   import { onMount } from "svelte";
 
+  import { incomingBuild } from "$lib/buildShare.svelte";
   import { isWeb } from "$lib/platform";
 
-  onMount(() => goto(isWeb && window.innerWidth >= 760 ? `${base}/desk` : `${base}/overlay`, { replaceState: true }));
+  // A build share link opens the planner, which only the desk view has.
+  const desk = () => isWeb && (window.innerWidth >= 760 || incomingBuild.code != null);
+  onMount(() => goto(desk() ? `${base}/desk` : `${base}/overlay`, { replaceState: true }));
 </script>

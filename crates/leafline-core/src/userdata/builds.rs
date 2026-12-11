@@ -24,6 +24,8 @@ struct Body {
     guide: String,
     start: Start,
     plan: Plan,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    imported: bool,
 }
 
 const COLUMNS: &str = "id, name, character, body";
@@ -39,9 +41,9 @@ fn from_row(row: &Row) -> rusqlite::Result<(Build, String)> {
 }
 
 fn with_body((build, body): (Build, String)) -> Result<Build> {
-    let Body { guide, start, plan } = serde_json::from_str(&body)
+    let Body { guide, start, plan, imported } = serde_json::from_str(&body)
         .map_err(|err| Error::Invalid(format!("The saved build \"{}\" could not be read: {err}", build.name)))?;
-    Ok(Build { guide, start, plan, ..build })
+    Ok(Build { guide, start, plan, imported, ..build })
 }
 
 impl UserData {
@@ -78,7 +80,12 @@ impl UserData {
 
     /// Adds a build with no id yet, or replaces the one with this id. Saving counts as using it.
     pub fn save_build(&mut self, build: &Build, now: i64) -> Result<i64> {
-        let body = Body { guide: build.guide.clone(), start: build.start.clone(), plan: build.plan.clone() };
+        let body = Body {
+            guide: build.guide.clone(),
+            start: build.start.clone(),
+            plan: build.plan.clone(),
+            imported: build.imported,
+        };
         let body = serde_json::to_string(&body).map_err(|err| Error::Invalid(err.to_string()))?;
         if build.id == 0 {
             self.conn.execute(
@@ -135,6 +142,9 @@ mod tests {
         let id = db.save_build(&a_build("Fern runner", Some("Moss")), 100).unwrap();
         assert_eq!(db.build(id).unwrap().unwrap(), Build { id, ..a_build("Fern runner", Some("Moss")) });
         assert_eq!(db.build(id + 1).unwrap(), None);
+        let imported = Build { imported: true, ..a_build("Shared", None) };
+        let id = db.save_build(&imported, 100).unwrap();
+        assert!(db.build(id).unwrap().unwrap().imported, "an imported build stays marked");
     }
 
     #[test]

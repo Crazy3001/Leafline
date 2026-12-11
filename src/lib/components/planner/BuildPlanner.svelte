@@ -15,10 +15,12 @@
     ClipboardPaste,
     ExternalLink,
     GripVertical,
+    Link,
     Milestone,
     Plus,
     RotateCcw,
     Search,
+    Share2,
     Trash2,
     TriangleAlert,
     X,
@@ -27,6 +29,7 @@
 
   import { backend } from "$lib/api";
   import { STATS, buildState, statLabel, watchBuilds } from "$lib/builds.svelte";
+  import { clearIncomingBuild, incomingBuild, shareLink } from "$lib/buildShare.svelte";
   import GearPicks from "$lib/components/GearPicks.svelte";
   import MapDataPanel from "$lib/components/map/MapDataPanel.svelte";
   import LevelInspector from "$lib/components/planner/LevelInspector.svelte";
@@ -84,10 +87,13 @@
   /** The New build screen is up, in place of a plan. */
   let creating = $state(false);
   let error = $state<string | null>(null);
-  let copied = $state(false);
+  /** The open Share box: the build's code and link, and which was copied last. */
+  let sharing = $state<{ code: string; link: string } | null>(null);
+  let copied = $state<"code" | "link" | null>(null);
+  let shareBox = $state<HTMLElement | null>(null);
   let confirmDelete = $state(false);
-  let pasting = $state(false);
-  let pasted = $state("");
+  /** The New build screen opens on Import with this: "" for an empty box, or a link's code. */
+  let incoming = $state<string | null>(null);
   let starters = $state<StarterPlan[]>([]);
   /** The plan waiting for a second click, because it would replace goals already written. */
   let confirmStarter = $state<string | null>(null);
@@ -165,8 +171,26 @@
   async function openActive() {
     const plan = await backend.activeBuild(untrack(() => character));
     if (plan) show(plan);
-    else creating = true;
+    // A share link that came in meanwhile keeps its import screen up.
+    if (!plan || untrack(() => incoming) != null) creating = true;
     loaded = true;
+  }
+
+  // A share link opened on the website: its plan waits on the import screen for the player's OK.
+  $effect(() => {
+    void incomingBuild.seq;
+    const code = incomingBuild.code;
+    if (code == null) return;
+    untrack(() => {
+      incoming = code;
+      creating = true;
+      clearIncomingBuild();
+    });
+  });
+
+  function importCode() {
+    incoming = "";
+    creating = true;
   }
 
   function show(plan: BuildPlan) {
@@ -176,7 +200,8 @@
     creating = false;
     confirmDelete = false;
     confirmStarter = null;
-    copied = false;
+    sharing = null;
+    copied = null;
     adding = null;
     gearText = "";
     picked = null;
@@ -248,24 +273,36 @@
     }
   }
 
-  async function copyCode() {
+  /** Opens the Share box, with the plan as last typed: unsaved changes are saved first. */
+  async function share() {
     if (!draft) return;
+    if (sharing) {
+      sharing = null;
+      return;
+    }
     try {
-      await navigator.clipboard.writeText(await backend.exportBuild(draft.id));
-      copied = true;
+      const snapshot = JSON.stringify(draft);
+      if (snapshot !== saved) {
+        clearTimeout(saveTimer);
+        await save(snapshot);
+      }
+      const code = await backend.exportBuild(draft.id);
+      sharing = { code, link: shareLink(code) };
+      copied = null;
+      await tick();
+      shareBox?.scrollIntoView({ block: "nearest" });
     } catch (e) {
-      error = `Couldn't copy: ${e}`;
+      error = String(e);
     }
   }
 
-  async function addFromCode() {
+  async function copy(what: "code" | "link") {
+    if (!sharing) return;
     try {
-      show(await backend.importBuild(pasted, character));
-      pasted = "";
-      pasting = false;
-      error = null;
+      await navigator.clipboard.writeText(sharing[what]);
+      copied = what;
     } catch (e) {
-      error = String(e);
+      error = `Couldn't copy: ${e}`;
     }
   }
 
@@ -678,11 +715,7 @@
     </div>
     {#if ready}
       <button class="side" class:active={creating} onclick={() => (creating = true)}><Plus size={13} />New build</button>
-      <button class="side" onclick={() => (pasting = !pasting)}><ClipboardPaste size={13} />Paste a plan code</button>
-      {#if pasting}
-        <textarea rows="3" placeholder="LEAFLINE-BUILD-1:…" aria-label="Build code" bind:value={pasted}></textarea>
-        <button class="side" disabled={!pasted.trim()} onclick={addFromCode}>Add this build</button>
-      {/if}
+      <button class="side" class:active={creating && incoming != null} onclick={importCode}><ClipboardPaste size={13} />Import from a code</button>
     {/if}
   </nav>
   {/if}
@@ -701,11 +734,17 @@
       {level}
       {hudJob}
       canCancel={!!draft}
+      {incoming}
       onCreated={(plan) => {
+        const imported = incoming != null;
+        incoming = null;
         show(plan);
-        pickTab("skills");
+        pickTab(imported ? "plan" : "skills");
       }}
-      onCancel={() => (creating = false)}
+      onCancel={() => {
+        incoming = null;
+        creating = !draft;
+      }}
     />
   {:else if !draft}
     <main class="center">{#if !loaded}<p class="lead">Loading…</p>{/if}</main>
@@ -721,15 +760,24 @@
               onchange={(e) => {
                 const id = Number(e.currentTarget.value);
                 if (id === 0) creating = true;
+                else if (id === -1) importCode();
                 else open(id);
               }}
             >
               {#each summaries as summary (summary.id)}<option value={summary.id}>{summary.name}</option>{/each}
               <option value={0}>+ New build</option>
+              <option value={-1}>+ Import from a code</option>
             </select>
           {/if}
           <input class="name" maxlength="80" aria-label="Build name" bind:value={draft.name} />
           <p class="path">{pathSummary}</p>
+          {#if draft.imported}
+            <p class="imported">
+              <span class="badge travel" use:tip={"Added from another player's code or link"}>Imported</span>
+              <span class="badge warn" use:tip={"Nobody has checked this plan: a place to start, to change as you go"}>Untested</span>
+              <span>From another player. Check it against a guide or the game before you spend points.</span>
+            </p>
+          {/if}
           <!-- Which character the build follows: Leafline uses it whenever it reads that name. -->
           <p class="who">
             {#if draft.character}
@@ -746,9 +794,7 @@
           </p>
         </div>
         <div class="top-actions">
-          <button class="btn" onclick={copyCode}>
-            <ClipboardCopy size={13} />{copied ? "Copied" : "Copy plan code"}
-          </button>
+          <button class="btn" aria-expanded={!!sharing} onclick={share}><Share2 size={13} />Share</button>
           <button class="icon-btn sm" aria-label="Duplicate build" use:tip={"Duplicate build"} onclick={duplicate}><Plus size={14} /></button>
           {#if confirmDelete}
             <button class="btn danger" onclick={remove}><Trash2 size={13} />Really delete?</button>
@@ -764,6 +810,27 @@
           <button role="tab" aria-selected={tab === t.id} onclick={() => pickTab(t.id)}>{t.label}</button>
         {/each}
       </div>
+
+      {#if sharing}
+        <div class="share" bind:this={shareBox} aria-label="Share this build">
+          <div class="share-row">
+            <span class="share-label">Link</span>
+            <input readonly aria-label="Share link" value={sharing.link} onfocus={(e) => e.currentTarget.select()} />
+            <button class="btn" onclick={() => copy("link")}><Link size={13} />{copied === "link" ? "Copied" : "Copy link"}</button>
+          </div>
+          <div class="share-row">
+            <span class="share-label">Code</span>
+            <input readonly aria-label="Build code" value={sharing.code} onfocus={(e) => e.currentTarget.select()} />
+            <button class="btn" onclick={() => copy("code")}><ClipboardCopy size={13} />{copied === "code" ? "Copied" : "Copy code"}</button>
+          </div>
+          <p class="help">
+            Only the plan goes in: job, skill order, stat goals, gear goals and the name. Never your character, stats, gear or guide link.
+            Send it yourself; Leafline posts nothing. The link opens the plan on the Leafline website, where they add it to their builds; the
+            code goes in Import from a code.
+          </p>
+          <button class="icon-btn sm close" aria-label="Close" use:tip={"Close"} onclick={() => (sharing = null)}><X size={14} /></button>
+        </div>
+      {/if}
 
       {#if error}<p class="error" role="alert">{error}</p>{/if}
 
@@ -1245,11 +1312,11 @@
                 <ExternalLink size={13} />Open
               </button>
             </div>
-            <p class="help">The guide you follow. It stays on this PC; plan codes leave it out.</p>
+            <p class="help">The guide you follow. It stays on this PC; shared codes and links leave it out.</p>
           </section>
 
           <section class="actions">
-            <button class="btn" onclick={copyCode}><ClipboardCopy size={13} />{copied ? "Copied" : "Copy plan code"}</button>
+            <button class="btn" onclick={share}><Share2 size={13} />Share build</button>
             <button class="btn" onclick={duplicate}><Plus size={13} />Duplicate build</button>
             <button class="btn push" class:danger={confirmDelete} onclick={remove}>
               <Trash2 size={13} />{confirmDelete ? "Really delete?" : "Delete build"}
@@ -1423,12 +1490,6 @@
     cursor: default;
   }
 
-  textarea {
-    width: 100%;
-    margin: var(--space-1) 0;
-    resize: vertical;
-  }
-
   main {
     display: flex;
     flex-direction: column;
@@ -1514,6 +1575,55 @@
   .who b {
     color: var(--text);
     font-weight: var(--weight-strong);
+  }
+
+  .imported {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1-5);
+    margin: var(--space-1) 0 0;
+    color: var(--muted);
+    font-size: var(--text-sm);
+  }
+
+  .share {
+    position: relative;
+    display: grid;
+    gap: var(--space-2);
+    margin: 0 0 var(--space-2);
+    padding: var(--space-3) var(--space-10) var(--space-3) var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+  }
+
+  .share-row {
+    display: grid;
+    grid-template-columns: 3em minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .share-label {
+    color: var(--faint);
+    font-size: var(--text-sm);
+  }
+
+  .share input {
+    min-width: 0;
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+  }
+
+  .share .help {
+    margin: 0;
+  }
+
+  .share .close {
+    position: absolute;
+    top: var(--space-2);
+    right: var(--space-2);
   }
 
   .top-actions {
@@ -1611,8 +1721,7 @@
   }
 
   input,
-  select,
-  textarea {
+  select {
     padding: var(--space-1) var(--space-2);
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-sm);
@@ -1623,14 +1732,12 @@
   }
 
   input:focus-visible,
-  select:focus-visible,
-  textarea:focus-visible {
+  select:focus-visible {
     border-color: var(--accent);
     outline: none;
   }
 
-  input::placeholder,
-  textarea::placeholder {
+  input::placeholder {
     color: var(--faint);
   }
 

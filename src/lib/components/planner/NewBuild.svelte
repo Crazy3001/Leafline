@@ -1,7 +1,11 @@
 <script lang="ts">
   // A new build in three choices: the second job, a ready-made plan or a blank one, and a name.
-  // Everything can be changed later in the planner's tabs.
+  // Everything can be changed later in the planner's tabs. Or another player's plan, from a code
+  // or share link (ImportBuild).
+  import { ClipboardPaste } from "@lucide/svelte";
+
   import { backend } from "$lib/api";
+  import ImportBuild from "$lib/components/planner/ImportBuild.svelte";
   import StarterCard from "$lib/components/planner/StarterCard.svelte";
   import Segmented from "$lib/ui/Segmented.svelte";
   import { tip } from "$lib/tip.svelte";
@@ -14,6 +18,7 @@
     level,
     hudJob,
     canCancel,
+    incoming = null,
     onCreated,
     onCancel,
   }: {
@@ -24,6 +29,8 @@
     /** The job the HUD shows, to start on it. */
     hudJob: string | null;
     canCancel: boolean;
+    /** A code from a share link the player opened: the import screen opens on it. */
+    incoming?: string | null;
     onCreated: (plan: BuildPlan) => void;
     onCancel: () => void;
   } = $props();
@@ -63,6 +70,11 @@
   ];
   let error = $state<string | null>(null);
   let busy = $state(false);
+  /** Adding a plan from a code, in place of the three choices. */
+  let importing = $state(false);
+  $effect(() => {
+    if (incoming != null) importing = true;
+  });
 
   const jobName = $derived(catalog.jobs.find((j) => j.id === job)?.name ?? "");
   /** A new character starts from the plan's roll; one already levelled enters their own. */
@@ -108,7 +120,25 @@
 
 <main class="setup">
   <h1>New build</h1>
-  <p class="lead">Three choices, then the plan opens. Everything can be changed later.</p>
+  {#if importing}
+    <p class="lead">From another player's build code or link.</p>
+    {#key incoming}
+      <ImportBuild
+        {catalog}
+        {character}
+        initial={incoming ?? ""}
+        {onCreated}
+        onCancel={() => {
+          importing = false;
+          if (incoming != null) onCancel();
+        }}
+      />
+    {/key}
+  {:else}
+  <p class="lead">
+    Three choices, then the plan opens. Everything can be changed later.
+    <button class="link" onclick={() => (importing = true)}><ClipboardPaste size={12} />Import from a code</button>
+  </p>
 
   <section>
     <h2>
@@ -182,6 +212,7 @@
       <span class="faint">Pick a second job first.</span>
     {/if}
   </div>
+  {/if}
 </main>
 
 <style>
@@ -206,6 +237,23 @@
   .lead {
     margin: var(--space-1) 0 0;
     color: var(--muted);
+  }
+
+  .lead .link {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    margin-left: var(--space-2);
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--accent-text-strong);
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .lead .link:hover {
+    text-decoration: underline;
   }
 
   section {

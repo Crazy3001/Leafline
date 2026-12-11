@@ -12,6 +12,8 @@
   import { watchMapData } from "$lib/mapdata.svelte";
   import { finishWebSignIn } from "$lib/communityShare.svelte";
   import { watchAccountBackup } from "$lib/accountBackup.svelte";
+  // Catches a build share link's code before the root page moves on and drops the address's `#`.
+  import "$lib/buildShare.svelte";
 
   let { children } = $props();
 

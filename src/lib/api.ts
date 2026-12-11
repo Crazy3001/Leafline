@@ -458,8 +458,10 @@ export interface Backend {
   deleteBuild(id: number): Promise<void>;
   /** The build's plan as a line of text, for the player to pass on themselves. */
   exportBuild(id: number): Promise<string>;
-  /** Adds a build from a code. */
+  /** Adds a build from a code or share link, marked as imported. */
   importBuild(code: string, character: string | null): Promise<BuildPlan>;
+  /** How a code or share link's plan plays out, without saving it. */
+  previewBuildCode(code: string): Promise<BuildPlan>;
   /** How a hovered item suits the build for this character. Null with no build to judge by. */
   buildItemFit(item: ItemTooltip, level: number | null, character: string | null): Promise<ItemFit | null>;
   /** Opens the guide link the player typed for a build. */

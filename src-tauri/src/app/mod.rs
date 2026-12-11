@@ -259,6 +259,7 @@ pub fn run() {
             generated::builds::delete_build,
             generated::builds::export_build,
             generated::builds::import_build,
+            generated::builds::preview_build_code,
             generated::builds::build_item_fit,
             builds::open_guide,
             builds::show_build,

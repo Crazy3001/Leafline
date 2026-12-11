@@ -412,10 +412,18 @@ pub fn export_build(h: &dyn Host, id: i64) -> Result<String> {
     share::export(&build.name, &build.plan)
 }
 
-/// Adds a build from a code. Its starting point is blank, for the player to fill in.
+/// Adds a build from a code or share link, marked as imported. Its starting point is blank, for
+/// the player to fill in.
 pub fn import_build(h: &dyn Host, code: String, character: Option<String>) -> Result<BuildPlan> {
     let (name, plan) = share::import(&code)?;
-    save_build(h, Build { name, character, plan, ..Build::default() })
+    save_build(h, Build { name, character, plan, imported: true, ..Build::default() })
+}
+
+/// How a code or share link's plan plays out, without saving it, for the player to look over
+/// before adding it.
+pub fn preview_build_code(h: &dyn Host, code: String) -> Result<BuildPlan> {
+    let (name, plan) = share::import(&code)?;
+    planned(h, tidied(Build { name, plan, imported: true, ..Build::default() }))
 }
 
 /// How a hovered item suits the build for `character`. `None` with no build to judge it by.
