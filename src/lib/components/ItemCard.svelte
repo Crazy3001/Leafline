@@ -546,8 +546,10 @@
     background: var(--warn-soft);
   }
 
+  /* As wide as its longest line, not the card: each number stays close to its stat. */
   .stats {
-    width: 100%;
+    width: auto;
+    max-width: 100%;
     border-collapse: collapse;
     margin-bottom: var(--space-2);
   }
@@ -557,8 +559,7 @@
   }
 
   .stats th {
-    width: 100%;
-    padding: var(--space-1) 0;
+    padding: var(--space-1) var(--space-4) var(--space-1) 0;
     text-align: left;
     font-weight: var(--weight-body);
     color: var(--muted);
@@ -590,7 +591,7 @@
 
   .property {
     display: flex;
-    justify-content: space-between;
+    gap: var(--space-3);
     margin: 0 0 var(--space-1-5);
   }
 
