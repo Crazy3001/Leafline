@@ -63,6 +63,10 @@ export function setRecordedCharacters(names: string[]) {
 }
 
 export const characters = {
+  /** The name the HUD shows now, or null with none on screen. */
+  get onScreen(): string | null {
+    return liveName();
+  },
   /** Everyone the records know, plus the one on screen now. */
   get known(): string[] {
     const saved = charactersOf(history.value?.sessions ?? []);

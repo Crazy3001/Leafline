@@ -1,8 +1,12 @@
 // "Go here": the one place the player is heading for, shared by the overlay, the compact HUD and
 // pinned panels through the backend, with the places headed for lately. Any window can set or
-// cancel it; the overlay follows the way there (see wayfinder.svelte.ts).
+// cancel it; the overlay follows the way there (see wayfinder.svelte.ts). The place belongs to the
+// character on screen: logging in on another swaps in that one's place (or none), and coming back
+// brings the first one's back. Kept in this browser (or the program's own web storage).
 
 import { backend } from "./api";
+import { characters, charactersOf } from "./characters.svelte";
+import { history } from "./history.svelte";
 import type { Destination, MapRef, NavState } from "./types";
 
 export const nav = $state<NavState>({ destination: null, recent: [] });
@@ -12,8 +16,63 @@ let watching = false;
 export function watchDestination() {
   if (watching) return;
   watching = true;
-  backend.destination().then((n) => Object.assign(nav, n));
+  backend.destination().then((n) => {
+    Object.assign(nav, n);
+    followCharacter();
+  });
   backend.onDestination((n) => Object.assign(nav, n));
+}
+
+const PLACES_KEY = "leafline.nav.byCharacter";
+const LAST_KEY = "leafline.nav.character";
+const key = (name: string) => name.trim().toLowerCase();
+
+function recall<T>(storeKey: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(storeKey);
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+function keep(storeKey: string, value: unknown) {
+  try {
+    localStorage.setItem(storeKey, JSON.stringify(value));
+  } catch {
+    // A convenience only.
+  }
+}
+
+/** Keeps each character's place, and swaps it in when the HUD shows another name. */
+function followCharacter() {
+  $effect.root(() => {
+    $effect(() => {
+      const now = characters.onScreen;
+      const place = nav.destination;
+      if (!now) return;
+      let last = recall<string | null>(LAST_KEY, null);
+      // Before places were kept per character, the place set was the character played last's.
+      if (last == null) {
+        if (!history.value) return;
+        last = charactersOf(history.value.sessions)[0] ?? now;
+      }
+      const places = recall<Record<string, Destination | null>>(PLACES_KEY, {});
+      if (key(last) === key(now)) {
+        if (!samePlace(places[key(now)] ?? null, place) && (place || places[key(now)])) {
+          places[key(now)] = place ? $state.snapshot(place) : null;
+          keep(PLACES_KEY, places);
+        }
+        if (recall<string | null>(LAST_KEY, null) == null) keep(LAST_KEY, now);
+        return;
+      }
+      // Another character: the last one keeps the place set, and this one's own comes back.
+      places[key(last)] = place ? $state.snapshot(place) : null;
+      keep(PLACES_KEY, places);
+      keep(LAST_KEY, now);
+      const theirs = places[key(now)] ?? null;
+      if (!samePlace(theirs, place) && (theirs || place)) backend.setDestination(theirs).then((n) => Object.assign(nav, n));
+    });
+  });
 }
 
 /** A map to head for. */

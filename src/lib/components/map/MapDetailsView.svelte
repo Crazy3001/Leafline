@@ -500,13 +500,18 @@
     gap: var(--space-0-5);
   }
 
+  /* The count sits right after the name, so it reads as that NPC's. */
   .npcs li {
     display: flex;
-    justify-content: space-between;
-    gap: var(--space-2);
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: var(--space-1-5);
     font-size: var(--text-md);
   }
 
+  .npcs .gives::before {
+    content: "· ";
+  }
 
   .gives {
     color: var(--faint);
