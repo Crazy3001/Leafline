@@ -36,7 +36,7 @@ use leafline_core::pipeline::CharacterScan;
 use leafline_core::readers::charinfo::{self, SeenLook};
 use leafline_core::readers::{character, inventory, questlog};
 use leafline_core::readers::questlog::QuestLogReading;
-use leafline_core::readers::equipment::{self, EquipTab, EquipWindow, WornSlot};
+use leafline_core::readers::equipment::{self, WornSlot, WornWatch, hovered_worn_slot};
 use leafline_core::service::bag::SeenBag;
 use leafline_core::service::worn::{self as worn_service, SeenWorn};
 use leafline_core::build::plan::Piece;
@@ -130,62 +130,6 @@ pub struct WornRead {
     pub slot: WornSlot,
     pub piece: Piece,
     pub character: Option<String>,
-}
-
-/// Follows the Equipment window: its last read, how many reads in a row showed it the same, and
-/// what was last handed over.
-#[derive(Default)]
-struct WornWatch {
-    last: Option<EquipWindow>,
-    same: u32,
-    handed: Option<EquipWindow>,
-}
-
-impl WornWatch {
-    /// Where the window stands for the page: closed (empty), `reading` or `done`.
-    fn view(&self) -> &'static str {
-        match (&self.last, &self.handed) {
-            (None, _) => "",
-            (Some(last), Some(handed)) if same_worn(last, handed) => "done",
-            _ => "reading",
-        }
-    }
-
-    /// The window to hand over, once it has shown the same twice and differs from the last handed.
-    fn settled(&mut self, now: Option<EquipWindow>) -> Option<EquipWindow> {
-        let now = now.filter(|w| w.tab == EquipTab::Equip);
-        // Opened again, it is handed over again: the character or the build may have changed.
-        if now.is_none() {
-            self.handed = None;
-        }
-        match (&self.last, &now) {
-            (Some(last), Some(now)) if same_worn(last, now) => self.same += 1,
-            _ => self.same = 0,
-        }
-        self.last = now;
-        let window = self.last.as_ref().filter(|_| self.same >= 1)?;
-        if self.handed.as_ref().is_some_and(|handed| same_worn(handed, window)) {
-            return None;
-        }
-        self.handed = Some(window.clone());
-        Some(window.clone())
-    }
-}
-
-/// Two reads of the window show the same: every slot filled or empty alike, and its picture alike
-/// within a video's noise.
-fn same_worn(a: &EquipWindow, b: &EquipWindow) -> bool {
-    a.slots.len() == b.slots.len()
-        && a.slots.iter().zip(&b.slots).all(|(x, y)| {
-            x.slot == y.slot
-                && x.empty() == y.empty()
-                && {
-                    let total: u32 = x.picture.pixels.iter().zip(&y.picture.pixels)
-                        .map(|(p, q)| p.iter().zip(q).map(|(a, b)| u32::from(a.abs_diff(*b))).sum::<u32>())
-                        .sum();
-                    total as f32 / (x.picture.pixels.len().max(1) * 3) as f32 <= 6.0
-                }
-        })
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -832,7 +776,7 @@ impl LiveReader {
             }
         }
         if self.choice.worn
-            && let Some(window) = &self.windows.worn.last
+            && let Some(window) = &self.windows.worn.last()
             && let Some((item, drawn)) = pairs.first()
             && self.items.first().is_some_and(|first| first.panel.x == item.panel.x)
             && (!item.stats.is_empty() || item.remaining_enhancements.is_some())
@@ -1207,23 +1151,7 @@ impl LiveReader {
     }
 }
 
-/// How far, in game pixels, the pointer worked out from a tooltip may lie from the slot.
-const WORN_REACH: u32 = 16;
 
-/// Whether a tooltip is of what's worn in `slot`, the item's own kind of slot: the cursor, a
-/// fixed way from the tooltip's name bullet, is on or by it. The working out is rough (a pointer
-/// held with its tip at a slot's edge lands outside it), so the item says which slot and the
-/// place only that the hover is the window's. A tooltip pushed in by the frame's edge doesn't say.
-fn hovered_worn_slot(frame: &Frame, window: &EquipWindow, name: &NameLines, slot: WornSlot) -> bool {
-    let unit = window.unit as f32;
-    if (name.unit - unit).abs() > 0.45
-        || name.bullet.x + 239.0 * unit >= frame.width() as f32
-        || tooltip::stat_lines(frame, name).last().is_some_and(|line| line.bottom() + 18.0 * unit >= frame.height() as f32)
-    {
-        return false;
-    }
-    window.near(slot, name.bullet.x + name.bullet.w / 2.0 - 18.0 * unit, name.bullet.center_y() - 40.0 * unit, WORN_REACH)
-}
 
 /// Tooltips found at the last looks: where (their bullets), since when, and whether read.
 struct Hover {

@@ -27,6 +27,7 @@ use super::bag::BagFollow;
 use super::hover::{self, ItemHover};
 use super::views::{self, WindowViews};
 use super::questlog::QuestLogFollow;
+use super::worn::{self, WornFollow};
 use super::{overlay, pins, readings, recovery};
 use crate::capture::{self, Capturer, GameWindow, Grab};
 use crate::sight::{Reader, SIGHT_EVENT, Sight};
@@ -217,9 +218,12 @@ pub fn read_item(app: &AppHandle) -> Result<()> {
         let read = read_item_once(&handle);
         handle.state::<LiveState>().reading_item.store(false, Ordering::SeqCst);
         let outcome = match read {
-            Ok((width, height, items)) => {
+            Ok((frame, items)) => {
+                if handle.state::<SettingsState>().get().live.worn_gear {
+                    worn::hovered(&handle, &frame, &items);
+                }
                 let found = items.len();
-                readings::publish_items(&handle, width, height, items);
+                readings::publish_items(&handle, frame.width(), frame.height(), items);
                 ItemRead { found, problem: None, automatic: false }
             }
             Err(err) => {
@@ -238,11 +242,11 @@ pub fn read_item(app: &AppHandle) -> Result<()> {
     Ok(())
 }
 
-fn read_item_once(app: &AppHandle) -> Result<(u32, u32, Vec<ItemTooltip>)> {
+fn read_item_once(app: &AppHandle) -> Result<(Arc<Frame>, Vec<ItemTooltip>)> {
     let frame = Arc::new(one_picture(app)?);
     *app.state::<LiveState>().item_picture.lock().expect("live lock") = Some((Instant::now(), frame.clone()));
     let items = pipeline::read_items(&frame, &Ocr::new()?)?;
-    Ok((frame.width(), frame.height(), items))
+    Ok((frame, items))
 }
 
 /// Reads the item tooltips in `frame`, which the mouse has rested on, as the Read item hotkey does
@@ -266,6 +270,9 @@ pub(super) fn read_hovered(app: &AppHandle, frame: Arc<Frame>, outcome: Arc<Atom
             Ok(items) if !items.is_empty() => {
                 // Kept for "Save item picture", as the hotkey's is.
                 *state.item_picture.lock().expect("live lock") = Some((Instant::now(), frame.clone()));
+                if handle.state::<SettingsState>().get().live.worn_gear {
+                    worn::hovered(&handle, &frame, &items);
+                }
                 let shown = readings::current_analysis(&handle).map(|a| a.tooltips).unwrap_or_default();
                 if same_cards(&shown, &items) {
                     return;
@@ -611,6 +618,7 @@ fn read_until_stopped(app: &AppHandle) -> Result<()> {
     let mut look = LookWatch::default();
     let mut quest_log = QuestLogFollow::default();
     let mut bags = BagFollow::default();
+    let mut worn_follow = WornFollow::default();
     let mut items = ItemHover::default();
     let mut views = WindowViews::default();
     let mut character_got = false;
@@ -646,6 +654,9 @@ fn read_until_stopped(app: &AppHandle) -> Result<()> {
         }
         if !choice.bag_check {
             bags = BagFollow::default();
+        }
+        if !choice.worn_gear {
+            worn_follow = WornFollow::default();
         }
 
         if state.reset.swap(false, Ordering::SeqCst) {
@@ -830,7 +841,11 @@ fn read_until_stopped(app: &AppHandle) -> Result<()> {
                 if choice.bag_check {
                     bags.follow(app, &frame, &analysis, &session);
                 }
+                if choice.worn_gear {
+                    worn_follow.follow(app, &frame, &analysis, &session);
+                }
                 views.set_windows([
+                    ("equip".to_string(), worn_follow.view().filter(|_| choice.worn_gear)),
                     ("quests".to_string(), quest_log.view().filter(|_| choice.quest_window)),
                     (
                         "stats".to_string(),
