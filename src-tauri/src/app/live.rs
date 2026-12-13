@@ -9,7 +9,7 @@
 //! picture of their own, whether live reading is running or not.
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -24,7 +24,8 @@ use super::fighter;
 use super::report;
 use super::settings::{self, SettingsState};
 use super::bag::BagFollow;
-use super::hover::ItemHover;
+use super::hover::{self, ItemHover};
+use super::views::{self, WindowViews};
 use super::questlog::QuestLogFollow;
 use super::{overlay, pins, readings, recovery};
 use crate::capture::{self, Capturer, GameWindow, Grab};
@@ -249,7 +250,7 @@ fn read_item_once(app: &AppHandle) -> Result<(u32, u32, Vec<ItemTooltip>)> {
 /// tooltip that names nothing leaves the last card as it was. The overlay isn't brought up. Runs
 /// beside the live loop, so the Pickup Log is still looked at meanwhile. `false` when an item
 /// check is already under way.
-pub(super) fn read_hovered(app: &AppHandle, frame: Arc<Frame>) -> bool {
+pub(super) fn read_hovered(app: &AppHandle, frame: Arc<Frame>, outcome: Arc<AtomicU8>) -> bool {
     let state = app.state::<LiveState>();
     if state.reading_item.swap(true, Ordering::SeqCst) {
         return false;
@@ -259,6 +260,8 @@ pub(super) fn read_hovered(app: &AppHandle, frame: Arc<Frame>) -> bool {
         let read = Ocr::new().and_then(|ocr| pipeline::read_items(&frame, &ocr));
         let state = handle.state::<LiveState>();
         state.reading_item.store(false, Ordering::SeqCst);
+        let got = matches!(&read, Ok(items) if !items.is_empty());
+        outcome.store(if got { hover::GOT } else { hover::NOTHING }, Ordering::SeqCst);
         match read {
             Ok(items) if !items.is_empty() => {
                 // Kept for "Save item picture", as the hotkey's is.
@@ -335,12 +338,17 @@ fn gap_left(last: Option<Instant>, now: Instant) -> Duration {
 
 /// Moves the build along when the stat or skill window in this picture has changed. The player's
 /// name has to be known: a window can't be matched to a build without it.
-fn follow_windows(app: &AppHandle, watch: &mut Watch, frame: &Frame, analysis: &pipeline::Analysis, ocr: &Ocr) {
+/// `got` is whether the last read of the windows showing gave something.
+fn follow_windows(app: &AppHandle, watch: &mut Watch, got: &mut bool, frame: &Frame, analysis: &pipeline::Analysis, ocr: &Ocr) {
     let Some(layout) = &analysis.hud_layout else { return };
     let hud = analysis.hud.as_ref();
     let glance = character::glance(frame, layout, hud.and_then(|h| h.level));
     let name = hud.and_then(|h| h.name.clone());
-    if !watch.settled(glance) || name.is_none() {
+    if !watch.settled(glance) {
+        return;
+    }
+    *got = false;
+    if name.is_none() {
         return;
     }
     let read = character::read(frame, Some(layout), ocr).and_then(|windows| {
@@ -348,6 +356,7 @@ fn follow_windows(app: &AppHandle, watch: &mut Watch, frame: &Frame, analysis: &
     });
     if read.is_ok() {
         see(app, Reader::CharacterWindows);
+        *got = true;
     }
     match read {
         Ok(read) if read.changed() => {
@@ -361,16 +370,19 @@ fn follow_windows(app: &AppHandle, watch: &mut Watch, frame: &Frame, analysis: &
 /// Keeps the character's look from the Character Info window, once per opening, at a picture seen
 /// twice. Only when the name under the picture is the HUD's own: another player's window gives
 /// nothing, and nothing of it is kept past the frame.
-fn follow_look(app: &AppHandle, watch: &mut LookWatch, frame: &Frame, analysis: &pipeline::Analysis, ocr: &Ocr) {
+/// Whether the player's own window shows.
+fn follow_look(app: &AppHandle, watch: &mut LookWatch, frame: &Frame, analysis: &pipeline::Analysis, ocr: &Ocr) -> bool {
     let own = analysis.hud.as_ref().and_then(|h| h.name.as_deref());
     let portrait = own.and_then(|own| charinfo::read(frame, analysis.hud_layout.as_ref(), own, Some(ocr)));
-    let Some(kept) = watch.follow(portrait) else { return };
-    let Some(look) = own.and_then(|own| kept.seen(own)) else { return };
+    let shows = portrait.is_some();
+    let Some(kept) = watch.follow(portrait) else { return shows };
+    let Some(look) = own.and_then(|own| kept.seen(own)) else { return shows };
     if let Err(err) = records::keep_look(&AppHost::new(app), look) {
         report::note(format!("Couldn't keep the character's look: {err}"));
     } else {
         see(app, Reader::CharacterLook);
     }
+    shows
 }
 
 /// Pauses or resumes tracking. Paused time doesn't count.
@@ -600,6 +612,8 @@ fn read_until_stopped(app: &AppHandle) -> Result<()> {
     let mut quest_log = QuestLogFollow::default();
     let mut bags = BagFollow::default();
     let mut items = ItemHover::default();
+    let mut views = WindowViews::default();
+    let mut character_got = false;
     let mut estimates = Estimates::default();
     let mut twin = None;
     let mut held = false;
@@ -804,11 +818,10 @@ fn read_until_stopped(app: &AppHandle) -> Result<()> {
                     items.look(app, Some(&frame));
                 }
                 if choice.character_windows {
-                    follow_windows(app, &mut windows, &frame, &analysis, &ocr);
+                    follow_windows(app, &mut windows, &mut character_got, &frame, &analysis, &ocr);
                 }
-                if choice.character_look {
-                    follow_look(app, &mut look, &frame, &analysis, &ocr);
-                } else {
+                let look_shows = choice.character_look && follow_look(app, &mut look, &frame, &analysis, &ocr);
+                if !choice.character_look {
                     look = LookWatch::default();
                 }
                 if choice.quest_window {
@@ -817,6 +830,18 @@ fn read_until_stopped(app: &AppHandle) -> Result<()> {
                 if choice.bag_check {
                     bags.follow(app, &frame, &analysis, &session);
                 }
+                views.set_windows([
+                    ("quests".to_string(), quest_log.view().filter(|_| choice.quest_window)),
+                    (
+                        "stats".to_string(),
+                        views::of(windows.open(), windows.is_read(), character_got).filter(|_| choice.character_windows),
+                    ),
+                    ("look".to_string(), look_shows.then_some(if look.kept() { "done" } else { "reading" })),
+                ]
+                .into_iter()
+                .chain(bags.view().filter(|_| choice.bag_check).map(|(tab, view)| (tab, Some(view)))));
+                views.set_item(items.view().filter(|_| choice.item_tooltips));
+                views.publish(app);
                 readings::publish_live_analysis(app, analysis);
                 readings::publish_session(app, &session);
                 if keeper.due() {
@@ -853,14 +878,18 @@ fn read_until_stopped(app: &AppHandle) -> Result<()> {
             Grab::Unchanged => {
                 if choice.item_tooltips {
                     items.look(app, None);
+                    views.set_item(items.view());
+                    views.publish(app);
                 }
             }
             Grab::Minimized => {
+                views.clear(app);
                 was_minimized = true;
                 set_status(app, LiveStatus::Waiting { reason: "The game is minimised.".into() });
             }
             Grab::Nothing => set_status(app, LiveStatus::Waiting { reason: "Waiting for the game to draw.".into() }),
             Grab::Closed => {
+                views.clear(app);
                 game = None;
                 set_status(app, LiveStatus::Waiting { reason: "The game window closed.".into() });
             }
@@ -870,6 +899,8 @@ fn read_until_stopped(app: &AppHandle) -> Result<()> {
                 let mut look = |frame: Option<&Arc<Frame>>| {
                     if choice.item_tooltips {
                         items.look(app, frame);
+                        views.set_item(items.view());
+                        views.publish(app);
                     }
                     if choice.pickup_log
                         && let Some(frame) = frame
@@ -883,6 +914,7 @@ fn read_until_stopped(app: &AppHandle) -> Result<()> {
             _ => pause(&state, tick, choice.interval),
         }
     }
+    views.clear(app);
     keeper.save(app, &tracker.summary());
     keeper.checkpoint(app, &tracker, true);
     Ok(())

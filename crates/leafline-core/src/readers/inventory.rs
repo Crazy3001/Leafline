@@ -204,6 +204,11 @@ impl TabWatch {
         self.seen.as_ref()
     }
 
+    /// Whether the tab as last read is the one last checked: it has been read.
+    pub fn is_checked(&self) -> bool {
+        matches!((&self.seen, &self.checked), (Some(a), Some(b)) if same_tab(a, b))
+    }
+
     /// The tab [`TabWatch::settled`] gave is being checked. One not marked (a check was under way)
     /// is given again at the next read.
     pub fn checked(&mut self, tab: Inventory) {

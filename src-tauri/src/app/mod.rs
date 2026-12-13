@@ -29,6 +29,7 @@ mod shortcuts;
 mod snap;
 mod tray;
 mod update;
+mod views;
 
 use tauri::{Manager, WindowEvent};
 
