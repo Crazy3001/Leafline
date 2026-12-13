@@ -5,11 +5,9 @@ import { emit } from "./bus";
 
 type Reply = { id: number; value?: unknown; error?: string; fatal?: boolean };
 
-/** Where the storage stands, for the banner that explains it. */
-export const storage = $state<{
-  state: "opening" | "open" | "in-use" | "moved" | "failed";
-  problem: string | null;
-}>({ state: "opening", problem: null });
+import { storage } from "./storageState.svelte";
+
+export { storage };
 
 let worker: Worker | null = null;
 let next = 0;
