@@ -101,7 +101,7 @@
   ];
 </script>
 
-<p class="intro">A free, unofficial overlay for MapleStory Classic{version ? `, version ${version}` : ""}. It is not made, endorsed or supported by Nexon.</p>
+<p class="intro">A free, unofficial {isWeb ? "companion" : "overlay"} for MapleStory Classic{version ? `, version ${version}` : ""}. It is not made, endorsed or supported by Nexon.</p>
 
 {#if !isWeb}
   <SettingGroup title="Updates and setup">

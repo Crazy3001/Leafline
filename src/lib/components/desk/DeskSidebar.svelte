@@ -165,7 +165,7 @@
     </div>
     <!-- The ban-risk line, kept in view on every page (see README's FAQ). -->
     {#if !folded}<p class="credits">
-        Unofficial, and Nexon hasn't approved overlays. Use at your own risk.
+        Unofficial, and Nexon hasn't approved {isWeb ? "it" : "overlays"}. Use at your own risk.
         <button class="risk" onclick={() => backend.openLink(RISK_URL)}>Details</button>
       </p>{/if}
   </div>
