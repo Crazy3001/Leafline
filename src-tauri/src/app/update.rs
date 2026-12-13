@@ -1,11 +1,12 @@
 //! The optional update check, and the update itself. When the player turns the check on (in setup
-//! or Settings), Leafline asks GitHub once at startup for the latest release and says in Settings
-//! if it is newer. The request carries Leafline's own version in its user agent and nothing else:
+//! or Settings), Leafline asks GitHub at startup and every few hours for the latest release, and
+//! the desk pops up a note when it is newer. The request carries Leafline's own version in its user agent and nothing else:
 //! nothing read from the game, nothing about the player or their PC.
 //!
-//! Only when the player then presses **Download and install** does Leafline download that
-//! release's setup program and its `SHA256SUMS.txt`, check the program against its line there,
-//! and run it if they match. Leafline closes so the installer can replace it. A program that
+//! Only when the player then presses **Update** does Leafline download that release's setup
+//! program and its `SHA256SUMS.txt`, check the program against its line there, and run it if they
+//! match, with no questions asked (`/P /UPDATE`), starting Leafline again when it is done (`/R`).
+//! Leafline closes so the installer can replace it. A program that
 //! doesn't match is deleted and never run. The checksum comes from the same release, so it
 //! catches a broken or swapped download, not a release published by someone else.
 
@@ -47,6 +48,11 @@ const MAX_INSTALLER_BYTES: u64 = 300 * 1024 * 1024;
 const INSTALLER_SUFFIX: &str = "_x64-setup.exe";
 /// The checksum list the release workflow publishes beside the installers.
 const SUMS_NAME: &str = "SHA256SUMS.txt";
+/// How often a running Leafline looks again, so a long session still hears of a release.
+const RECHECK_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
+/// The setup program's options: a progress window with nothing to click, as an update (settings
+/// and records stay), then Leafline started again.
+const INSTALLER_ARGS: [&str; 3] = ["/P", "/UPDATE", "/R"];
 /// Progress is sent to the windows this often while downloading, in bytes.
 const PROGRESS_STEP: u64 = 256 * 1024;
 
@@ -70,7 +76,8 @@ pub enum UpdateStatus {
     },
     /// The setup program is downloading; `total` when GitHub gave its size.
     Downloading { current: String, latest: String, received: u64, total: Option<u64> },
-    /// The setup program matched its checksum and was started; Leafline is closing.
+    /// The setup program matched its checksum and was started; Leafline is closing, and the setup
+    /// starts it again once installed.
     Installing { latest: String },
     /// Nothing to compare with: no repository set yet, or no release published there.
     Unavailable { current: String, reason: String },
@@ -117,11 +124,25 @@ struct Installer {
     sums_url: String,
 }
 
-/// Starts a check in the background if the player turned it on.
+/// Starts a check in the background if the player turned it on, and looks again every few hours
+/// while Leafline runs, unless a newer release has already been found.
 pub fn check_at_startup(app: &AppHandle) {
     if app.state::<SettingsState>().get().update_check {
         start(app);
     }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        loop {
+            std::thread::sleep(RECHECK_EVERY);
+            let found = matches!(
+                app.state::<UpdateState>().get(),
+                UpdateStatus::Checking | UpdateStatus::Available { .. } | UpdateStatus::Downloading { .. } | UpdateStatus::Installing { .. }
+            );
+            if app.state::<SettingsState>().get().update_check && !found {
+                start(&app);
+            }
+        }
+    });
 }
 
 /// Checks in the background and tells every window when it is done.
@@ -327,7 +348,8 @@ pub fn check_for_update(app: AppHandle) -> Result<UpdateStatus> {
 }
 
 /// Downloads the newer release's setup program, checks it against the release's checksums, starts
-/// it and closes Leafline. Only when the player asks, from Settings, after a check found it.
+/// it and closes Leafline; the setup starts Leafline again. Only when the player asks (the desk's
+/// pop-up or Settings), after a check found it.
 #[tauri::command]
 pub fn install_update(app: AppHandle) -> Result<()> {
     if !app.state::<SettingsState>().get().update_check {
@@ -352,6 +374,7 @@ pub fn install_update(app: AppHandle) -> Result<()> {
         let fetched = fetch_installer(&installer, &folder, |received| set(&app, downloading(received)));
         let started = fetched.and_then(|path| {
             std::process::Command::new(&path)
+                .args(INSTALLER_ARGS)
                 .spawn()
                 .map(|_| ())
                 .map_err(|e| Error::Invalid(format!("The installer didn't start ({e}).")))

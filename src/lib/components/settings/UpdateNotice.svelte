@@ -26,12 +26,12 @@
   {@const notes = update.url}
   <div class="update" role="status">
     <span>Leafline {update.latest} is out. You have {update.current}.</span>
-    {#if update.installable}<Button size="sm" variant="primary" onclick={installNow}><Download size={12} />Download and install</Button>{/if}
+    {#if update.installable}<Button size="sm" variant="primary" onclick={installNow}><Download size={12} />Update</Button>{/if}
     <button class="s-link" onclick={() => backend.openLink(notes)}>Release notes<ExternalLink size={11} /></button>
     <span class="full">
       {#if update.installable}
         Downloads the installer from GitHub, checks it against the release's SHA-256 and runs it only if they match. Leafline closes while it
-        installs; your records and settings stay.
+        installs and starts again after; your records and settings stay.
       {:else}
         This release has no installer Leafline can check, so download it from the release page.
       {/if}
@@ -48,7 +48,7 @@
   </div>
 {:else if update.state === "installing"}
   <div class="update" role="status">
-    <span>The installer for Leafline {update.latest} checked out and is starting. Leafline is closing.</span>
+    <span>The installer for Leafline {update.latest} checked out and is running. Leafline closes now and starts again in a moment.</span>
   </div>
 {/if}
 

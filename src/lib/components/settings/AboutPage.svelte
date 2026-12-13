@@ -108,8 +108,8 @@
     <SettingRow
       id="set-updates"
       title="Check for updates"
-      help="At startup, asks GitHub for the latest release number."
-      detail="Nothing about the game or you is sent. An update is downloaded and installed only when you press Download and install."
+      help="At startup and every few hours, asks GitHub for the latest release number."
+      detail="Nothing about the game or you is sent. An update is downloaded and installed only when you press Update, and Leafline starts again after."
     >
       {#snippet below()}
         {#if display.updateCheck && updateLine}<span class="s-note">{updateLine}</span>{/if}
