@@ -229,6 +229,8 @@ pub fn run() {
             generated::typed::typed_session_outcome,
             generated::typed::save_typed_session,
             records::check_records,
+            records::records_bytes,
+            records::check_records_bytes,
             records::list_backups,
             records::check_backup,
             generated::records::records_summary,

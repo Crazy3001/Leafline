@@ -3,6 +3,7 @@
   // of a route when one is set; one of five tabs; and the tab bar. Search, an item check, the Tools
   // list and each tool rise as a sheet over the tab, so the tab is still there when they close.
   import { isWeb } from "$lib/platform";
+  import { watchProgramReads } from "$lib/programReads";
   import { X } from "@lucide/svelte";
   import { onMount } from "svelte";
 
@@ -68,6 +69,7 @@
 
   onMount(() => {
     watchLive();
+    watchProgramReads();
     watchSettings();
     watchItems();
     watchMonsters();
@@ -100,7 +102,7 @@
 
   // An item check is asked for by hotkey, so its result opens by itself, over whatever tab is open.
   $effect(() => {
-    if (live.itemRead?.found) search("items");
+    if (live.itemRead?.found && !live.itemRead.automatic) search("items");
   });
 
   // So is a bag check, shown with the items.
@@ -412,7 +414,7 @@
     <BottomNav {tab} {fresh} pinned={isPinned} onselect={select} />
   {/if}
 </div>
-{#if isWeb}<ReadToast />{/if}
+<ReadToast />
 
 <style>
   :global(html),

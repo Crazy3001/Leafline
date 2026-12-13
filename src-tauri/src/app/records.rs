@@ -41,6 +41,34 @@ pub fn export_records(state: State<UserDataState>, path: PathBuf) -> Result<Reco
     state.export_to(&path)
 }
 
+/// The records file the account backup seals and sends.
+const OUTGOING: &str = "export.leafline";
+
+/// Every record as the bytes of a records file, for the account backup to seal before it leaves
+/// this PC (see accountBackup.svelte.ts): the same file "Save records file" writes.
+#[tauri::command]
+pub fn records_bytes(app: AppHandle, state: State<UserDataState>) -> Result<tauri::ipc::Response> {
+    let path = data_dir(&app)?.join(OUTGOING);
+    remove(&path)?;
+    state.export_to(&path)?;
+    let bytes = std::fs::read(&path);
+    let _ = remove(&path);
+    Ok(tauri::ipc::Response::new(bytes?))
+}
+
+/// Takes in a records file's bytes, the account backup opened, as `check_records` takes in a file:
+/// `import_records` then puts it in place.
+#[tauri::command]
+pub fn check_records_bytes(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<RecordsSummary> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err(Error::Invalid("That backup came without its records.".into()));
+    };
+    let incoming = data_dir(&app)?.join(INCOMING);
+    remove(&incoming)?;
+    std::fs::write(&incoming, bytes)?;
+    UserData::open_file(&incoming)?.summary()
+}
+
 /// Says what the records file at `path` holds, changing nothing: it is copied first, since
 /// checking brings an older file up to date.
 #[tauri::command]

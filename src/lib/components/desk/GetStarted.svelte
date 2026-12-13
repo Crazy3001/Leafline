@@ -4,9 +4,10 @@
 </script>
 
 <script lang="ts">
-  // The website's first-time checklist. It ticks itself off as Leafline really reads things; every
-  // step can be skipped, the whole of it put away, and nothing on the site waits for it. It only
-  // watches: the player opens their own windows.
+  // The first-time checklist, on the website and in the program. It ticks itself off as Leafline
+  // really reads things; every step can be skipped, the whole of it put away, and nothing waits for
+  // it. It only watches: the player opens their own windows. The website asks the browser for the
+  // game window; the program finds it by itself once reading is on.
   import { Check, ChevronDown, MonitorPlay, Sparkles, TriangleAlert, UserPlus, X } from "@lucide/svelte";
   import { onMount, untrack } from "svelte";
 
@@ -28,7 +29,7 @@
     type StepId,
   } from "$lib/getStarted.svelte";
   import { lookOf, watchLooks } from "$lib/looks.svelte";
-  import { can } from "$lib/platform";
+  import { can, isWeb } from "$lib/platform";
   import { cantRead } from "$lib/platform/capture";
   import { questLog, watchQuestLog } from "$lib/questlog.svelte";
   import { notedAt, type WindowPart } from "$lib/readNotes.svelte";
@@ -213,9 +214,16 @@
   const share = $derived(shareState());
   const reading = $derived(status.state === "reading");
   const picture = $derived(reading ? sight.value?.picture : null);
+  /** The program's own word on HDR, from the picture of the game window it reads. */
+  const programHdr = $derived(!isWeb && status.state === "reading" && status.hdr);
 
   /** What the live detection says about the game's settings. */
   const game = $derived.by((): { tone: "good" | "warn" | "quiet"; title: string; text: string } => {
+    if (!isWeb) {
+      if (programHdr) return { tone: "warn", title: "HDR looks on", text: "It washes the picture out. Turn HDR off in Windows display settings, then restart the game." };
+      if (reading) return { tone: "good", title: "No HDR", text: "The picture Leafline reads has no HDR. Check UI Size yourself: Ideal Ratio keeps the game's text sharp." };
+      return { tone: "quiet", title: "Not checked yet", text: "Leafline checks the game's picture once it finds the game." };
+    }
     if (picture?.statusBar) {
       if (picture.hdr) return { tone: "warn", title: "HDR looks on", text: "It washes the picture out. Turn HDR off in Windows display settings, then restart the game." };
       if (picture.smoothedUi)
@@ -241,7 +249,7 @@
 
   const TITLES: Record<StepId, string> = {
     game: "Check your game settings",
-    share: "Share the game",
+    share: isWeb ? "Share the game" : "Find the game",
     windows: "Open your game windows",
     build: "Pick a build",
     data: "Know where your data lives",
@@ -277,8 +285,8 @@
   const note = (id: StepId) => {
     if (isDone(id)) return "Done";
     if (isSkipped(id)) return "Skipped";
-    if (id === "game") return game.tone === "warn" ? game.title : "Checked live";
-    if (id === "share") return share.tone === "off" ? "Not sharing yet" : share.label;
+    if (id === "game") return game.tone === "warn" ? game.title : game.tone === "quiet" && !isWeb ? "Not checked yet" : "Checked live";
+    if (id === "share") return share.tone === "off" ? (isWeb ? "Not sharing yet" : "Not reading yet") : share.label;
     if (id === "windows") return `${windowsRead} of ${rows.length} read`;
     return id === "build" ? "Optional" : "A quick read";
   };
@@ -345,6 +353,17 @@
                 <li><b>Windowed or borderless</b> reads most reliably.</li>
                 <li><b>English client.</b> Other languages aren't read yet.</li>
               </ul>
+            {:else if id === "share" && !isWeb}
+              <p>Start MapleStory, windowed or borderless, and turn reading on. Leafline finds the game window by itself and reads only that. The pictures stay on this PC.</p>
+              <p class="faint">Nexon hasn't approved tools like this: use Leafline at your own risk.</p>
+              {#if share.tone === "stuck" || share.tone === "failed"}
+                <p class="verdict warn" role="status"><TriangleAlert size={14} /><span>{share.detail}</span></p>
+              {:else if share.tone === "reading"}
+                <p class="verdict good" role="status"><Check size={14} /><span>Reading your game now.</span></p>
+              {/if}
+              {#if share.tone === "off" || share.tone === "failed"}
+                <button class="primary" onclick={() => void startSharing()}><MonitorPlay size={14} />Start reading</button>
+              {/if}
             {:else if id === "share"}
               {#if !can.readWindow}
                 <p>{cantRead}</p>
@@ -366,7 +385,7 @@
               {/if}
             {:else if id === "windows"}
               <p>Open each one in game and leave it a moment. Leafline only watches. Keys are the game's defaults; yours may differ.</p>
-              {#if !reading}<p class="faint">These tick once you're sharing the game.</p>{/if}
+              {#if !reading}<p class="faint">These tick once {isWeb ? "you're sharing the game" : "Leafline is reading the game"}.</p>{/if}
               <ul class="windows">
                 {#each rows as row (row.id)}
                   <li class:done={row.done}>
@@ -407,7 +426,11 @@
               <p>Plan your AP and SP level by level, and Leafline shows what's next as you level. Starter plans are untested.</p>
               <button class="primary" onclick={() => { markDone("build"); onplanner(); }}>Open the build planner</button>
             {:else}
-              <p>Everything is saved in this browser, one record for each character. Nothing is sent anywhere.</p>
+              {#if isWeb}
+                <p>Everything is saved in this browser, one record for each character. Nothing is sent anywhere.</p>
+              {:else}
+                <p>Everything is saved on this PC, one record for each character, with backups in Settings → Records. Nothing is sent anywhere.</p>
+              {/if}
               <p>Leafline follows the name on your status bar when you switch characters. You can also pick one from the character name at the top.</p>
               <button class="primary" onclick={() => { tick("data"); chosen = undefined; }}><Check size={14} />Got it</button>
             {/if}

@@ -1,10 +1,12 @@
 <script lang="ts">
-  // Your Leafline account on the website: sign in or out, and the encrypted copy of your records
+  // Your Leafline account, on the website and in the program: sign in or out, and the encrypted copy of your records
   // kept on the account, so clearing the browser's storage doesn't lose everything. The records are
   // sealed in this browser with a passphrase only you know (see accountCrypto.ts); the server
   // can't read them, and nobody can reset the passphrase.
   import { LogOut, X } from "@lucide/svelte";
   import { onMount } from "svelte";
+
+  import { isWeb } from "$lib/platform";
 
   import {
     MIN_PASSPHRASE,
@@ -55,6 +57,9 @@
   function onkeydown(event: KeyboardEvent) {
     if (event.key === "Escape" && !account.preview) onclose();
   }
+
+  /** Where the records are sealed and kept. */
+  const here = isWeb ? "this browser" : "this PC";
 </script>
 
 <svelte:window {onkeydown} />
@@ -68,14 +73,20 @@
 
   {#if !community.token}
     <p>
-      Signing in is optional. It lets you keep a safe copy of your records on your Leafline account, so clearing this
-      browser's storage, or switching browser or computer, doesn't lose them.
+      {#if isWeb}
+        Signing in is optional. It lets you keep a safe copy of your records on your Leafline account, so clearing this
+        browser's storage, or switching browser or computer, doesn't lose them.
+      {:else}
+        Signing in is optional. It lets you keep a safe copy of your records on your Leafline account, so a new PC, or
+        the website, can bring them back. Sign-in opens in your web browser.
+      {/if}
     </p>
     <div class="row">
       <button class="btn" disabled={community.signingIn} onclick={() => void signIn("discord")}>Discord</button>
       <button class="btn" disabled={community.signingIn} onclick={() => void signIn("google")}>Google</button>
     </div>
     <p class="note">Leafline keeps only the sign-in ID, never your name, email or picture.</p>
+    {#if community.signingIn && !isWeb}<p class="note">Finish signing in in your web browser, then come back here.</p>{/if}
     {#if community.signInError}<p class="warn">{community.signInError}</p>{/if}
   {:else if account.preview}
     <RecordsCompare
@@ -90,7 +101,7 @@
     <p>Checking your account…</p>
   {:else if account.phase === "off"}
     <p>
-      Keep a copy of your records on your account. Choose a passphrase: your records are sealed with it in this browser
+      Keep a copy of your records on your account. Choose a passphrase: your records are sealed with it on {here}
       before they are sent, so only you can open the copy. It saves again by itself whenever your records change.
     </p>
     <label>Passphrase<input type="password" bind:value={pass} autocomplete="new-password" /></label>
@@ -118,12 +129,12 @@
     </div>
   {:else if account.phase === "behind"}
     <p>
-      Another browser or computer saved a newer backup{account.serverUpdatedAt ? ` on ${when(account.serverUpdatedAt)}` : ""}.
+      {isWeb ? "Another browser or computer" : "The website or another PC"} saved a newer backup{account.serverUpdatedAt ? ` on ${when(account.serverUpdatedAt)}` : ""}.
       Backups here are paused until you choose which copy to keep. Nothing is merged.
     </p>
     {#if asked}<label>Passphrase<input type="password" bind:value={pass} autocomplete="current-password" /></label>{/if}
     {#if confirming === "replace"}
-      <p class="warn-soft">This replaces the account's copy with the records in this browser. The account's copy can't be brought back.</p>
+      <p class="warn-soft">This replaces the account's copy with the records on {here}. The account's copy can't be brought back.</p>
       <div class="row">
         <button class="btn danger" disabled={account.busy} onclick={() => void replace()}>Replace it</button>
         <button class="btn" onclick={() => (confirming = null)}>Cancel</button>
@@ -131,7 +142,7 @@
     {:else}
       <div class="row">
         <button class="btn primary" disabled={account.busy} onclick={() => void open()}>Look at the account's copy</button>
-        <button class="btn" disabled={account.busy} onclick={() => (confirming = "replace")}>Keep this browser's records</button>
+        <button class="btn" disabled={account.busy} onclick={() => (confirming = "replace")}>Keep {isWeb ? "this browser's" : "this PC's"} records</button>
       </div>
     {/if}
   {:else}
@@ -140,7 +151,7 @@
       {#if account.lastBackupAt}Last saved {new Date(account.lastBackupAt).toLocaleString()}.{/if}
     </p>
     {#if confirming === "delete"}
-      <p class="warn-soft">This deletes the copy on your account. The records in this browser stay.</p>
+      <p class="warn-soft">This deletes the copy on your account. The records on {here} stay.</p>
       <div class="row">
         <button class="btn danger" disabled={account.busy} onclick={() => void remove()}>Delete the copy</button>
         <button class="btn" onclick={() => (confirming = null)}>Cancel</button>
@@ -159,7 +170,7 @@
   {#if community.token && !account.preview}
     <p class="note">
       What is saved: your whole records file, including characters and their names, bags, sessions, builds and notes. It
-      is sealed in this browser first, so the server only holds scrambled bytes.
+      is sealed on {here} first, so the server only holds scrambled bytes.
     </p>
     <div class="row end">
       <button class="btn" onclick={() => void signOut().then(onclose)}><LogOut size={13} />Sign out</button>

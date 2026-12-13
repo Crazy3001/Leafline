@@ -1,9 +1,7 @@
 // The item database as the Lookup tab shows it. It lives here so that switching tabs keeps a search,
 // and so a link from another window or panel can bring an item up.
 
-import { page } from "$app/state";
 import { backend } from "./api";
-import { isWeb } from "./platform";
 import type { GearPiece, ItemQuery, ItemRecord, ItemTooltip } from "./types";
 
 export const JOBS = ["Warrior", "Magician", "Bowman", "Thief"];
@@ -78,9 +76,9 @@ export function watchItems() {
     lookup.mode = "items";
     itemView.seen += 1;
   });
-  // A new item check takes over from whatever was open.
+  // An item check asked for by hotkey takes over from whatever was open; a held hover doesn't.
   backend.onItemRead((read) => {
-    if (read.found && !(isWeb && page.route.id === "/desk")) {
+    if (read.found && !read.automatic) {
       itemView.id = null;
       itemView.query = blankQuery();
       lookup.mode = "items";

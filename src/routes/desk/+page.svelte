@@ -91,6 +91,8 @@
   import { profile } from "$lib/profile.svelte";
   import type { ItemTooltip, Panel, PinStatus } from "$lib/types";
   import { can, isWeb } from "$lib/platform";
+  import { isTauri } from "@tauri-apps/api/core";
+  import { watchProgramReads } from "$lib/programReads";
   import { shownCharacter, watchProfile } from "$lib/profile.svelte";
   import TitledCard from "$lib/ui/TitledCard.svelte";
   import { Sparkles } from "@lucide/svelte";
@@ -102,7 +104,7 @@
 
   let zoom = $state(loadZoom());
   let view = $state<DeskView>(loadView());
-  // The website's account: sign in, and the encrypted copy of the records (see AccountDialog).
+  // The Leafline account: sign in, and the encrypted copy of the records (see AccountDialog).
   let accountOpen = $state(false);
   const signedIn = $derived(!!community.token);
   const accountNeedsYou = $derived(signedIn && (account.phase === "off" || account.phase === "locked" || account.phase === "behind"));
@@ -155,9 +157,10 @@
     if (live.analysis?.tooltips.length) deskTooltips = live.analysis.tooltips;
   });
 
-  /** The website's first-time checklist, on Now until it is put away. */
-  const guiding = $derived(isWeb && (!started.dismissed || runFor(characters.active) != null));
-  if (isWeb) watchNewCharacters();
+  /** The first-time checklist, on Now until it is put away. */
+  const guiding = $derived(!started.dismissed || runFor(characters.active) != null);
+  watchNewCharacters();
+  watchProgramReads();
 
   const NAMES: Record<string, string> = {
     now: "Now",
@@ -432,7 +435,7 @@
   });
 
   $effect(() => {
-    if (!isWeb && live.itemRead?.found) untrack(land);
+    if (live.itemRead?.found && !live.itemRead.automatic) untrack(land);
   });
 
   // The desk keeps inventory scans in its Inventory view. In the program a check asked for by
@@ -519,7 +522,7 @@
         <span class="spacer"></span>
       {/if}
       <div class="trail">
-        {#if isWeb}<button
+        {#if isWeb || isTauri()}<button
           class="pill"
           class:due={accountNeedsYou}
           aria-label={accountLine()}
@@ -643,7 +646,7 @@
     </div>
   </div>
 </div>
-{#if isWeb}<ReadToast />{/if}
+<ReadToast />
 
 <style>
   :global(html),

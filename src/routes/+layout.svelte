@@ -12,6 +12,7 @@
   import { watchMapData } from "$lib/mapdata.svelte";
   import { finishWebSignIn } from "$lib/communityShare.svelte";
   import { watchAccountBackup } from "$lib/accountBackup.svelte";
+  import { isTauri } from "@tauri-apps/api/core";
   // Catches a build share link's code before the root page moves on and drops the address's `#`.
   import "$lib/buildShare.svelte";
 
@@ -32,7 +33,9 @@
   if (__LEAFLINE_WEB__ || import.meta.env.DEV) onMount(() => void finishWebSignIn());
 
   // The website's encrypted account backup, for a player who is signed in and has turned it on.
-  if (__LEAFLINE_WEB__) onMount(() => watchAccountBackup());
+  // Automatic backups to the account: the website's one page, or the program's overlay window,
+  // which is open as long as the program is.
+  if (__LEAFLINE_WEB__ || (isTauri() && page.url.pathname.startsWith("/overlay"))) onMount(() => watchAccountBackup());
 
   // Records replaced from a file, from this window or another: everything shown is out of date.
   onMount(() => {

@@ -31,7 +31,7 @@
   const PAGES = [
     // The program reads the game itself; the website reads a window the player shares.
     { id: "reading", title: can.liveReading ? "Live reading" : "Reading", also: ["live", "sees"], shown: can.liveReading || can.readWindow },
-    { id: "start", title: "Get started", also: [], shown: isWeb && can.readWindow },
+    { id: "start", title: "Get started", also: [], shown: !isWeb || can.readWindow },
     { id: "look", title: "Appearance", also: ["overlay"], shown: true },
     { id: "hotkeys", title: "Hotkeys", also: [], shown: can.hotkeys },
     { id: "data", title: "Game data", also: ["routes"], shown: true },
