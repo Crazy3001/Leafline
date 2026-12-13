@@ -3,7 +3,32 @@
 What changed in each release of Leafline. Leafline is a work in progress: if something reads
 wrong for you, [report it](https://github.com/Crazy3001/Leafline/issues/new?template=bug_report.yml).
 
-## Unreleased
+## 0.6.0 (2026-12-13)
+
+- **Updates install themselves.** Leafline looks for a new version at startup and every few hours
+  (the check now starts on; turn it off in Settings → Help & about). A note pops up on the desk with
+  Update, What's new and Not now. Update downloads the installer, checks it against the release's
+  SHA-256 list, installs it with nothing to click and starts Leafline again. Your records stay.
+- **The program catches up with the website.** The desk and overlay match the website's pages; the
+  program has Get started, read pop-ups, Save records file, "Reading…" and "stuck" while a game
+  window is read, the Equipment window read live, the session turn notice with Undo, hovered bag
+  items placed on their slot, and read marks with Read again.
+- **Account backup in the program too.** Sign in (it opens your browser) and your records are sealed
+  with a passphrase only you know and backed up to your Leafline account every few minutes. Use the
+  program and the website in turn: when the other one saved a newer backup, Leafline asks which copy
+  to keep, and the one it replaces is kept.
+- **Where you trained, on the map.** The map picture shows where your time went as heat, measured in
+  game pixels so every map compares the same. Mark zones you loop between as a named training spot
+  with its own rates, compare spots, and see the community's heat. Training spots are kept with
+  your records.
+- **Quest marks on the map.** NPCs your quests lead to get a gold ring, NPCs with a quest you can
+  take get a "!", teleports are easier to see, and the Quest Complete notice is read so a quest
+  ready to hand in shows as ready.
+- **Share a build** as a code or a link, and import one with a preview of what it brings.
+- **A new character** is offered Get started again: the windows to open and a build to pick.
+- **Your route is kept per character**, and the desk has cleaner spacing and lines between rows.
+- Tooltips are found about three times quicker on every look, and Look up never waits forever for
+  the map data.
 
 - **A new logo:** the name with a small leaf dotting its i, and that leaf as the icon. The website has a
   tab icon, and a pasted link to it shows a description and a picture.
