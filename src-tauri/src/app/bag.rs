@@ -80,6 +80,14 @@ impl BagFollow {
             Err(err) => report::note(format!("Couldn't check the bag: {err}")),
         }
     }
+
+    /// The open tab (`bag:<tab>`) and whether it has been read, for the pages' note.
+    pub fn view(&self) -> Option<(String, &'static str)> {
+        let tab = self.watch.seen()?.tab?;
+        let tab = serde_json::to_value(tab).ok()?;
+        let view = if self.watch.is_checked() { "done" } else { "reading" };
+        Some((format!("bag:{}", tab.as_str()?), view))
+    }
 }
 
 /// What a check is for.

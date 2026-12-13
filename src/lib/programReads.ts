@@ -3,9 +3,12 @@
 // "Read your …" at the foot of the window. Each window listens for itself; the notes are kept in
 // local storage, so every window agrees.
 
+import { isTauri } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+
 import { backend } from "./api";
 import { isWeb } from "./platform";
-import { noteReads, type WindowPart } from "./readNotes.svelte";
+import { noteReads, openWindows, type WindowPart, type WindowViews } from "./readNotes.svelte";
 
 let watching = false;
 
@@ -55,4 +58,9 @@ export function watchProgramReads() {
       .catch(() => {});
   void looks();
   void backend.onKnownCharacter(() => void looks());
+  // Which windows are being read right now, for "Reading your …" and the marks' Reading/Stuck.
+  if (isTauri()) void listen<WindowViews>("window-views", (e) => (openWindows.views = e.payload));
+  void backend.onLive((status) => {
+    if (status.state !== "reading") openWindows.views = {};
+  });
 }
