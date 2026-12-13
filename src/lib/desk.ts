@@ -37,12 +37,13 @@ const FOLD_KEY = "leafline.desk.folded";
 /** Tool pages the desk view shows as views of their own. */
 export const DESK_TOOL_PAGES: ToolPage[] = ["crafting", "drops", "timers", "sell", "tracked", "potions", "route", "share", "scrolls", "fight", "levelling"];
 
-export function loadView(web = false): DeskView {
+export function loadView(): DeskView {
   try {
     const saved = localStorage.getItem(VIEW_KEY);
-    if (web && (saved === "sell" || saved === "inventory")) return "inventory";
-    if (web && saved === "map") return "now";
-    const views: string[] = ["now", "quests", "map", "train", "me", "lookup", "tools", "planner", "layout", ...DESK_TOOL_PAGES];
+    if (saved === "sell" || saved === "inventory") return "inventory";
+    // The player's map opens in Look up now; a desk left on the old Map view opens on Now.
+    if (saved === "map") return "now";
+    const views: string[] = ["now", "quests", "train", "me", "lookup", "tools", "planner", "layout", ...DESK_TOOL_PAGES];
     return saved && views.includes(saved) ? (saved as DeskView) : "now";
   } catch {
     return "now";

@@ -6,7 +6,6 @@
   import Segmented from "$lib/ui/Segmented.svelte";
   import Switch from "$lib/ui/Switch.svelte";
   import ThemePicker from "$lib/ui/ThemePicker.svelte";
-  import { websiteDesk } from "$lib/website/desk.svelte";
 
   import SettingGroup from "./SettingGroup.svelte";
   import SettingRow from "./SettingRow.svelte";
@@ -39,7 +38,7 @@
   }
 </script>
 
-<SettingGroup title="Theme" lead={websiteDesk() ? "Choose a theme for the website." : "Four looks over the same layout. Every Leafline window changes at once."} bare>
+<SettingGroup title="Theme" lead="Dark or light. Every Leafline window changes at once." bare>
   <ThemePicker />
 </SettingGroup>
 

@@ -8,7 +8,6 @@
     House,
     LayoutGrid,
     ListChecks,
-    Map as MapIcon,
     PanelLeftClose,
     PanelLeftOpen,
     Moon,
@@ -56,9 +55,9 @@
     { id: "now", title: "Now", icon: House },
     { id: "train", title: "Train", icon: ChartLine },
     { id: "quests", title: "Quests", icon: ListChecks },
-    // On the website the player's map opens in Look up instead.
-    ...(isWeb ? [] : [{ id: "map" as const, title: "Map", icon: MapIcon }]),
     { id: "me", title: "Me", icon: UserRound },
+    // The player's map opens in Look up, from the map card or a link.
+    { id: "inventory", title: "Inventory", icon: Backpack },
   ];
   const MORE: { id: DeskView; title: string; icon: typeof House }[] = [
     { id: "lookup", title: "Look up", icon: Search },
@@ -133,7 +132,6 @@
     {#each VIEWS as v, i (v.id)}
       {@render item(v, v.id === "quests" ? String((live.analysis?.quest?.quests ?? []).length || "") || null : null, String(i + 1))}
     {/each}
-    {#if isWeb}{@render item({ id: "inventory", title: "Inventory", icon: Backpack }, null, String(VIEWS.length + 1))}{/if}
     <span class="rule"></span>
     {#each MORE as v (v.id)}
       {@render item(v)}
