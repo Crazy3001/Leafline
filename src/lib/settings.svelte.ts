@@ -25,7 +25,7 @@ export const display = $state<DisplaySettings>({
   buildRules: DEFAULT_RULES,
   framesFolder: null,
   setupDone: false,
-  updateCheck: false,
+  updateCheck: true,
   showPictures: true,
   theme: "focus-dark",
 });

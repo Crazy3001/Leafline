@@ -60,7 +60,7 @@
     "Shows map, monster, quest, skill and equipment facts from community data.",
     "Downloads the drop table from Leafline's data repository on GitHub when first needed and checks it daily, and who takes each quest in from mapleclassic.wiki along with the map data. Both are looked up on this PC.",
     "Keeps your settings, sessions, notes, drop log, builds and your character's picture on this PC.",
-    "Asks GitHub for the latest version number at startup, only if you turn the update check on. That request carries nothing about the game or you.",
+    "Asks GitHub for the latest version number at startup and every few hours, unless you turn the update check off. That request carries nothing about the game or you.",
   ];
   const doesNot = [
     "Read or change the game's memory or files.",

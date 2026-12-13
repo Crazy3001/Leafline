@@ -1,5 +1,5 @@
-//! The optional update check, and the update itself. When the player turns the check on (in setup
-//! or Settings), Leafline asks GitHub at startup and every few hours for the latest release, and
+//! The update check, and the update itself. With the check on (the default; the player can turn it
+//! off in setup or Settings), Leafline asks GitHub at startup and every few hours for the latest release, and
 //! the desk pops up a note when it is newer. The request carries Leafline's own version in its user agent and nothing else:
 //! nothing read from the game, nothing about the player or their PC.
 //!

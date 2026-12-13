@@ -41,8 +41,8 @@ pub struct Settings {
     pub frames_folder: Option<String>,
     /// The first-launch setup has been finished. Until then it opens at every start.
     pub setup_done: bool,
-    /// Ask GitHub for the latest version number at startup. Off until the player turns it on, in
-    /// setup or Settings; sends nothing about the game or the player (see `update.rs`).
+    /// Ask GitHub for the latest version number at startup and every few hours. On by default
+    /// (since 2026-12-13); the player can turn it off in setup or Settings. Sends nothing about the game or the player (see `update.rs`).
     pub update_check: bool,
     /// Show item, monster, NPC and map pictures, downloaded from OSMS the first time each is
     /// shown. Off, nothing is downloaded and names stand alone.
@@ -65,7 +65,7 @@ impl Default for Settings {
             build_rules: Rules::default(),
             frames_folder: None,
             setup_done: false,
-            update_check: false,
+            update_check: true,
             show_pictures: true,
             theme: Theme::default(),
         }
