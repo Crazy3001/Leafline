@@ -4,7 +4,7 @@
   import { Database, LoaderCircle, RefreshCw } from "@lucide/svelte";
 
   import { backend } from "$lib/api";
-  import { storage } from "$lib/platform/storage.svelte";
+  import { storage } from "$lib/platform/storageState.svelte";
   import { OSMS_CREDIT, OSMS_URL, ago, downloadMapData, mapData, watchMapData } from "$lib/mapdata.svelte";
 
   let { compact = false }: { compact?: boolean } = $props();

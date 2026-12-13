@@ -37,6 +37,11 @@ jobs:
       - name: Svelte and TypeScript check
         run: npm run check
 
+      # The program's frontend, built as the Release workflow builds it: without the website's
+      # generated web engine files, which only the Website workflow makes.
+      - name: Program frontend build
+        run: npm run build
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
