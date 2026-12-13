@@ -36,6 +36,7 @@ use leafline_core::pipeline::CharacterScan;
 use leafline_core::readers::charinfo::{self, SeenLook};
 use leafline_core::readers::{character, inventory, questlog};
 use leafline_core::readers::questlog::QuestLogReading;
+use leafline_core::service::bag::{SlotFacts, SlotTooltip};
 use leafline_core::readers::equipment::{self, WornSlot, WornWatch, hovered_worn_slot};
 use leafline_core::service::bag::SeenBag;
 use leafline_core::service::worn::{self as worn_service, SeenWorn};
@@ -130,52 +131,6 @@ pub struct WornRead {
     pub slot: WornSlot,
     pub piece: Piece,
     pub character: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SlotTooltip {
-    /// The view handed over that the slot is in, when it is one of them.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub read_id: Option<u64>,
-    /// Where the slot is: the page puts the copy on its view of this tab and scroll, whichever
-    /// read it came from, or on the next one there.
-    pub tab: Option<inventory::Tab>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub scroll: Option<u32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub character: Option<String>,
-    pub slot: u32,
-    pub item: ItemTooltip,
-    /// The item the name means in the data: the slot's picture may stand for several.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub id: Option<u32>,
-    /// What the data says of that item, for when the slot's picture was matched to another.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub facts: Option<SlotFacts>,
-}
-
-/// What the item data says of a hovered item: enough to stand in for a wrong picture match.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SlotFacts {
-    pub name: String,
-    pub price: Option<i64>,
-    pub untradable: bool,
-    pub quest: bool,
-    pub scroll: bool,
-}
-
-impl SlotFacts {
-    fn of(record: &leafline_core::mapdata::osms::ItemRecord) -> Self {
-        Self {
-            name: record.name.clone(),
-            price: record.price,
-            untradable: record.untradable,
-            quest: record.quest_item,
-            scroll: record.kind == leafline_core::mapdata::osms::ItemKind::Scroll,
-        }
-    }
 }
 
 /// One read of the Quest window, and whose.

@@ -4,7 +4,7 @@
   // skill windows are read. The level itself is shown once, in the character's header above.
   import ReadMark from "$lib/ui/ReadMark.svelte";
   import { lastRead } from "$lib/gameReads.svelte";
-  import { can, isWeb } from "$lib/platform";
+  import { can } from "$lib/platform";
   import { clipped, tip } from "$lib/tip.svelte";
   import Pic from "$lib/ui/Pic.svelte";
   import Ref from "$lib/components/Ref.svelte";
@@ -484,13 +484,13 @@
 
 {#snippet skillsView()}
   <!-- Skills kept from before reads were noted have no date: no mark then, rather than "never". -->
-  {#if isWeb && (!skillsRead || lastRead("skills") != null)}<div class="skills-mark"><ReadMark part="skills" hint={!skillsRead} /></div>{/if}
+  {#if (!skillsRead || lastRead("skills") != null)}<div class="skills-mark"><ReadMark part="skills" hint={!skillsRead} /></div>{/if}
   {#if !skillsRead}
     <p class="quiet-line">Not read yet. Open your Skill window in the game and Leafline reads it, or press Read stats.</p>
   {/if}
   {#each skillGroups as group (group.title)}
     <h4 class="sub skill-group">{group.title}<span class="count tabular">{skillsRead ? group.spent : "—"} / {group.total} points spent</span></h4>
-    <ul class="skills" class:unread={isWeb && !skillsRead}>
+    <ul class="skills" class:unread={!skillsRead}>
       {#each group.rows as skill (skill.id)}
         {@const max = skill.max ?? Math.max(skill.goal, skill.level, 1)}
         {@const done = isMaxed(skill)}

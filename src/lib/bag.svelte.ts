@@ -2,6 +2,8 @@
 // by their pictures and says what the data and the build want kept; here the player's own
 // tracked items and the quests they are doing are added.
 
+import { isTauri } from "@tauri-apps/api/core";
+
 import { backend } from "./api";
 import { SAME_SCROLL, carryReads, copyFits, positionKey } from "./bagViews";
 import { characters } from "./characters.svelte";
@@ -121,7 +123,11 @@ export function watchBag(keepRecent = false) {
     });
   });
   void backend.onKnownCharacter(() => loadKnown(characters.active));
-  if (keepRecent) void import("./platform/bus").then(({ listen }) => listen<BagSlotRead>("inventory-slot", ({ payload }) => keepSlotRead(payload)));
+  // The program sends it as a Tauri event, the website on its own bus.
+  if (keepRecent)
+    void (isTauri() ? import("@tauri-apps/api/event") : import("./platform/bus")).then(({ listen }) =>
+      listen<BagSlotRead>("inventory-slot", ({ payload }) => keepSlotRead(payload)),
+    );
   backend
     .lastBag()
     .then((check) => {

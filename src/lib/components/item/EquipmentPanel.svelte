@@ -2,7 +2,6 @@
   import ReadMark from "$lib/ui/ReadMark.svelte";
   import { flash } from "$lib/flash";
   import GhostSlots from "$lib/ui/GhostSlots.svelte";
-  import { isWeb } from "$lib/platform";
   import { CircleHelp, ScanLine, Shirt } from "@lucide/svelte";
   import Card from "../Card.svelte";
   import Ref from "../Ref.svelte";
@@ -12,7 +11,6 @@
   import { buildState, watchBuilds } from "$lib/builds.svelte";
   import { characters } from "$lib/characters.svelte";
   import { attackSpeedText } from "$lib/format";
-  import { ago } from "$lib/profile.svelte";
   import { display } from "$lib/settings.svelte";
   import type { Snippet } from "svelte";
   import type { GearPiece, ItemRecord, SlotGear, WornCheck, WornSlot, WornSlotCheck } from "$lib/types";
@@ -121,7 +119,7 @@
   {#if check?.problem}<p class="hint warning" role="status">{check.problem}</p>{/if}
   {#if check || outfit}
     <div class="equipment">
-      <ol class="window" class:unread={isWeb && !check} aria-label="Equipment window" onpointerleave={() => (hovered = null)}>
+      <ol class="window" class:unread={!check} aria-label="Equipment window" onpointerleave={() => (hovered = null)}>
         {#each slots as s (s.slot)}
           <li class="cell" style:grid-column={s.col} style:grid-row={s.row}>
             {#if !s.filled && !s.gear}
@@ -202,18 +200,18 @@
     </div>
     <p class="footnote">{check ? "" : "Open your Equipment window (Equip tab) in game and hold it still to fill this in. "}Rings, pendant, face and eye slots aren’t read yet.</p>
   {:else}
-    {#if isWeb}<GhostSlots count={10} columns={5} />{/if}
+    <GhostSlots count={10} columns={5} />
     <p class="hint">Open your Equipment window (Equip tab) in game and hold it still. Leafline fills in what you wear and keeps your build in step.</p>
   {/if}
 {/snippet}
 
 {#if bare}
-  {#if check || isWeb}<p class="muted age">{#if isWeb}<ReadMark part="equip" at={check?.at} hint />{:else if check}Read {ago(check.at)}{/if} {#if check}<ReadAgain window="worn" ondone={() => (read = null)} />{/if}</p>{/if}
+  <p class="muted age"><ReadMark part="equip" at={check?.at} hint /> {#if check}<ReadAgain window="worn" ondone={() => (read = null)} />{/if}</p>
   {@render body()}
 {:else}
   <Card title="Equipment">
     {#snippet aside()}
-      {#if isWeb}<ReadMark part="equip" at={check?.at} />{:else if check}<span class="muted">Read {ago(check.at)}</span>{/if}
+      <ReadMark part="equip" at={check?.at} />
       {#if check}<ReadAgain window="worn" ondone={() => (read = null)} />{/if}
     {/snippet}
     {@render body()}

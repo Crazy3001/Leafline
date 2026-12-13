@@ -25,7 +25,9 @@ use crate::readers::inventory::{self, TabWatch};
 use crate::session::SessionSummary;
 use crate::vision::Frame;
 pub use leafline_core::service::bag::{BAG_EVENT, BagCheck, BagRead as Read};
-use leafline_core::service::bag::{self as shared, Pictures};
+use leafline_core::service::bag::{self as shared, Pictures, SLOT_EVENT, SlotFacts, SlotTooltip};
+use leafline_core::service::host::Host;
+use crate::readers::tooltip::{self, ItemTooltip};
 
 #[derive(Default)]
 pub struct BagState {
@@ -33,6 +35,8 @@ pub struct BagState {
     /// The last tab read, kept in memory only, for "Look further".
     last: Mutex<Option<Read>>,
     result: Mutex<Option<BagCheck>>,
+    /// The open tab as live reading last saw it clear of tooltips, for an item hovered in it.
+    seen: Mutex<Option<inventory::Inventory>>,
 }
 
 /// The hotkey: reads the open tab from one picture of the game. The Settings switch for live
@@ -64,7 +68,9 @@ pub struct BagFollow {
 
 impl BagFollow {
     pub fn follow(&mut self, app: &AppHandle, frame: &Frame, analysis: &Analysis, session: &SessionSummary) {
-        let Some(seen) = self.watch.settled_in(frame, inventory::read) else { return };
+        let due = self.watch.settled_in(frame, inventory::read);
+        *app.state::<BagState>().seen.lock().expect("bag lock") = self.watch.seen().cloned();
+        let Some(seen) = due else { return };
         live::see(app, crate::sight::Reader::Inventory);
         let hud = analysis.hud.as_ref();
         let read = Read {
@@ -88,6 +94,33 @@ impl BagFollow {
         let view = if self.watch.is_checked() { "done" } else { "reading" };
         Some((format!("bag:{}", tab.as_str()?), view))
     }
+}
+
+/// An item read from a hovered tooltip: when it stands over a slot of the tab last seen, it is
+/// that very copy, and the desk puts it on the slot (as the website does). Gear shows the worn
+/// piece beside the hovered one, so whichever tooltip stands over a slot is the hovered one.
+pub fn hovered(app: &AppHandle, frame: &Frame, items: &[ItemTooltip], character: Option<String>) {
+    let Some(bag) = app.state::<BagState>().seen.lock().expect("bag lock").clone() else { return };
+    let names = tooltip::name_lines(frame);
+    let catalog = AppHost::new(app).map().catalog();
+    let read = |item: &ItemTooltip| item.plain || !item.stats.is_empty() || item.remaining_enhancements.is_some();
+    let placed = items.iter().filter(|item| read(item)).find_map(|item| {
+        let drawn = names.iter().find(|drawn| (item.panel.x - (drawn.bullet.x - 4.0 * drawn.unit)).abs() < 1.0)?;
+        Some((item, inventory::hovered_slot(frame, &bag, drawn, item.plain)?))
+    });
+    let Some((item, slot)) = placed else { return };
+    let found = catalog.as_deref().and_then(|catalog| catalog.item_like(&item.name, None));
+    let read = SlotTooltip {
+        read_id: None,
+        tab: bag.tab,
+        scroll: bag.scroll,
+        character,
+        slot,
+        item: item.clone(),
+        id: found.map(|found| found.id),
+        facts: found.map(SlotFacts::of),
+    };
+    let _ = app.emit(SLOT_EVENT, &read);
 }
 
 /// What a check is for.

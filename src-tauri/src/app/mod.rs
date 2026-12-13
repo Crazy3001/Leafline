@@ -139,6 +139,8 @@ pub fn run() {
             bag::bag_look_further,
             bag::last_bag,
             worn::last_worn,
+            live::resume_session,
+            live::read_again,
             live::start_live,
             live::stop_live,
             live::live_windows,

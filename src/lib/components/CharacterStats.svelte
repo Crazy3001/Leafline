@@ -5,14 +5,14 @@
   import ReadMark from "$lib/ui/ReadMark.svelte";
   import { flash } from "$lib/flash";
   import GhostSlots from "$lib/ui/GhostSlots.svelte";
-  import { can, isWeb } from "$lib/platform";
+  import { can } from "$lib/platform";
   import { Info, RefreshCw } from "@lucide/svelte";
   import { onMount, untrack } from "svelte";
 
   import Ref from "./Ref.svelte";
   import { backend } from "$lib/api";
   import { damage, followDamage, setBuff } from "$lib/damage.svelte";
-  import { formatAgo, formatNumber, formatSigned } from "$lib/format";
+  import { formatNumber, formatSigned } from "$lib/format";
   import { keyHint } from "$lib/settings.svelte";
   import { tip } from "$lib/tip.svelte";
   import type { SheetExtra } from "$lib/sheet";
@@ -55,7 +55,6 @@
     const timer = setInterval(() => (clock = Date.now() / 1000), 30_000);
     return () => clearInterval(timer);
   });
-  const readAgo = $derived(stats?.readAt != null ? formatAgo(clock - stats.readAt) : null);
 
   /** Old enough that AP, gear or a level may well have changed it. */
   const STALE_SECONDS = 30 * 60;
@@ -179,8 +178,7 @@
   {#if part !== "buffs"}
   <div class="top">
     <span class="when">
-      {#if isWeb}<ReadMark part="stat" at={stats?.readAt} busy={reading} hint />
-      {:else if readAgo}Read {readAgo}{:else}Not read yet{/if}
+      <ReadMark part="stat" at={stats?.readAt} busy={reading} hint />
       {#if old}<span class="old">· open your Character Stat window to update</span>{/if}
     </span>
     {#if showRead && can.liveReading}<button
@@ -193,7 +191,7 @@
   {#if problem}<p class="problem">{problem}</p>{/if}
 
   {#if !sheet}
-    {#if isWeb}<GhostSlots count={8} />{/if}
+    <GhostSlots count={8} />
     <p class="quiet-line">
       {#if can.liveReading}
         Open your Character Stat window in game and press Detail. Leafline reads it while it's open.
