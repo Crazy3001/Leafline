@@ -210,11 +210,11 @@
 
         <div class="row">
           <label for="update-check">
-            <span class="name">Check for updates at startup</span>
+            <span class="name">Check for updates</span>
             <span class="help">
-              Asks GitHub for the latest version number and says in Settings if there's a newer one, which you can then
-              download and install from there. Nothing about the game or you is sent. Change it any time in Settings →
-              About.
+              At startup and every few hours, asks GitHub for the latest version number. When there's a newer one, a note
+              pops up with Update, which installs it and starts Leafline again. Nothing about the game or you is sent.
+              Change it any time in Settings → Help &amp; about.
             </span>
           </label>
           <input

@@ -508,7 +508,7 @@ export interface Backend {
   finishSetup(): Promise<void>;
   /** Leafline's version, for the About section. */
   version(): Promise<string>;
-  /** Where the optional update check stands. */
+  /** Where the update check stands. */
   updateStatus(): Promise<UpdateStatus>;
   /** Checks now; refused while the check is turned off. */
   checkForUpdate(): Promise<UpdateStatus>;

@@ -1382,7 +1382,7 @@ export interface DisplaySettings {
   theme: Theme;
 }
 
-/** The optional update check (src-tauri/src/app/update.rs). */
+/** The update check (src-tauri/src/app/update.rs). */
 export type UpdateStatus =
   | { state: "off" }
   | { state: "checking" }

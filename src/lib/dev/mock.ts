@@ -397,7 +397,7 @@ let displaySettings: DisplaySettings = {
   live: { enabled: true, interval: 2, pauseAfter: 15, window: null, pickupLog: true, itemTooltips: true, characterWindows: true, bagCheck: true, questWindow: true, characterLook: true, wornGear: true },
   framesFolder: null,
   setupDone: true,
-  updateCheck: false,
+  updateCheck: true,
   showPictures: true,
   theme: mockTheme(),
   buildRules: { apPerLevel: 5, spPerLevel: 3, beginnerSpPerLevel: 1, advancementSp: 1, firstJobLevel: 10, secondJobLevel: 30 },

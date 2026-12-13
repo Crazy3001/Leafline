@@ -19,6 +19,7 @@
   import DeskPickups from "$lib/components/desk/DeskPickups.svelte";
   import DeskToday from "$lib/components/desk/DeskToday.svelte";
   import SessionTurnNotice from "$lib/components/desk/SessionTurnNotice.svelte";
+  import UpdatePopup from "$lib/components/desk/UpdatePopup.svelte";
   import DeskBar from "$lib/components/desk/DeskBar.svelte";
   import AccountDialog from "$lib/components/desk/AccountDialog.svelte";
   import { account, accountLine } from "$lib/accountBackup.svelte";
@@ -551,6 +552,7 @@
       {#if from}<div class="back-row">{@render backButton()}</div>{/if}
       <ShareBanner slim={view === "lookup" || view === "tools" || view === "layout"} invite={!(guiding && view === "now")} />
       <SessionTurnNotice />
+      <UpdatePopup />
       <!-- The strip and the map card already name the map, so the GPS shows only on a trip. -->
       {#if nav.destination || trip.arrived}<div class="compass-slot"><Compass bar onpick={() => go("map")} /></div>{/if}
     {/if}
