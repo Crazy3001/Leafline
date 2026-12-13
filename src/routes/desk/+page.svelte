@@ -101,7 +101,7 @@
   deskWindow.active = true;
 
   let zoom = $state(loadZoom());
-  let view = $state<DeskView>(loadView(isWeb));
+  let view = $state<DeskView>(loadView());
   // The website's account: sign in, and the encrypted copy of the records (see AccountDialog).
   let accountOpen = $state(false);
   const signedIn = $derived(!!community.token);
@@ -148,11 +148,11 @@
   let deskTooltips = $state<ItemTooltip[]>([]);
   watchProfile();
   watchQuestLog();
-  /** The website with nothing read and nothing remembered: Now says so once, not in six empty cards. */
-  const idle = $derived(isWeb && !live.analysis && !live.session && !deskTooltips.length && !shownCharacter().lastMap && !questLog.log?.quests.length && !timers.list.length);
+  /** Nothing read and nothing remembered: Now says so once, not in six empty cards. */
+  const idle = $derived(!live.analysis && !live.session && !deskTooltips.length && !shownCharacter().lastMap && !questLog.log?.quests.length && !timers.list.length);
 
   $effect(() => {
-    if (isWeb && live.analysis?.tooltips.length) deskTooltips = live.analysis.tooltips;
+    if (live.analysis?.tooltips.length) deskTooltips = live.analysis.tooltips;
   });
 
   /** The website's first-time checklist, on Now until it is put away. */
@@ -216,8 +216,8 @@
 
   /** Shows a view a link asked for, remembering where you were. */
   function go(next: DeskView) {
-    // The website has no Map view: links to it open the player's map in Look up.
-    if (isWeb && next === "map") return openHereMap();
+    // There is no Map view: links to it open the player's map in Look up.
+    if (next === "map") return openHereMap();
     untrack(() => {
       if (next === view) return;
       history = [...history.slice(-9), view];
@@ -283,7 +283,7 @@
   function openTool(tool: ToolInfo) {
     const action = tool.action;
     if ("page" in action) {
-      if (isWeb && action.page === "sell") go("inventory");
+      if (action.page === "sell") go("inventory");
       else if ((DESK_TOOL_PAGES as string[]).includes(action.page)) go(action.page);
     } else if ("tab" in action) go(action.tab);
     else if ("window" in action) {
@@ -356,7 +356,7 @@
   const boardLinks: BoardLinks = {
     me: openMe,
     quests: openQuests,
-    map: (id) => (isWeb || view === "layout" ? openHereMap(id) : go("map")),
+    map: (id) => openHereMap(id),
     maps: openMapsIn,
     findMap,
     session: openSession,
@@ -435,18 +435,19 @@
     if (!isWeb && live.itemRead?.found) untrack(land);
   });
 
-  // The web Desk keeps inventory scans in its Inventory tab.
-  watchBag(isWeb);
+  // The desk keeps inventory scans in its Inventory view. In the program a check asked for by
+  // hotkey opens it; the website's reads are passive, so it stays where it is.
+  watchBag(true);
   let bagSeen = bag.seq;
   $effect(() => {
     if (!isWeb && bag.seq !== bagSeen) {
       bagSeen = bag.seq;
-      untrack(land);
+      untrack(() => stays("lookup") || go("inventory"));
     }
   });
 
   /** The tabs by number, in the sidebar's order. */
-  const NUMBERED: DeskView[] = isWeb ? ["now", "train", "quests", "me", "inventory"] : ["now", "train", "quests", "map", "me"];
+  const NUMBERED: DeskView[] = ["now", "train", "quests", "me", "inventory"];
 
   /**
    * "/" puts the cursor in the search box, and number keys open the sidebar tabs, unless
@@ -472,7 +473,7 @@
   const narrowViews: DeskView[] = ["lookup", "tools", "crafting", "drops", "timers", "sell", "tracked", "potions", "route", "share", "scrolls", "fight", "levelling"];
 </script>
 
-<svelte:head><title>{isWeb ? "Leafline" : "Leafline — Desk view"}</title></svelte:head>
+<svelte:head><title>Leafline</title></svelte:head>
 <svelte:window bind:innerWidth={width} onkeydown={keys} />
 
 {#snippet backButton()}
@@ -559,7 +560,7 @@
               <TitledCard title="Your desk fills in as you play" icon={Sparkles}>
                 <p class="idle">
                   Once Leafline is reading, the map you're on, quests ready to hand in, what to do next, this session's rates,
-                  pickups and the last item you pointed at show here. Until then, search above, or open {isWeb ? "Look up or Quests" : "Look up, Map or Quests"}.
+                  pickups and the last item you pointed at show here. Until then, search above, or open Look up or Quests.
                 </p>
               </TitledCard>
             </div>{/if}
@@ -574,9 +575,9 @@
               {#if !webDesk || (live.session?.activeSeconds ?? 0) > 0}<div class="now-session"><TrainPanel {level} map={live.analysis?.map ?? null} session={live.session} only="chart" /></div>{/if}
             </div>
             <div class="now-right">
-              <div class="now-map"><DeskMap ongo={(id) => (isWeb ? openHereMap(id) : go("map"))} onmaps={openMapsIn} /></div>
+              <div class="now-map"><DeskMap ongo={(id) => openHereMap(id)} onmaps={openMapsIn} /></div>
               <!-- On the website, a card with nothing to show yet stays off the page. -->
-              {#if isWeb && (!webDesk || deskTooltips[0])}<div class="now-item"><LastReadItem item={deskTooltips[0] ?? null} onlookup={openLastItem} /></div>{/if}
+              {#if deskTooltips[0]}<div class="now-item"><LastReadItem item={deskTooltips[0] ?? null} onlookup={openLastItem} /></div>{/if}
               {#if !webDesk || (profile.live && live.session?.loot?.watched)}<div class="now-pickups"><DeskPickups ongo={() => { pickTrain("session"); go("train"); }} /></div>{/if}
               {#if webDesk}<div class="now-today"><DeskToday ongo={() => { pickTrain("log"); go("train"); }} /></div>{/if}
             </div>
@@ -584,11 +585,9 @@
           {/if}
         {:else if view === "quests"}
           <div class="stack"><PanelView panel="quests" analysis={live.analysis} session={live.session} roomy topSearch /></div>
-        {:else if view === "map"}
-          <div class="flow two map-flow"><PanelView panel="map" analysis={live.analysis} session={live.session} roomy /></div>
         {:else if view === "me"}
-          <div class="stack"><PanelView panel="character" analysis={live.analysis} session={live.session} roomy shelled wide inventoryInDesk={isWeb} /></div>
-        {:else if isWeb && view === "inventory"}
+          <div class="stack"><PanelView panel="character" analysis={live.analysis} session={live.session} roomy shelled wide inventoryInDesk /></div>
+        {:else if view === "inventory"}
           <InventoryPanel />
         {:else if view === "train"}
           <div class="train-pages"><TrainTabs value={trainPage} onchange={pickTrain} /></div>
@@ -603,7 +602,7 @@
           <DeskTools ontool={openTool} />
         {:else if view === "lookup"}
           <div class="lookup-view">
-            {#key searchFocus}<SearchSheet focus={searchFocus > 0} deskTooltips={isWeb ? deskTooltips : undefined} ontool={openTool} />{/key}
+            {#key searchFocus}<SearchSheet focus={searchFocus > 0} {deskTooltips} ontool={openTool} />{/key}
           </div>
         {:else if view === "planner"}
           <div class="pane full-pane"><BuildPlanner embedded /></div>
@@ -884,24 +883,6 @@
     flex: 1;
     min-height: 0;
     overflow: hidden;
-  }
-
-  .flow {
-    columns: 3 400px;
-    column-gap: var(--space-3);
-  }
-
-  .flow.two {
-    columns: 2 460px;
-  }
-
-  .flow :global(.block),
-  .flow :global(.card) {
-    break-inside: avoid;
-  }
-
-  .flow :global(.block) {
-    margin: 0 0 var(--space-3);
   }
 
   .stack :global(.card) {

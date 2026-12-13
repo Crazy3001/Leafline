@@ -1,9 +1,9 @@
-// The look every window is drawn in: one of six sets of colours, fonts, corners and outlines
-// over the same layout (app.css for Ember Dark, ui/themes.css for the rest). Focus is the default.
+// The look every window is drawn in: the website's Dark or Light (website/themes.css), in the
+// program's windows as on the site. Settings saved under the six older looks keep working: each
+// maps to its dark or light half.
 
 import { display, settingsLoad, watchSettings } from "$lib/settings.svelte";
 import { palette, WEBSITE_THEMES } from "./themes";
-import { websiteDesk } from "$lib/website/desk.svelte";
 import type { Theme } from "$lib/types";
 
 export interface ThemeChoice {
@@ -23,44 +23,27 @@ export const THEMES: ThemeChoice[] = [
   { id: "sprout-dark", name: "Sprout Dark", line: "Plum, ink and stickers", dark: true },
 ];
 
-/** Theme choices and stored ID for the surface currently open. */
+/** The looks to pick from. */
 export function choices() {
-  return websiteDesk() ? WEBSITE_THEMES : THEMES;
+  return WEBSITE_THEMES;
 }
 
 export function selectedTheme(): Theme {
-  const theme = currentTheme();
-  return websiteDesk() ? palette(theme) : theme;
+  return palette(currentTheme());
 }
 
 export function themeAttribute(theme: Theme): string {
-  return websiteDesk() ? (palette(theme) === "focus-light" ? "website-light" : "website-dark") : theme;
+  return palette(theme) === "focus-light" ? "website-light" : "website-dark";
 }
 
 /** Whether the look in use is a dark one. */
 export function darkLook(): boolean {
-  const theme = currentTheme();
-  return THEMES.find((t) => t.id === theme)?.dark ?? true;
+  return palette(currentTheme()) === "focus-dark";
 }
-
-/** The same look's other half: Focus Dark and Focus Light, Ember Dark and Ember Light, and so on. */
-const OTHER: Record<Theme, Theme> = {
-  "focus-dark": "focus-light",
-  "focus-light": "focus-dark",
-  "ember-dark": "ember-light",
-  "ember-light": "ember-dark",
-  "sprout-light": "sprout-dark",
-  "sprout-dark": "sprout-light",
-};
 
 /** What the sun/moon button says and switches to. */
 export function lightSwitch(): { label: string; to: Theme } {
-  if (websiteDesk()) {
-    return darkLook() ? { label: "Switch to Light", to: "focus-light" } : { label: "Switch to Dark", to: "focus-dark" };
-  }
-  const to = OTHER[currentTheme()];
-  const name = THEMES.find((t) => t.id === to)?.name ?? "";
-  return { label: `Switch to ${name}`, to };
+  return darkLook() ? { label: "Switch to Light", to: "focus-light" } : { label: "Switch to Dark", to: "focus-dark" };
 }
 
 /** Remembered per window so a window opens in its look before the settings arrive. */

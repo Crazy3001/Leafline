@@ -17,6 +17,7 @@
   import type { Tab } from "./tabs";
   import Welcome from "./Welcome.svelte";
   import GetStarted from "$lib/components/desk/GetStarted.svelte";
+  import NextUp from "$lib/components/desk/NextUp.svelte";
   import { runFor, started, watchNewCharacters } from "$lib/getStarted.svelte";
   import { openPlanner } from "$lib/nav.svelte";
   import TypedSessionCard from "$lib/components/TypedSessionCard.svelte";
@@ -199,6 +200,8 @@
 
   {/if}
   {#if analysis || session}
+    <!-- The desk's Next up, the same steps in the same order. -->
+    {#if !desk}<div class="next"><NextUp onme={() => ongo("me")} onquests={() => ongo("quests")} /></div>{/if}
     {#if quest}
       <section class="card quest" aria-label="Tracked quest">
         <button class="quest-head" onclick={() => ongo("quests")}>
