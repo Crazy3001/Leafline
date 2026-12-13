@@ -71,14 +71,18 @@
   const dark = $derived(darkLook());
   const flip = $derived(lightSwitch());
 
-  // The website keeps the records in this browser, which can clear them: saving a records file is
-  // one click away, and goes quiet once one was saved in the last two weeks.
-  let savedAt = $state(isWeb ? recordsSavedAt() : null);
+  // Saving a records file is one click away. The website keeps the records in this browser, which
+  // can clear them, so there it stands out until one was saved in the last two weeks; the program
+  // keeps them on this PC with its own backups, so it stays quiet.
+  let savedAt = $state(recordsSavedAt());
   const saveDue = $derived(isWeb && (savedAt == null || Date.now() - savedAt > 14 * 86400_000));
+  const where = isWeb ? "this browser" : "this PC";
   const saveTip = $derived(
     savedAt
-      ? `Your records live in this browser. Last saved to a file on ${new Date(savedAt).toLocaleDateString()}.`
-      : "Your records live in this browser, which can clear them. Save a copy to keep them safe.",
+      ? `Your records live in ${where}. Last saved to a file on ${new Date(savedAt).toLocaleDateString()}.`
+      : isWeb
+        ? "Your records live in this browser, which can clear them. Save a copy to keep them safe."
+        : "Your records live on this PC. Save a copy to keep elsewhere or open on the website.",
   );
   async function saveFile() {
     try {
@@ -144,7 +148,7 @@
       {#if dark}<Sun size={16} />{:else}<Moon size={16} />{/if}
       {#if !folded}<span class="label">{dark ? "Light theme" : "Dark theme"}</span>{/if}
     </button>{/if}
-    {#if isWeb}
+    {#if webDesk}
       <button class="nav" class:due={saveDue} aria-label={folded ? "Save records file" : undefined} use:tip={saveTip} onclick={saveFile}>
         <Download size={16} />{#if !folded}<span class="label">Save records file</span>{/if}
       </button>

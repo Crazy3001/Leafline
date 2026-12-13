@@ -407,7 +407,7 @@ function onWorker({ data }: MessageEvent<FromLive>) {
         analysis = { ...analysis, tooltips: data.tooltips };
         void emit("analysis", analysis);
       }
-      if (data.tooltips.length) void emit("item-read", { found: data.tooltips.length, problem: null });
+      if (data.tooltips.length) void emit("item-read", { found: data.tooltips.length, problem: null, automatic: true });
       break;
     case "views":
       openWindows.views = data.views;

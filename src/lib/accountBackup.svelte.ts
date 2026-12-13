@@ -18,7 +18,11 @@ import {
 } from "$lib/communityDrops";
 import { community, signOutHooks } from "$lib/communityShare.svelte";
 import { KDF_ITERATIONS, MIN_PASSPHRASE, WrongKeyError, deriveKey, fingerprint, open, randomSalt, readHeader, seal, type KeyInfo } from "$lib/accountCrypto";
+import { isTauri } from "@tauri-apps/api/core";
 import { isWeb } from "$lib/platform";
+
+/** The dev preview's pretend program has no account to back up to. */
+const isMock = !isWeb && !isTauri();
 import type { RecordsSummary } from "$lib/types";
 
 export { MIN_PASSPHRASE };
@@ -45,7 +49,28 @@ export const account = $state({
 });
 
 // Website only: the program must not carry the browser storage worker.
-const storageApi = () => (__LEAFLINE_WEB__ ? import("$lib/platform/storage.svelte") : Promise.reject(new Error("The account backup is for the website.")));
+/** The records as a file's bytes, in and out: the website's worker, or the program's own commands
+ *  (the same file "Save records file" writes, kept on this PC until sealed). */
+interface RecordsBytes {
+  storage: { state: string };
+  exportRecords(): Promise<Uint8Array>;
+  checkRecords(bytes: Uint8Array): Promise<RecordsSummary>;
+  importRecords(): Promise<RecordsSummary>;
+  recordsSummary(): Promise<RecordsSummary>;
+}
+
+const programRecords = async (): Promise<RecordsBytes> => {
+  const { invoke } = await import("@tauri-apps/api/core");
+  return {
+    storage: { state: "open" },
+    exportRecords: async () => new Uint8Array(await invoke<ArrayBuffer>("records_bytes")),
+    checkRecords: (bytes) => invoke("check_records_bytes", bytes),
+    importRecords: () => invoke("import_records"),
+    recordsSummary: () => invoke("records_summary"),
+  };
+};
+
+const storageApi = (): Promise<RecordsBytes> => (__LEAFLINE_WEB__ ? import("$lib/platform/storage.svelte") : programRecords());
 
 // --- What this browser remembers about the backup, per account ---
 
@@ -112,7 +137,7 @@ const isLocalOpen = async () => (await storageApi()).storage.state === "open";
 
 /** Looks at the account and the server, and sets the phase. Safe to call as often as needed. */
 export async function refresh(): Promise<void> {
-  if (!isWeb) return;
+  if (isMock) return;
   const token = community.token;
   if (!token) {
     account.phase = "out";
@@ -320,7 +345,7 @@ const EVERY = 5 * 60_000;
 
 /** Starts the automatic backups: soon after opening, every few minutes, and when the tab is left. */
 export function watchAccountBackup(): () => void {
-  if (!isWeb || typeof document === "undefined") return () => {};
+  if (isMock || typeof document === "undefined") return () => {};
   const tick = async () => {
     if (!community.token) {
       if (account.phase !== "out") account.phase = "out";

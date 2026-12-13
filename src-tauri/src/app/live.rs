@@ -110,6 +110,9 @@ struct ItemRead {
     found: usize,
     /// Why no picture could be read.
     problem: Option<String>,
+    /// Read from a held hover rather than asked for by hotkey: the card changes in place and no
+    /// view or tab moves for it.
+    automatic: bool,
 }
 
 #[derive(Default)]
@@ -216,11 +219,11 @@ pub fn read_item(app: &AppHandle) -> Result<()> {
             Ok((width, height, items)) => {
                 let found = items.len();
                 readings::publish_items(&handle, width, height, items);
-                ItemRead { found, problem: None }
+                ItemRead { found, problem: None, automatic: false }
             }
             Err(err) => {
                 report::note(format!("Couldn't read the item: {err}"));
-                ItemRead { found: 0, problem: Some(err.to_string()) }
+                ItemRead { found: 0, problem: Some(err.to_string()), automatic: false }
             }
         };
         // A pinned Item panel shows the result itself; otherwise the overlay has to.
@@ -266,7 +269,7 @@ pub(super) fn read_hovered(app: &AppHandle, frame: Arc<Frame>) -> bool {
                 }
                 let found = items.len();
                 readings::publish_items(&handle, frame.width(), frame.height(), items);
-                let _ = handle.emit(ITEM_READ_EVENT, &ItemRead { found, problem: None });
+                let _ = handle.emit(ITEM_READ_EVENT, &ItemRead { found, problem: None, automatic: true });
             }
             Ok(_) => {}
             Err(err) => report::note(format!("Couldn't read the hovered item: {err}")),

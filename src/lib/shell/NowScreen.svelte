@@ -40,7 +40,9 @@
     desk?: boolean;
   } = $props();
 
-  if (isWeb && !desk) watchNewCharacters();
+  if (!desk) watchNewCharacters();
+  /** The first-time checklist, until it is put away. The website needs a way to read the game first. */
+  const guiding = $derived(!desk && (!isWeb || can.readWindow) && (!started.dismissed || runFor(characters.active) != null));
 
   const percentOnly = $derived(session?.percentOnly ?? false);
   const tracking = $derived(session != null && session.frames > 0);
@@ -143,14 +145,14 @@
 </script>
 
 <div class="now" class:desk>
-  {#if isWeb && !desk && can.readWindow && (!started.dismissed || runFor(characters.active) != null)}<GetStarted onplanner={() => openPlanner()} />{/if}
+  {#if guiding}<GetStarted onplanner={() => openPlanner()} />{/if}
   <!-- The website reads the game only from a window the player shares with it. -->
   {#if can.readWindow && !desk}<ReadWindowCard compact />{/if}
   {#if desk}
     <!-- The desk view: the quest and this map. Its page shows how to start a session. -->
   {:else if !analysis && !session}
     <!-- Without reading, you type the session in. So can the program, with live reading off. -->
-    {#if can.liveReading}<Welcome />{/if}
+    {#if can.liveReading && !guiding}<Welcome />{/if}
     {#if can.liveReading ? live.liveStatus.state === "off" : live.liveStatus.state !== "reading" && live.liveStatus.state !== "waiting"}<TypedSessionCard />{/if}
   {:else}
     <section class="card session" aria-label="This session">

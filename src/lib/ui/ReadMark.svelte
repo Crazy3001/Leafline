@@ -6,7 +6,6 @@
 
   import { formatAgo } from "$lib/format";
   import { isHudPart, lastRead, partHint, partName, readState, type Part } from "$lib/gameReads.svelte";
-  import { isWeb } from "$lib/platform";
   import { profile } from "$lib/profile.svelte";
   import { viewOf } from "$lib/readNotes.svelte";
   import { sight, watchSight } from "$lib/sight.svelte";
@@ -30,7 +29,7 @@
     compact?: boolean;
   } = $props();
 
-  if (isWeb) watchSight();
+  watchSight();
 
   const last = $derived.by(() => {
     // The status bar and the like are only ever the character on screen's.
@@ -50,12 +49,10 @@
   const about = $derived(state === "never" ? partHint(part) : `${words}: ${partName(part)}`);
 </script>
 
-{#if isWeb}
-  <span class="mark {state}" class:compact use:tip={compact || (state === "never" && !hint) ? about : null}>
-    <span class="dot" aria-hidden="true">{#if state === "just"}<Check size={9} strokeWidth={4} />{/if}</span>
-    <span class="words" class:hidden={compact}>{words}{#if hint && state === "never" && !compact}<span class="how">{" · "}{partHint(part)}</span>{/if}</span>
-  </span>
-{/if}
+<span class="mark {state}" class:compact use:tip={compact || (state === "never" && !hint) ? about : null}>
+  <span class="dot" aria-hidden="true">{#if state === "just"}<Check size={9} strokeWidth={4} />{/if}</span>
+  <span class="words" class:hidden={compact}>{words}{#if hint && state === "never" && !compact}<span class="how">{" · "}{partHint(part)}</span>{/if}</span>
+</span>
 
 <style>
   .mark {

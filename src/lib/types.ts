@@ -191,12 +191,15 @@ export interface Analysis {
   failed: string[];
 }
 
-/** How an item check from the hotkey went. */
+/** How an item check went. */
 export interface ItemRead {
   /** Item tooltips found, the compared item included. */
   found: number;
   /** Why no picture could be read. */
   problem: string | null;
+  /** Read from a held hover rather than asked for by hotkey: the card changes in place, nothing
+   * opens for it. */
+  automatic?: boolean;
 }
 
 /** The overlay's tabs, each of which can be pinned into a window of its own. */
