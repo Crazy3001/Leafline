@@ -127,11 +127,13 @@ export interface Backend {
   setLiveHeld(held: boolean): Promise<void>;
   /** Starts a new session. The one before stays in the history. */
   resetSession(): Promise<void>;
-  /** Website only: why a new session just began (New, a break, a late return, another
-   *  character), or null once it can no longer be brought back. */
+  /** Why a new session just began (New, a break, a late return, another character), or null
+   *  once it can no longer be brought back. */
   onSessionTurn?(handler: (turn: SessionTurn | null) => void): Promise<UnlistenFn>;
-  /** Website only: Undo after New, or Continue after a break, while the new session has no EXP. */
+  /** Undo after New, or Continue after a break, while the new session has no EXP. */
   resumeSession?(): Promise<void>;
+  /** Program only (the website asks its worker): read a game window afresh. */
+  readAgain?(window: "bag" | "worn" | "quests"): Promise<void>;
   /** Keeps this run in or out of the history. */
   /** Starts reading the game window; a new session starts with it. */
   startLive(): Promise<void>;

@@ -7,7 +7,6 @@
   import { backend } from "$lib/api";
   import { forgetTab } from "$lib/bag.svelte";
   import { characters } from "$lib/characters.svelte";
-  import { isWeb } from "$lib/platform";
   import { profile } from "$lib/profile.svelte";
   import { live } from "$lib/readings.svelte";
   import { tip } from "$lib/tip.svelte";
@@ -31,7 +30,7 @@
     quests: "Reads the Quest window again. Open it in game and keep your mouse off it for a few seconds.",
   };
 
-  const shown = $derived(isWeb && live.liveStatus.state === "reading" && profile.live);
+  const shown = $derived(live.liveStatus.state === "reading" && profile.live);
   let asked = $state(false);
   let problem = $state<string | null>(null);
 
@@ -45,6 +44,7 @@
         if (which === "bag" && tab) forgetTab(name, tab);
       }
       if (__LEAFLINE_WEB__) (await import("$lib/platform/live")).readAgain(which);
+      else await backend.readAgain?.(which);
       ondone?.();
       asked = true;
       setTimeout(() => (asked = false), 6000);

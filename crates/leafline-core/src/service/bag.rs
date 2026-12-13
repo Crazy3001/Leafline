@@ -26,6 +26,55 @@ use crate::mapdata::prints::Prints;
 use crate::readers::inventory::{BagSlot, Inventory, SLOT_SIZE, SlotPicture, Tab};
 use crate::vision::Rect;
 
+/// An item hovered in a bag tab: this very copy, on its slot (the "inventory-slot" event).
+pub const SLOT_EVENT: &str = "inventory-slot";
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SlotTooltip {
+    /// The view handed over that the slot is in, when it is one of them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub read_id: Option<u64>,
+    /// Where the slot is: the page puts the copy on its view of this tab and scroll, whichever
+    /// read it came from, or on the next one there.
+    pub tab: Option<Tab>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scroll: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub character: Option<String>,
+    pub slot: u32,
+    pub item: crate::readers::tooltip::ItemTooltip,
+    /// The item the name means in the data: the slot's picture may stand for several.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<u32>,
+    /// What the data says of that item, for when the slot's picture was matched to another.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub facts: Option<SlotFacts>,
+}
+
+/// What the item data says of a hovered item: enough to stand in for a wrong picture match.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SlotFacts {
+    pub name: String,
+    pub price: Option<i64>,
+    pub untradable: bool,
+    pub quest: bool,
+    pub scroll: bool,
+}
+
+impl SlotFacts {
+    pub fn of(record: &crate::mapdata::osms::ItemRecord) -> Self {
+        Self {
+            name: record.name.clone(),
+            price: record.price,
+            untradable: record.untradable,
+            quest: record.quest_item,
+            scroll: record.kind == ItemKind::Scroll,
+        }
+    }
+}
+
 /// Emitted with each check's result, and with `busy` while one runs.
 pub const BAG_EVENT: &str = "bag";
 

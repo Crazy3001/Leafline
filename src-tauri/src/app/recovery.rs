@@ -46,15 +46,14 @@ pub fn clear(app: &AppHandle) {
 
 /// The tracker and log id to carry on with, if a snapshot was left less than `max_age` seconds
 /// ago and its session is still in the log.
-pub fn load(app: &AppHandle, config: TrackerConfig, max_age: f64) -> Option<(SessionTracker, Option<i64>)> {
+/// The session kept for recovery, its id in the log, and whether it is younger than `max_age`.
+pub fn load(app: &AppHandle, config: TrackerConfig, max_age: f64) -> Option<(SessionTracker, Option<i64>, bool)> {
     let text = std::fs::read_to_string(path(app)?).ok()?;
     let saved: Value = serde_json::from_str(&text).ok()?;
     if saved.get("version")?.as_u64()? != u64::from(VERSION) {
         return None;
     }
-    if unix_now() - saved.get("savedAt")?.as_f64()? > max_age {
-        return None;
-    }
+    let fresh = unix_now() - saved.get("savedAt")?.as_f64()? <= max_age;
     let id = saved.get("id").and_then(Value::as_i64);
     if let Some(id) = id {
         // The player may have deleted it from the log since.
@@ -64,5 +63,5 @@ pub fn load(app: &AppHandle, config: TrackerConfig, max_age: f64) -> Option<(Ses
         }
     }
     let tracker = SessionTracker::restore(config, saved.get("tracker")?.clone())?;
-    Some((tracker, id))
+    Some((tracker, id, fresh))
 }

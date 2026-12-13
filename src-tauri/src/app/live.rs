@@ -133,6 +133,12 @@ pub struct LiveState {
     held: AtomicBool,
     /// A new session was asked for.
     reset: AtomicBool,
+    /// The session put aside should come back.
+    resume: AtomicBool,
+    /// The last session ended or put aside, for Undo or Continue.
+    aside: Mutex<Option<Aside>>,
+    /// Windows to read afresh ("Read again"): `bag`, `worn` or `quests`.
+    again: Mutex<Vec<String>>,
     status: Mutex<LiveStatus>,
     /// The last picture read, kept in memory only, for "Save frame".
     frame: Mutex<Option<Arc<Frame>>>,
@@ -219,9 +225,7 @@ pub fn read_item(app: &AppHandle) -> Result<()> {
         handle.state::<LiveState>().reading_item.store(false, Ordering::SeqCst);
         let outcome = match read {
             Ok((frame, items)) => {
-                if handle.state::<SettingsState>().get().live.worn_gear {
-                    worn::hovered(&handle, &frame, &items);
-                }
+                hovered_copy(&handle, &frame, &items);
                 let found = items.len();
                 readings::publish_items(&handle, frame.width(), frame.height(), items);
                 ItemRead { found, problem: None, automatic: false }
@@ -240,6 +244,20 @@ pub fn read_item(app: &AppHandle) -> Result<()> {
         let _ = handle.emit(ITEM_READ_EVENT, &outcome);
     })?;
     Ok(())
+}
+
+/// An item read from a tooltip may be a copy worn in the Equipment window or one in a bag tab:
+/// that very copy is kept, as the website keeps it.
+fn hovered_copy(app: &AppHandle, frame: &Frame, items: &[ItemTooltip]) {
+    let choice = app.state::<SettingsState>().get().live;
+    if choice.worn_gear {
+        worn::hovered(app, frame, items);
+    }
+    if choice.bag_check {
+        let hud = readings::current_analysis(app).and_then(|a| a.hud).and_then(|h| h.name);
+        let character = hud.or_else(|| readings::current_session(app).and_then(|s| s.name));
+        super::bag::hovered(app, frame, items, character);
+    }
 }
 
 fn read_item_once(app: &AppHandle) -> Result<(Arc<Frame>, Vec<ItemTooltip>)> {
@@ -270,9 +288,7 @@ pub(super) fn read_hovered(app: &AppHandle, frame: Arc<Frame>, outcome: Arc<Atom
             Ok(items) if !items.is_empty() => {
                 // Kept for "Save item picture", as the hotkey's is.
                 *state.item_picture.lock().expect("live lock") = Some((Instant::now(), frame.clone()));
-                if handle.state::<SettingsState>().get().live.worn_gear {
-                    worn::hovered(&handle, &frame, &items);
-                }
+                hovered_copy(&handle, &frame, &items);
                 let shown = readings::current_analysis(&handle).map(|a| a.tooltips).unwrap_or_default();
                 if same_cards(&shown, &items) {
                     return;
@@ -407,9 +423,106 @@ pub fn reset(app: &AppHandle) {
     if running(app) {
         app.state::<LiveState>().reset.store(true, Ordering::SeqCst);
     } else {
+        let kept = recovery::load(app, recovery_config(app), f64::MAX);
+        if let Some((tracker, id, _)) = kept {
+            let mut keeper = Keeper { id, ..Keeper::default() };
+            put_aside(app, "new", &mut keeper, tracker);
+        }
         recovery::clear(app);
         readings::publish_session(app, &SessionSummary::default());
     }
+}
+
+/// Why a session ended, as the desk's notice says it (`SessionTurn` on the page): `new` (New was
+/// pressed), `break` (30 minutes without EXP while reading), `away` (reading started again more
+/// than 30 minutes after the last) or `other` (another character came on).
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SessionTurn {
+    reason: &'static str,
+    /// When, in ms.
+    at: f64,
+    before: TurnBefore,
+    /// It is in the Training log.
+    saved: bool,
+    can_resume: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TurnBefore {
+    started_at: Option<f64>,
+    active_seconds: f64,
+}
+
+/// A session ended and kept in memory, so Undo or Continue can bring it back.
+pub struct Aside {
+    tracker: SessionTracker,
+    id: Option<i64>,
+    turn: SessionTurn,
+}
+
+const SESSION_TURN_EVENT: &str = "session-turn";
+
+/// Ends the session `old` for `reason`: keeps it in the log (`keeper`, then a fresh keeper),
+/// puts it aside, and says so.
+fn put_aside(app: &AppHandle, reason: &'static str, keeper: &mut Keeper, old: SessionTracker) {
+    let before = old.summary();
+    keeper.save(app, &before);
+    let id = keeper.id;
+    *keeper = Keeper::fresh(app);
+    let state = app.state::<LiveState>();
+    let mut aside = state.aside.lock().expect("live lock");
+    if before.active_seconds <= 0.0 {
+        *aside = None;
+        return;
+    }
+    let turn = SessionTurn {
+        reason,
+        at: unix_seconds(SystemTime::now()) * 1000.0,
+        before: TurnBefore { started_at: before.started_at, active_seconds: before.active_seconds },
+        saved: id.is_some(),
+        can_resume: reason != "other",
+    };
+    let _ = app.emit(SESSION_TURN_EVENT, &turn);
+    *aside = Some(Aside { tracker: old, id, turn });
+}
+
+/// Reads a window afresh ("Read again"): what shows next is handed over even when it is what was
+/// read before. `window` is `bag`, `worn` or `quests`.
+#[tauri::command]
+pub fn read_again(app: AppHandle, window: String) {
+    app.state::<LiveState>().again.lock().expect("live lock").push(window);
+}
+
+/// Undo after New, or Continue after a break: back to the session put aside, unless the new one
+/// has gained EXP since (they aren't merged: the new one would be lost).
+#[tauri::command]
+pub fn resume_session(app: AppHandle) {
+    if running(&app) {
+        app.state::<LiveState>().resume.store(true, Ordering::SeqCst);
+        return;
+    }
+    // Not reading: its recovery goes back as it was, and it shows again.
+    let Some(back) = take_aside(&app, None) else { return };
+    recovery::write(&app, back.id, &back.tracker);
+    readings::publish_session(&app, &back.tracker.summary());
+}
+
+/// The session put aside, when it can come back now over `current`.
+fn take_aside(app: &AppHandle, current: Option<&SessionSummary>) -> Option<Aside> {
+    let state = app.state::<LiveState>();
+    let mut aside = state.aside.lock().expect("live lock");
+    let can = aside.as_ref().is_some_and(|a| a.turn.can_resume) && current.is_none_or(|c| c.exp_gained <= 0);
+    let back = if can { aside.take() } else { None };
+    if back.is_some() {
+        let _ = app.emit(SESSION_TURN_EVENT, None::<SessionTurn>);
+    }
+    back
+}
+
+fn recovery_config(app: &AppHandle) -> TrackerConfig {
+    TrackerConfig { confirmations: 2, idle_after: choice_pause_after(app), ..TrackerConfig::default() }
 }
 
 /// Shows a change of the controls right away, without waiting for a new picture.
@@ -602,14 +715,18 @@ fn read_until_stopped(app: &AppHandle) -> Result<()> {
     // A crash, a closed app or a restart within the break that ends a session carries on with
     // the session that was going, so the rates and the log entry continue.
     let mut resumed = false;
-    if let Some((saved, id)) = recovery::load(
-        app,
-        TrackerConfig { confirmations: 2, idle_after: choice_pause_after(app), ..TrackerConfig::default() },
-        BREAK_ENDS_SESSION.as_secs_f64(),
-    ) {
-        tracker = saved;
-        keeper.id = id;
-        resumed = true;
+    match recovery::load(app, recovery_config(app), BREAK_ENDS_SESSION.as_secs_f64()) {
+        Some((saved, id, true)) => {
+            tracker = saved;
+            keeper.id = id;
+            resumed = true;
+        }
+        // Back after more than a break: a new session, and the old one kept aside for Continue.
+        Some((saved, id, false)) => {
+            keeper.id = id;
+            put_aside(app, "away", &mut keeper, saved);
+        }
+        None => {}
     }
     let mut memory = records::CharacterMemory::default();
     let mut titles = QuestTitles::default();
@@ -658,11 +775,18 @@ fn read_until_stopped(app: &AppHandle) -> Result<()> {
         if !choice.worn_gear {
             worn_follow = WornFollow::default();
         }
+        for window in std::mem::take(&mut *state.again.lock().expect("live lock")) {
+            match window.as_str() {
+                "bag" => bags = BagFollow::default(),
+                "worn" => worn_follow = WornFollow::default(),
+                "quests" => quest_log = QuestLogFollow::default(),
+                _ => {}
+            }
+        }
 
         if state.reset.swap(false, Ordering::SeqCst) {
-            keeper.save(app, &tracker.summary());
-            keeper = Keeper::fresh(app);
-            tracker = fresh_tracker(choice.pause_after);
+            let old = std::mem::replace(&mut tracker, fresh_tracker(choice.pause_after));
+            put_aside(app, "new", &mut keeper, old);
             pickups.reset();
             last_active = (0.0, Instant::now());
             held = false;
@@ -673,11 +797,22 @@ fn read_until_stopped(app: &AppHandle) -> Result<()> {
         // A long break, game open or not, ends the session so tonight's play isn't added to
         // this afternoon's.
         if !held && last_active.0 > 0.0 && last_active.1.elapsed() >= BREAK_ENDS_SESSION {
-            keeper.save(app, &tracker.summary());
-            keeper = Keeper::fresh(app);
-            tracker = fresh_tracker(choice.pause_after);
+            let old = std::mem::replace(&mut tracker, fresh_tracker(choice.pause_after));
+            put_aside(app, "break", &mut keeper, old);
             pickups.reset();
             last_active = (0.0, Instant::now());
+            readings::publish_session(app, &tracker.summary());
+        }
+        if state.resume.swap(false, Ordering::SeqCst)
+            && let Some(back) = take_aside(app, Some(&tracker.summary()))
+        {
+            tracker = back.tracker;
+            tracker.set_idle_after(choice.pause_after);
+            tracker.set_held(held);
+            keeper = Keeper { id: back.id, ..Keeper::default() };
+            keeper.checkpoint(app, &tracker, true);
+            last_active = (tracker.summary().active_seconds, Instant::now());
+            pickups.reset();
             readings::publish_session(app, &tracker.summary());
         }
         let now_held = state.held.load(Ordering::SeqCst);
@@ -795,9 +930,8 @@ fn read_until_stopped(app: &AppHandle) -> Result<()> {
                 sample.minimap = minimap;
                 if !held {
                     if tracker.is_other_character(&sample) {
-                        keeper.save(app, &tracker.summary());
-                        keeper = Keeper::fresh(app);
-                        tracker = fresh_tracker(choice.pause_after);
+                        let old = std::mem::replace(&mut tracker, fresh_tracker(choice.pause_after));
+                        put_aside(app, "other", &mut keeper, old);
                         last_active = (0.0, Instant::now());
                         pickups.reset();
                     }
