@@ -30,6 +30,7 @@ mod snap;
 mod tray;
 mod update;
 mod views;
+mod worn;
 
 use tauri::{Manager, WindowEvent};
 
@@ -68,6 +69,7 @@ pub fn run() {
         .manage(LiveState::default())
         .manage(capturetest::RecorderState::default())
         .manage(bag::BagState::default())
+        .manage(worn::WornState::default())
         .manage(Readings::default())
         .manage(Bindings::default())
         .manage(UpdateState::default())
@@ -136,6 +138,7 @@ pub fn run() {
             capturetest::compare_capture_frames,
             bag::bag_look_further,
             bag::last_bag,
+            worn::last_worn,
             live::start_live,
             live::stop_live,
             live::live_windows,

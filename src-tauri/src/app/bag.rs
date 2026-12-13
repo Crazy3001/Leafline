@@ -184,7 +184,7 @@ fn name_items(app: &AppHandle, read: &Read, wide: bool) -> Result<BagCheck> {
 }
 
 /// The picture cache, as the shared check takes it.
-struct Cache<'a>(&'a PictureState);
+pub(super) struct Cache<'a>(pub(super) &'a PictureState);
 
 impl Pictures for Cache<'_> {
     fn has(&self, url: &str) -> bool {

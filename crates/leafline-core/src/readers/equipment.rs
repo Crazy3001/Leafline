@@ -9,6 +9,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::readers::tooltip::{self, NameLines};
 use crate::vision::{Frame, Rect};
 
 /// A slot's ground, in game pixels, square.
@@ -324,6 +325,87 @@ fn sample(frame: &Frame, at: &Rect, unit: u32, x: u32, y: u32) -> Option<[u8; 3]
 fn picture(frame: &Frame, at: &Rect, unit: u32) -> WornPicture {
     let pixels = (0..SIZE * SIZE).map(|i| sample(frame, at, unit, i % SIZE, i / SIZE).unwrap_or(GROUND)).collect();
     WornPicture { pixels }
+}
+
+
+/// How far, in game pixels, the pointer worked out from a tooltip may lie from the slot.
+const WORN_REACH: u32 = 16;
+
+/// Follows the Equipment window: its last read, how many reads in a row showed it the same, and
+/// what was last handed over.
+#[derive(Debug, Default)]
+pub struct WornWatch {
+    last: Option<EquipWindow>,
+    same: u32,
+    handed: Option<EquipWindow>,
+}
+
+impl WornWatch {
+    /// The window as the last read found it, settled or not.
+    pub fn last(&self) -> Option<&EquipWindow> {
+        self.last.as_ref()
+    }
+
+    /// Where the window stands for the page: closed (empty), `reading` or `done`.
+    pub fn view(&self) -> &'static str {
+        match (&self.last, &self.handed) {
+            (None, _) => "",
+            (Some(last), Some(handed)) if same_worn(last, handed) => "done",
+            _ => "reading",
+        }
+    }
+
+    /// The window to hand over, once it has shown the same twice and differs from the last handed.
+    pub fn settled(&mut self, now: Option<EquipWindow>) -> Option<EquipWindow> {
+        let now = now.filter(|w| w.tab == EquipTab::Equip);
+        // Opened again, it is handed over again: the character or the build may have changed.
+        if now.is_none() {
+            self.handed = None;
+        }
+        match (&self.last, &now) {
+            (Some(last), Some(now)) if same_worn(last, now) => self.same += 1,
+            _ => self.same = 0,
+        }
+        self.last = now;
+        let window = self.last.as_ref().filter(|_| self.same >= 1)?;
+        if self.handed.as_ref().is_some_and(|handed| same_worn(handed, window)) {
+            return None;
+        }
+        self.handed = Some(window.clone());
+        Some(window.clone())
+    }
+}
+
+/// Two reads of the window show the same: every slot filled or empty alike, and its picture alike
+/// within a video's noise.
+pub fn same_worn(a: &EquipWindow, b: &EquipWindow) -> bool {
+    a.slots.len() == b.slots.len()
+        && a.slots.iter().zip(&b.slots).all(|(x, y)| {
+            x.slot == y.slot
+                && x.empty() == y.empty()
+                && {
+                    let total: u32 = x.picture.pixels.iter().zip(&y.picture.pixels)
+                        .map(|(p, q)| p.iter().zip(q).map(|(a, b)| u32::from(a.abs_diff(*b))).sum::<u32>())
+                        .sum();
+                    total as f32 / (x.picture.pixels.len().max(1) * 3) as f32 <= 6.0
+                }
+        })
+}
+
+
+/// Whether a tooltip is of what's worn in `slot`, the item's own kind of slot: the cursor, a
+/// fixed way from the tooltip's name bullet, is on or by it. The working out is rough (a pointer
+/// held with its tip at a slot's edge lands outside it), so the item says which slot and the
+/// place only that the hover is the window's. A tooltip pushed in by the frame's edge doesn't say.
+pub fn hovered_worn_slot(frame: &Frame, window: &EquipWindow, name: &NameLines, slot: WornSlot) -> bool {
+    let unit = window.unit as f32;
+    if (name.unit - unit).abs() > 0.45
+        || name.bullet.x + 239.0 * unit >= frame.width() as f32
+        || tooltip::stat_lines(frame, name).last().is_some_and(|line| line.bottom() + 18.0 * unit >= frame.height() as f32)
+    {
+        return false;
+    }
+    window.near(slot, name.bullet.x + name.bullet.w / 2.0 - 18.0 * unit, name.bullet.center_y() - 40.0 * unit, WORN_REACH)
 }
 
 #[cfg(test)]
