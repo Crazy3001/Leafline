@@ -5,7 +5,7 @@
 <script lang="ts">
   // The Tools list: everything that isn't a tab, as a grid of named tiles, and the window's own
   // controls under it, with the light/dark switch. Search finds the same tools by name.
-  import { Bug, Camera, EyeOff, Minimize2, MonitorUp, Moon, Settings, Sun } from "@lucide/svelte";
+  import { Bug, Camera, EyeOff, Minimize2, Moon, Sun } from "@lucide/svelte";
 
   import { can } from "$lib/platform";
   import { changeSettings, hotkey } from "$lib/settings.svelte";
@@ -26,12 +26,10 @@
   } = $props();
 
   const WINDOW = $derived([
-    { id: "desk" as const, title: "Desk view", icon: MonitorUp, key: "" },
     { id: "compact" as const, title: "Compact", icon: Minimize2, key: hotkey("ToggleCompact") },
     // The website can't save a picture by itself; This misread downloads one with what was read.
     ...(canSaveFrame && can.liveReading ? [{ id: "frame" as const, title: "Save frame", icon: Camera, key: hotkey("SaveFrame") }] : []),
     ...(canSaveFrame ? [{ id: "misread" as const, title: "This misread", icon: Bug, key: "" }] : []),
-    { id: "settings" as const, title: "Settings", icon: Settings, key: "" },
     { id: "hide" as const, title: "Hide", icon: EyeOff, key: hotkey("ToggleOverlay") },
   ]);
   const flip = $derived(lightSwitch());
