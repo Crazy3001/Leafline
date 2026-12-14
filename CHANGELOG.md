@@ -3,6 +3,18 @@
 What changed in each release of Leafline. Leafline is a work in progress: if something reads
 wrong for you, [report it](https://github.com/Crazy3001/Leafline/issues/new?template=bug_report.yml).
 
+## 0.6.1 (2026-12-14)
+
+- **Each session shows its drops and where you trained.** Pick a session in the Training log to see
+  what you picked up and a heat map of where your time went, with a picker when it covered several
+  maps and its busiest spots.
+- **Pinned windows and item cards in the new look**, with clearer layouts.
+- **Account sign-in where you look for it.** The overlay's Tools list starts with an Account card,
+  and Settings → Records has an Account backup row; both open sign-in and the passphrase.
+- **Desk view and Settings buttons** sit in the overlay's top row.
+- **A calmer route card**: no longer solid orange, just an accent edge and arrow.
+- **The Leafline leaf** is now the program's icon (window, taskbar, tray and installer).
+
 ## 0.6.0 (2026-12-13)
 
 - **Updates install themselves.** Leafline looks for a new version at startup and every few hours

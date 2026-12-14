@@ -2029,7 +2029,7 @@ dependencies = [
 
 [[package]]
 name = "leafline"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "image",
  "leafline-core",
@@ -2050,7 +2050,7 @@ dependencies = [
 
 [[package]]
 name = "leafline-capture"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "console_error_panic_hook",
  "image",
@@ -2067,7 +2067,7 @@ dependencies = [
 
 [[package]]
 name = "leafline-core"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "base64 0.22.1",
  "image",
@@ -2087,7 +2087,7 @@ dependencies = [
 
 [[package]]
 name = "leafline-web"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "base64 0.22.1",
  "console_error_panic_hook",
