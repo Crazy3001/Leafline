@@ -2,7 +2,7 @@
   // One panel pinned into a small window of its own. It stays on screen while the overlay is
   // hidden and sizes itself to what it shows, until the player resizes it by hand.
   import { tip } from "$lib/tip.svelte";
-  import { AppWindow, Minimize2, PinOff } from "@lucide/svelte";
+  import { AppWindow, Lock, Minimize2, PinOff } from "@lucide/svelte";
   import { onMount, tick, untrack } from "svelte";
 
   import { page } from "$app/state";
@@ -16,6 +16,8 @@
   import { display, watchSettings } from "$lib/settings.svelte";
   import type { PinId } from "$lib/types";
   import { followTrip } from "$lib/wayfinder.svelte";
+  import { place, regionHue, watchRegion } from "$lib/region.svelte";
+  import IconButton from "$lib/ui/IconButton.svelte";
 
   const panel = $derived<PinId>(pinId(page.params.panel) ?? "character");
   /** Taller than this, the panel scrolls instead of growing. */
@@ -25,6 +27,10 @@
   const followsHeight = $derived(panel === "route");
   const info = $derived(pinInfo(panel));
   const Icon = $derived(info.icon);
+  /** The region you're in, washed behind the header as in the overlay's player bar. */
+  const hue = $derived(regionHue(place.region));
+  /** Whether the figures below follow the game right now, as a dot in the header. */
+  const reading = $derived(live.liveStatus.state === "reading");
 
   let frame = $state<HTMLElement>();
   let body = $state<HTMLElement>();
@@ -98,6 +104,7 @@
   onMount(() => {
     watchLive();
     watchSettings();
+    watchRegion();
     if (panel === "route") followTrip();
     const resized = backend.onPinResized(([width, height]) => {
       keepSize({ width: width / display.scale, height: height / display.scale });
@@ -139,20 +146,32 @@
   style:opacity={display.opacity * (live.status.clickThrough ? 0.85 : 1)}
   bind:this={frame}
 >
-  <header data-tauri-drag-region>
-    <span class="title" data-tauri-drag-region><Icon size={12} />{info.title}</span>
-    <span class="actions">
-      {#if sized}
-        <button class="icon-btn xs action" use:tip={"Fit to contents"} onclick={fitToContent}><Minimize2 size={12} /></button>
+  <header class:washed={hue != null} style:--region-hue={hue} data-tauri-drag-region>
+    <span class="title" data-tauri-drag-region>
+      <span class="glyph" data-tauri-drag-region><Icon size={12} /></span>
+      <span data-tauri-drag-region>{info.title}</span>
+      {#if panel !== "route"}
+        <span
+          class="dot"
+          class:on={reading}
+          use:tip={reading ? "Following the game" : "Not reading the game: these are the last figures read"}
+          data-tauri-drag-region
+        ></span>
       {/if}
-      <button
-        class="icon-btn xs action"
-        use:tip={panel === "route" ? "Open the Map tab" : `Open the ${info.title} tab`}
-        onclick={() => backend.showPanel(panel)}
-        ><AppWindow size={12} /></button
-      >
-      <button class="icon-btn xs action" use:tip={"Unpin"} onclick={() => backend.unpinPanel(panel)}><PinOff size={12} /></button>
     </span>
+    {#if live.status.clickThrough}
+      <span class="lock" use:tip={"Locked: clicks go through to the game"}><Lock size={11} /></span>
+    {:else}
+      <span class="actions">
+        {#if sized}
+          <IconButton label="Fit to contents" size="sm" onclick={fitToContent}><Minimize2 size={13} /></IconButton>
+        {/if}
+        <IconButton label={panel === "route" ? "Open the Map tab" : `Open the ${info.title} tab`} size="sm" onclick={() => backend.showPanel(panel)}
+          ><AppWindow size={13} /></IconButton
+        >
+        <IconButton label="Unpin" size="sm" onclick={() => backend.unpinPanel(panel)}><PinOff size={13} /></IconButton>
+      </span>
+    {/if}
   </header>
   <div class="body" class:scrolls={capped} bind:this={body}>
     <div bind:this={content}>
@@ -172,13 +191,15 @@
     overflow: hidden;
   }
 
+  /* The window is one card: the header band on top, the panel under it. */
   .frame {
     display: flex;
     flex-direction: column;
     max-height: calc(100vh / var(--page-zoom, 1));
-    background: var(--bg);
+    background: var(--surface);
     border: var(--line-w) solid var(--window-line);
-    border-radius: var(--radius);
+    border-radius: var(--radius-lg);
+    color: var(--text);
     overflow: hidden;
     transition: opacity 0.2s ease;
   }
@@ -192,45 +213,104 @@
   }
 
   header {
+    position: relative;
+    isolation: isolate;
     display: flex;
+    flex: none;
     align-items: center;
     justify-content: space-between;
-    height: 24px;
-    padding: 0 var(--space-1) 0 var(--space-3);
+    gap: var(--space-2);
+    height: 34px;
+    padding: 0 var(--space-1) 0 var(--space-2);
+    border-bottom: 1px solid var(--border);
+    background: var(--header-bg);
     user-select: none;
     cursor: grab;
+  }
+
+  /* The region you're in, as a soft glow from the top left, as in the overlay's player bar. */
+  header::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: radial-gradient(70% 220% at 0% 0%, hsl(var(--region-hue) 62% 52% / 0.24), transparent 75%);
+    opacity: 0;
+    transition: opacity 0.8s ease;
+    pointer-events: none;
+  }
+
+  header.washed::before {
+    opacity: 1;
   }
 
   .title {
     display: inline-flex;
     align-items: center;
-    gap: var(--space-1);
-    color: var(--muted);
-    font-size: var(--text-xs);
+    gap: var(--space-1-5);
+    min-width: 0;
+    color: var(--header-text, var(--text));
+    font-family: var(--font-display);
+    font-size: var(--text-md);
     font-weight: var(--weight-strong);
+  }
+
+  .glyph {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border-radius: var(--radius-sm);
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+    color: var(--accent-text);
+  }
+
+  .dot {
+    flex: none;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--faint);
+    opacity: 0.6;
+  }
+
+  .dot.on {
+    background: var(--good);
+    opacity: 1;
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--good) 22%, transparent);
   }
 
   .actions {
     display: inline-flex;
+    flex: none;
+    gap: 1px;
   }
 
-  .action {
-    opacity: 0;
-    transition: opacity 0.15s ease;
+  /* Quiet over the game; full strength once the pointer comes. */
+  .actions :global(.icon-btn) {
+    color: var(--header-faint, var(--faint));
+    opacity: 0.55;
+    transition:
+      opacity 0.15s ease,
+      color 0.15s ease;
   }
 
-  .frame:hover .action,
-  .action:focus-visible {
+  .frame:hover .actions :global(.icon-btn),
+  .actions :global(.icon-btn:focus-visible) {
     opacity: 1;
   }
 
-  .locked .action {
-    display: none;
+  .lock {
+    display: inline-grid;
+    place-items: center;
+    width: 28px;
+    color: var(--header-faint, var(--faint));
   }
 
   .body {
     min-height: 0;
-    padding: var(--space-0-5) var(--space-3) var(--space-2);
+    padding: var(--space-2) var(--space-3) var(--space-3);
     overflow-y: hidden;
   }
 

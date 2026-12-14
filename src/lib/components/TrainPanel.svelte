@@ -309,7 +309,14 @@
     <span class="state running"><span class="square" aria-hidden="true"></span>Tracking</span>
   {/if}
   {#if tracking && session}
-    <span class="tabular">{formatDuration(session.activeSeconds)} active of {formatDuration(session.elapsedSeconds)}</span>
+    <!-- A pinned window is narrow: the time played, with the whole in its tooltip. -->
+    {#if glance}
+      <span class="tabular" use:tip={`${formatDuration(session.activeSeconds)} active of ${formatDuration(session.elapsedSeconds)}`}
+        >{formatDuration(session.activeSeconds)}</span
+      >
+    {:else}
+      <span class="tabular">{formatDuration(session.activeSeconds)} active of {formatDuration(session.elapsedSeconds)}</span>
+    {/if}
   {/if}
 {/snippet}
 

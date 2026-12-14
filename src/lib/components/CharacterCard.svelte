@@ -137,10 +137,11 @@
     {#if children}{@render children(bare ? { mesos: sheetMesos, hint: lookHint ? LOOK_TIP : null } : undefined)}{/if}
   </section>{/if}
 {:else}
-<Card title="Character" {plain}>
-  {#snippet aside()}
-    {#if job.value}<span class:stale={job.at != null}>{job.value}</span>{/if}
-  {/snippet}
+{#snippet jobAside()}
+  {#if job.value}<span class:stale={job.at != null}>{job.value}</span>{/if}
+{/snippet}
+<!-- A pinned window has no card head, so the job sits under the name instead of on a row of its own. -->
+<Card title="Character" {plain} aside={plain ? undefined : jobAside}>
 
   <div class="identity">
     {#if look}<span class="portrait small" use:tip={`Look as of ${ago(look.readAt)}`}><LookPicture {look} size={48} crop="bust" /></span>{/if}
@@ -153,6 +154,7 @@
         {displayName ?? "Unknown character"}
         {#if seenAt != null}<span class="seen">last seen {ago(seenAt)}</span>{/if}
       </div>
+      {#if plain && job.value}<div class="job" class:stale={job.at != null}>{job.value}</div>{/if}
       {@render purse()}
       {#if lastMap}<div class="last-map">Last on <span class="stale">{lastMap}</span></div>{/if}
     </div>
@@ -191,6 +193,11 @@
 {/if}
 
 <style>
+  .job {
+    color: var(--muted);
+    font-size: var(--text-xs);
+  }
+
   .to-train {
     display: flex;
     align-items: center;

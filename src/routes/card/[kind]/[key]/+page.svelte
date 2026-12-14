@@ -2,7 +2,7 @@
   // A link card in a window of its own, to put anywhere on the screen. The header drags the
   // window. Links in the card open the next card here, with a back arrow. In the live card window
   // the pin keeps this card in a window that stays, so the next link opens a new one beside it.
-  import { ArrowLeft, Maximize2, Pin, X } from "@lucide/svelte";
+  import { ArrowLeft, Box, Map as MapIcon, Maximize2, Pin, ScrollText, Skull, Sparkles, UserRound, X } from "@lucide/svelte";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { onMount, setContext } from "svelte";
 
@@ -11,9 +11,11 @@
   import CardContent from "$lib/components/peek/CardContent.svelte";
   import { SECTION_SCOPE, cardWindow, openFull, peek, peekBack, type PeekKind, type PeekTarget } from "$lib/peek.svelte";
   import { display, watchSettings } from "$lib/settings.svelte";
-  import { tip } from "$lib/tip.svelte";
+  import Button from "$lib/ui/Button.svelte";
+  import IconButton from "$lib/ui/IconButton.svelte";
 
   const LABEL: Record<PeekKind, string> = { item: "Item", mob: "Monster", npc: "NPC", map: "Map", quest: "Quest", skill: "Skill" };
+  const ICON = { item: Box, mob: Skull, npc: UserRound, map: MapIcon, quest: ScrollText, skill: Sparkles } satisfies Record<PeekKind, unknown>;
   const TAB: Record<PeekKind, string> = { item: "Lookup", mob: "Lookup", npc: "Lookup", map: "Lookup", quest: "Quests", skill: "Lookup" };
 
   watchSettings();
@@ -37,11 +39,20 @@
   let live = $state(false);
   let body = $state<HTMLElement | null>(null);
 
+  /** This window, or null in the dev preview, where a card is a plain browser tab. */
+  function thisWindow() {
+    try {
+      return getCurrentWindow();
+    } catch {
+      return null;
+    }
+  }
+
   onMount(() => {
-    const win = getCurrentWindow();
+    const win = thisWindow();
     backend.cardIsLive().then((yes) => (live = yes));
     // The live window shows whichever card a link asks for next.
-    const stop = win.listen<string>("card-show", (e) => {
+    const stop = win?.listen<string>("card-show", (e) => {
       const next = parse(e.payload);
       if (next) peek.stack = [next];
     });
@@ -50,7 +61,7 @@
     };
     window.addEventListener("keydown", key);
     return () => {
-      stop.then((f) => f());
+      stop?.then((f) => f());
       window.removeEventListener("keydown", key);
     };
   });
@@ -63,9 +74,9 @@
   });
 
   function close() {
-    getCurrentWindow()
-      .close()
-      .catch(() => window.close());
+    const win = thisWindow();
+    if (win) win.close().catch(() => window.close());
+    else window.close();
   }
 
   /** Keeps this window where it is, like a pinned panel; the next link opens a new one. */
@@ -83,22 +94,27 @@
 
 <svelte:head><title>Leafline · {top ? LABEL[top.kind] : "Card"}</title></svelte:head>
 
-<div class="frame" class:pinned={!live} style:opacity={display.opacity}>
+<div class="frame ref-{top?.kind ?? 'item'}" class:pinned={!live} style:opacity={display.opacity}>
   <header data-tauri-drag-region>
     {#if peek.stack.length > 1}
-      <button class="icon" aria-label="Back" use:tip={"Back"} onclick={peekBack}><ArrowLeft size={14} /></button>
+      <IconButton label="Back" size="sm" onclick={peekBack}><ArrowLeft size={14} /></IconButton>
     {/if}
-    {#if top}<span class="kind ref-{top.kind}" data-tauri-drag-region>{LABEL[top.kind]}</span>{/if}
+    {#if top}
+      {@const Icon = ICON[top.kind]}
+      <span class="kind" data-tauri-drag-region>
+        <span class="glyph" data-tauri-drag-region><Icon size={12} /></span>{LABEL[top.kind]}
+      </span>
+    {/if}
     <span class="spacer" data-tauri-drag-region></span>
     {#if top}
-      <button class="full" use:tip={`In the ${TAB[top.kind]} tab`} onclick={full}><Maximize2 size={12} />Full view</button>
+      <Button variant="ghost" size="sm" title={`In the ${TAB[top.kind]} tab`} onclick={full}><Maximize2 size={12} />Full view</Button>
     {/if}
     {#if live}
-      <button class="icon" aria-label="Pin this card" use:tip={"Pin: keep this card, and open the next one beside it"} onclick={pin}
-        ><Pin size={13} /></button
-      >
+      <IconButton label="Pin this card" title="Pin: keep this card, and open the next one beside it" size="sm" onclick={pin}><Pin size={13} /></IconButton>
+    {:else}
+      <span class="kept" title="Pinned: the next card opens beside it"><Pin size={12} /></span>
     {/if}
-    <button class="icon" aria-label="Close" use:tip={"Close (Esc)"} onclick={close}><X size={14} /></button>
+    <IconButton label="Close" title="Close (Esc)" size="sm" onclick={close}><X size={14} /></IconButton>
   </header>
   <div class="body" data-peek bind:this={body}>
     {#if top}
@@ -120,31 +136,51 @@
     flex-direction: column;
     height: calc(100vh / var(--page-zoom, 1));
     overflow: hidden;
-    border: 1px solid var(--border-strong);
+    border: var(--line-w, 1px) solid var(--window-line, var(--border-strong));
     border-radius: var(--radius-lg);
-    background: var(--surface-raised);
+    background: var(--surface);
+    color: var(--text);
   }
 
-  /* A pinned card keeps a gold edge, as in the overlay. */
+  .frame.ref-quest {
+    --ref: var(--accent);
+  }
+
+  /* A pinned card keeps an edge in its kind's colour, as it stays on screen. */
   .frame.pinned {
-    border-color: color-mix(in srgb, var(--accent) 45%, var(--border-strong));
+    border-color: color-mix(in srgb, var(--ref) 55%, var(--border-strong));
   }
 
   header {
+    position: relative;
+    isolation: isolate;
     display: flex;
     flex: none;
     align-items: center;
-    gap: var(--space-1-5);
-    min-height: 36px;
-    padding: var(--space-1) var(--space-1-5) var(--space-1) var(--space-3);
+    gap: var(--space-1);
+    height: 38px;
+    padding: 0 var(--space-1) 0 var(--space-2);
     border-bottom: 1px solid var(--border);
-    background: var(--surface-2);
+    background: var(--header-bg, var(--surface-2));
     cursor: grab;
     user-select: none;
   }
 
+  /* The kind's colour washed in from the left, as the region is in a pinned panel. */
+  header::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: radial-gradient(70% 220% at 0% 0%, color-mix(in srgb, var(--ref) 22%, transparent), transparent 75%);
+    pointer-events: none;
+  }
+
   .kind {
-    color: var(--ref, var(--accent));
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1-5);
+    color: var(--ref);
     font-family: var(--font-display);
     font-size: var(--text-xs);
     font-weight: var(--weight-strong);
@@ -152,8 +188,13 @@
     text-transform: uppercase;
   }
 
-  .ref-quest {
-    --ref: var(--accent);
+  .glyph {
+    display: inline-grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border-radius: var(--radius-sm);
+    background: color-mix(in srgb, var(--ref) 16%, transparent);
   }
 
   .spacer {
@@ -161,33 +202,11 @@
     align-self: stretch;
   }
 
-  .icon,
-  .full {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-1);
-    height: 26px;
-    border: 0;
-    border-radius: var(--radius-sm);
-    background: transparent;
-    color: var(--muted);
-    cursor: pointer;
-  }
-
-  .icon {
-    justify-content: center;
-    width: 26px;
-  }
-
-  .full {
-    padding: 0 var(--space-2);
-    font-size: var(--text-xs);
-  }
-
-  .icon:hover,
-  .full:hover {
-    background: var(--surface-3);
-    color: var(--text);
+  .kept {
+    display: inline-grid;
+    place-items: center;
+    width: 28px;
+    color: var(--ref);
   }
 
   .body {
