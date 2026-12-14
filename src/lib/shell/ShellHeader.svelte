@@ -4,8 +4,9 @@
   // the level comes. On tabs that don't show the session, that line gives the two rates in place
   // of the exact EXP, so they're always in view. The name opens the list of characters, to pick
   // whose numbers the tabs show. The whole header drags the window.
-  import { can } from "$lib/platform";
-  import { ChevronDown, LayoutGrid, Lock, LockOpen, Pin, PinOff, Search } from "@lucide/svelte";
+  import { can, isWeb } from "$lib/platform";
+  import { ChevronDown, LayoutGrid, Lock, LockOpen, MonitorUp, Pin, PinOff, Search, Settings } from "@lucide/svelte";
+  import { backend } from "$lib/api";
 
   import Logo from "$lib/components/Logo.svelte";
   import { characters, switched, watchSwitches } from "$lib/characters.svelte";
@@ -142,9 +143,16 @@
       {#if can.clickThrough}<IconButton tone="header" label={locked ? "Unlock" : "Lock"} title={lockTitle} active={locked} onclick={onlock}>
         {#if locked}<Lock size={17} />{:else}<LockOpen size={17} />{/if}
       </IconButton>{/if}
-      <IconButton tone="header" label="Tools" title="Tools, and Leafline's windows and settings" active={tooling} onclick={ontools}>
+      <IconButton tone="header" label="Tools" title="Tools, and Leafline's other windows" active={tooling} onclick={ontools}>
         <LayoutGrid size={17} />
       </IconButton>
+      <!-- The program's other windows, one click away. The website's phone view has neither. -->
+      {#if !isWeb}
+        <IconButton tone="header" label="Desk view" title="Desk view: every panel in one big window" onclick={() => void backend.showDesk()}>
+          <MonitorUp size={17} />
+        </IconButton>
+        <IconButton tone="header" label="Settings" onclick={() => void backend.showSettings()}><Settings size={17} /></IconButton>
+      {/if}
     </div>
   </div>
 
@@ -289,6 +297,15 @@
     color: var(--header-muted);
     font-size: var(--text-md);
     white-space: nowrap;
+  }
+  /* A narrow window shortens the job name, never runs it under the buttons. */
+  .under > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .under > button {
+    flex: none;
   }
 
   /* Live reading's state, and the switch for it. */
