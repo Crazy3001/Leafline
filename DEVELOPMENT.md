@@ -41,7 +41,7 @@ Frames are pictures of the game: keep the folder outside OneDrive and never comm
 
 ## Testing the readers
 
-Put screenshots in `test-screenshots/`. It's git-ignored: game screenshots are Nexon's images and must never be committed or shipped. Then:
+Put screenshots in `test-screenshots/`. It's git-ignored: game screenshots are Nexon's images and must never be committed or shipped. (The README pictures in `.github/screenshots/` are the one exception: made-up records, with other players' names and chat blurred.) Then:
 
 ```bash
 cd src-tauri

@@ -2,7 +2,11 @@
 
 **A free, read-only companion for MapleStory Classic World that tells you what to do next.** It sits beside the game, follows your quests and gives directions one step at a time, checks items, keeps your build plan on track, and measures your EXP and meso rates, all from what the game already shows on screen.
 
-[**Download the latest release**](https://github.com/Crazy3001/Leafline/releases/latest) · Windows 10 and 11 · [FAQ](#faq) · [Known limitations](#known-limitations) · [Changelog](CHANGELOG.md) · [Code signing policy](#code-signing-policy)
+<p>
+<a href="https://github.com/Crazy3001/Leafline/releases/latest"><b>⬇ Download for Windows</b></a> &nbsp;·&nbsp;
+<a href="https://crazy3001.github.io/Leafline/"><b>🌐 Open the website</b></a> &nbsp;·&nbsp;
+<a href="#faq">FAQ</a> · <a href="#known-limitations">Known limitations</a> · <a href="CHANGELOG.md">Changelog</a> · <a href="#code-signing-policy">Code signing policy</a>
+</p>
 
 > [!WARNING]
 > **Leafline is unofficial, and you use it at your own risk.** Nexon says it has zero tolerance for third-party tools and bans for them permanently, and it has never said whether a read-only overlay counts. [More on the risk](#is-it-allowed-can-i-get-banned)
@@ -10,65 +14,197 @@
 > [!NOTE]
 > **Leafline is a work in progress.** This is an early version: some readings still slip, and plenty is still to come. It will keep growing and getting better with the community's help, so every bug report, misread picture and idea makes a difference. [How to help](#how-to-help)
 
-<!-- Screenshots: Leafline-only pictures live in .github/screenshots. Pictures that show the game
-     are GitHub attachments, never files in the repo. -->
-
 ![Leafline's overlay beside the game: the Quests tab with each step's directions, and a pinned Route showing the next portal to take](https://github.com/user-attachments/assets/c67687d5-de72-4b6e-bbae-68838a2d9dd5)
 
-## What it does
+## At a glance
 
-### Training
-- **EXP and meso rates as you play:** EXP gained, EXP/hour from your second kill, kills per hour, time to level with a likely range, mesos/hour (after potions, counted from your quick slots once you set their cost), the loot you pick up with what it's worth, solo and party apart, overall, per map and over the last five minutes, with a trend graph.
-- **Readings are checked, not trusted:** EXP points and percent have to agree, a level-up has to show twice, and big meso jumps need several readings. Time in town, deaths, quest rewards and shop trades are kept out of the rates.
-- **Sessions save themselves** as you go, with a line for each map, level, party size and job, and carry on after a crash or restart. The **training log** compares sessions and maps, keeps your records per map, and lists the drops you logged. Export it all to CSV. Each character keeps its own numbers.
-- **Where to train:** the Train tab ranks maps by a forecast worked out from your character's stats, gear and buffs and from how you really play, with a likely range and plain reasons for each. A check shows how close the estimates have been. Bookmark the spots you like, and set a level goal.
-- **Share card:** turn a session into a picture to post anywhere. Leafline draws it from scratch (no game art), leaves your character's name off unless you add it, and never posts anything itself.
+- **Free, with no ads and no account needed.** Open source under the MIT licence.
+- **Read-only.** It only looks at the game window, the way OBS or Discord capture it. It never touches the game's memory, files or network, and never presses a key or clicks for you. [What it never does](#what-it-never-does)
+- **Private.** Screenshots, chat, your character's name and your records stay on your computer. [Privacy](#privacy)
+- **Everything in one place:** your EXP and meso rates, where to train, quests with directions, item checks, sell-or-keep, a build planner, routes to any map, and lookups for every item, monster, map, NPC, quest and skill.
 
-![The desk view with the Train panel and the training log: a session's EXP and mesos per hour, its rate over time, each map, and the drops logged](.github/screenshots/desk-log.png)
+## Program or website?
 
-### Items
-- **Item check:** rest the mouse on an item in game, or hover it and press your hotkey. Leafline reads the tooltip and shows its stats with the base and bonus, its requirements, whether it's clean or scrolled (and how many scrolls failed), and whether your build can wear it.
-- **Where to get it:** every monster players have seen drop it, each with the maps it lives on and a route there, the NPC shops that sell it, the quests that give it, and the recipe that crafts it.
-- **Sell or keep:** open an inventory tab and hold it still, or press your hotkey. Leafline names each item by its picture, says which to keep (a quest you're doing needs it, crafting uses it, your build will wear it, you're tracking it, or it's a supply or scroll), which to check first (gear, items another quest asks for, unknown prices) and which to sell, and what the slots read fetch from an NPC. On the website, scrolling through a tab joins what it reads into one bag.
-- **Tracked items:** star an item to keep it listed with who drops it, the best map to hunt it and a shop when one sells it.
-- **Drop log:** log an item as a drop from a monster on your map, and send it on to MeowDB's community drop lists with one click if you like. You can also share your map pickup counts anonymously (opt-in) to build Leafline's own community drop lists and training rates, shown on each monster and map.
-- **Your own notes** on any item, kept on your PC.
+Leafline comes two ways. They are the same Leafline, built from the same code, and your records file opens in either.
 
-![Item check: an item hovered in game and Leafline's reading of it, with its stats, requirements, upgrade slots and whether the build can use it](https://github.com/user-attachments/assets/42d09ee0-da2e-4b64-9b6a-22e009952e03)
+| | **Program** (Windows) | **Website** (browser) |
+|---|---|---|
+| **Get it** | [Download the installer](https://github.com/Crazy3001/Leafline/releases/latest) | Open [crazy3001.github.io/Leafline](https://crazy3001.github.io/Leafline/), nothing to install |
+| **Runs on** | Windows 10 and 11 (64-bit) | Windows, Mac and Linux in a current browser; phones for look-ups and planning |
+| **Reading your game** | Starts by itself when the game is open | Share the game window each visit (Chrome or Edge; in Firefox, the screen the game is on) |
+| **Over the game** | A small overlay window on top of the game, a compact HUD strip, cards pinned into their own windows, and a lock so clicks pass through | **Pop out** opens the tabs in a small window of their own to keep beside the game |
+| **Hotkeys** | Work while the game is in front: read an item, show or hide the overlay, lock it | None; rest the mouse on an item instead |
+| **Your records** | Kept in `%APPDATA%\app.leafline.overlay`, with a daily backup of the last 7 days | Kept in that browser on that computer; save a records file now and then, since a browser can clear a site's storage |
+| **Updates** | A note pops up when a new version is out, and **Update** installs it | Always the latest version |
+| **Best for** | Playing with Leafline open every session | Trying Leafline out, a Mac or Linux PC, and looking things up from a phone |
 
-### Getting around
-- **The map you're on:** its monsters, exits, NPCs, quests, shops and drops, plus your rates there and your own notes, with a picture of the map you can zoom that shows where each portal, NPC and spawn point is.
-- **Go here:** pick a map, NPC, monster or quest target, and a small bar shows the next step (which portal, taxi or return scroll) and moves on as you travel. Routes take the quickest walk, and the bar can list every step. On the desk, a compass at the top shows a picture of the map you're on with its portals, the next one ringed.
-- **Lookup:** search every item, monster, map, NPC, skill and crafting recipe, with filters. Any coloured name in Leafline opens a small card about it.
+Both carry the same ban risk, both keep your records on your own computer, and both can back up your records to your Leafline account, sealed with a passphrase only you know.
 
-### Quests
-- **Quest Helper, read live:** your tracked quests with their counters and rewards. Open one for its steps, directions to each monster, and who takes it in.
-- **Quest log, read from the Quest window** while you have it open: which quests you've done, which are in progress with their counts, and which you can take, kept for each character. The quests to take at your level leave out what you've done, and quests ready to hand in say who takes them.
-- **Every quest in one list**, region by region, with where each stands for you and questlines folded into one row that shows how far along you are. Search by name, NPC, monster or region; a quest opens beside the list with its steps and the rest of its line.
+**Not sure?** Open the website first. If you like it and play on Windows, install the program and open your records file there.
 
-![The desk view with Quests, Map and Lookup: each quest's steps with directions, the map's exits and NPCs, and where a monster lives and what it drops](.github/screenshots/desk-questing.png)
+## Contents
 
-### Your character
-- **Me tab:** level, job, HP, MP, EXP and mesos at a glance, with what your build plan says to do at this level.
-- **Remembers each character:** every character Leafline has read is in the character picker. With the game closed, or for another character you pick, it shows what it last read of them (level, job, EXP, mesos, last map, stats, quest log and each bag tab, each with its own age), faded and dated, until it reads the game again. Once it reads the name on screen, it switches to that character by itself.
-- **Stats and buffs:** every number your Character Stat window shows, read from the game, and switches for the buffs you have running, counted in the stats and the training estimates.
-- **Build planner:** a job and a list of goals in order ("this skill to 20, DEX to 25, the rest into LUK"), laid out level by level. It warns when a goal comes too late or SP would be lost at a job advancement. Ready-made plans for each 2nd job, each following one credited guide.
-- **Follows your real character:** open your Stat or Skill window in game and the plan picks up from where you really are.
-- **Gear:** what you're wearing, the best you can wear now, and a piece for every level tier after it, ranked by the stats your plan raises.
-- **Job advancement checklist:** who to see and where, with a route, when an advancement comes up.
+- [The guide](#the-guide): [Now](#now) · [Train](#train) · [Quests](#quests) · [Me](#me) · [Inventory](#inventory) · [Look up](#look-up) · [Tools](#tools) · [My layout](#my-layout) · [The overlay](#the-overlay) · [Settings](#settings)
+- [What it never does](#what-it-never-does) · [Privacy](#privacy)
+- [Install](#install) · [Getting started](#getting-started) · [Recommended game settings](#recommended-game-settings) · [Hotkey tips](#hotkey-tips)
+- [FAQ](#faq) · [How to help](#how-to-help) · [Known limitations](#known-limitations) · [Data and credits](#data-and-credits)
 
-![The desk view with the build planner and the Character panel: skill goals in order, the plan level by level, and gear to wear now and next](.github/screenshots/desk-planner.png)
+---
 
-### Fits around the game
-- **A small overlay** over the game with five tabs (Now, Quests, Map, Train and Me), one search box for everything, and a Tools list for the rest. Shrink it to a **compact HUD**, one strip with your level, EXP bar, rates and time to level. Lock it so clicks pass through.
-- **Four looks:** Ember Dark, Ember Light, Sprout Light and Sprout Dark.
-- **Pin** any tab into its own small window, including Now (your session and quests) and a Route pin for Go here.
-- **Desk view** for a big window or a second screen: a sidebar of views (Now, Quests, Map, Train, Me, Look up, the training log, the build planner and the tools), each laid out across the width, or **My layout**, boards of cards you pick and arrange yourself.
-- **Hotkeys** that work while the game is in front, without sending the game any input. Setup tests each key with the game in front.
-- **Countdown timers** for anything you want to keep time on.
-- **What Leafline sees:** when each part of the game was last read (status bar, level, EXP, name, map, mesos, Quest Helper, Pickup Log, item cards, and the Stat, Skill, inventory and Quest windows), or why not: not seen yet, HDR, UI size, a black or frozen picture. A reading check in setup and Settings ticks off what reads with the game in front, and readings left out as doubtful are listed with why. It all stays on your PC.
+# The guide
 
-![The overlay with Train, Lookup, Route, Quests, Character and Map each pinned into its own small window around the game](https://github.com/user-attachments/assets/b8d5ae3a-1122-4ef2-a91c-9f3864ad642c)
+The pictures follow **Boltfinch**, a Lv 34 Crossbowman training in the Swamp of Despair, on the website's desk view. The program shows the same pages.
+
+Across the top of every page:
+- **Reading live** says Leafline is reading your game now.
+- **Seeing 5 of 5** shows how many parts of the game it can see now. Click it to see when each was last read, or why it wasn't.
+- **The header** holds your character, EXP, EXP and mesos an hour, time to the next level, and the session clock.
+
+## Now
+
+Your home page, with everything for this moment in play:
+- **Next up:** quests ready to hand in, AP to spend and where to hunt.
+- **Tracked quests:** the quests you follow, with what is left.
+- **Session trend:** your EXP or mesos an hour through the session.
+- **Current map:** your note on it, its exits, a picture with every portal and spawn point, and its monsters with their level, HP and EXP.
+
+A new player sees a **Get started** checklist here too, which ticks itself off as Leafline reads the game.
+
+![Now: the header with Boltfinch at Lv 34, Next up, Tracked quests, the session trend and the current map](.github/screenshots/now.png)
+![Now, further down: the map's portals, its monsters, and today's play](.github/screenshots/now2.png)
+
+## Train
+
+Train has three parts: this session, where to train, and the training log.
+
+**This session** times your play from the first EXP you gain. It shows:
+- EXP and mesos an hour, live, with the trend through the session.
+- This map against your best on it.
+- How long the next level will take.
+- Each map you trained on and what you earned there.
+
+Time in town, deaths, quest rewards and shop trades are kept out of the rates. A session saves itself as you go.
+
+![Train, this session: the session trend, this map against your best, and time to the next level](.github/screenshots/train.png)
+
+**Where to train** ranks maps for your level:
+- Each map shows how far it is, the monsters there and the EXP an hour you can expect.
+- Maps you have played show your own rate. The rest are estimated from your stats, gear and buffs, and from how you really play.
+- **Go** plans a route there, and you can save the spots you like.
+
+![Where to train: maps ranked for Lv 34, with distance and EXP an hour](.github/screenshots/train-where.png)
+
+The **Training log** keeps every session:
+- Totals, EXP per day, and your best maps.
+- Recent sessions, and how long each level took.
+- Each session's drops, and where on the map the time went.
+- Export to CSV.
+
+Sessions under 10 minutes are never listed or ranked.
+
+![Training log: 30 days of totals, EXP per day and best maps](.github/screenshots/train-log.png)
+![Training log: recent sessions and time at each level](.github/screenshots/train-log2.png)
+
+## Quests
+
+**On now** shows the quests you follow, and the ones under way in your Quest window. Each one lists:
+- What to collect, and which monster drops it on which map.
+- Who takes it in, and the rewards.
+
+**Go** plans the route to a monster or NPC. **All quests** lists every quest region by region, with questlines folded into one row and what is open to you at your level.
+
+Leafline reads the Quest Helper as you play. Open your Quest window in game and it reads that too: what you've done, what's under way, and what you can take.
+
+![Quests, On now: a followed quest with what to collect, who drops it and where, and the quests under way](.github/screenshots/quests.png)
+
+## Me
+
+Everything about your character:
+- **Level up:** what your build plan says to spend at this level and the next few, and the new gear each level opens up.
+- **Stats:** every number your Character Stat window shows, read from the game.
+- **Buffs:** switch on the buffs you have running, and they count in your stats and the training estimates.
+- **Gear:** what you wear slot by slot, with the upgrades your plan aims for next.
+- **Skills:** the points your plan puts in each skill, against what you've spent.
+
+Open your Character Stat and Skill windows in game, and the plan picks up from where you really are.
+
+![Me: the plan for the next levels, the stats read from the game, buffs and gear](.github/screenshots/me.png)
+![Me: skills against the plan](.github/screenshots/me2.png)
+
+The **Build planner** lays a job out level by level: skills, stats and gear, as a list of goals in order ("Crossbow Mastery to 20, DEX to the rest"). It warns when a goal comes too late or SP would be lost at a job advancement. Start from:
+- a ready-made plan for each 2nd job, each following one credited guide (marked untested),
+- a blank plan, or
+- a share code from another player.
+
+![Build planner: the Crossbowman plan, skills by job, and its warnings](.github/screenshots/planner.png)
+
+## Inventory
+
+Each bag tab you open in game is read and kept, item by item. **Sell or keep** sorts it:
+- **Keep:** items a quest you're doing needs, crafting materials, gear your build will wear, items you track, supplies and scrolls.
+- **Check first:** gear and items you may want to look at before selling.
+- **Sell:** the rest, with what an NPC pays.
+
+Lock an item so it is never put up for selling. **Worn** shows what you have on.
+
+![Inventory, Etc bag: the items read, and Sell or keep with NPC prices](.github/screenshots/inventory-etc.png)
+
+## Look up
+
+Search every item, monster, map, NPC, quest, skill and crafting recipe. Any coloured name in Leafline opens a small card about it.
+- **Monsters:** stats, EXP, what they drop, and the maps they live on.
+- **Maps:** a picture with the portals and spawn points, the monsters, NPCs and exits, and your rates there.
+- **Items:** stats, who can wear it, the NPC price, which monsters drop it, the shops that sell it and the quests that give it.
+
+The landing page lists the monsters on your map and those near your level. Rest the mouse on an item in game, and its card opens here.
+
+![Look up: a monster, with its stats, drops and the maps it lives on](.github/screenshots/lookup-monster.png)
+![Look up: an item, with its stats and where to get it](.github/screenshots/lookup-item.png)
+
+## Tools
+
+Everything else, grouped:
+- **Right now:** timers for a buff, a boss or a quest you can take again, and potion costs.
+- **Plan:** the route planner, the build planner and the gear finder.
+- **Items:** tracked items, every crafting recipe, and the drop log.
+- **Calculators:** scroll odds, Your fight and craft levelling. They use community formulas, hedged, and every number in them can be changed.
+
+The **route planner** (Go here) gives the next step to any map or NPC (which portal, taxi or return scroll) and moves on as you travel. **Your fight** shows how many attacks a monster takes, how often you hit, and how long a kill takes, from your own stats.
+
+![Tools: everything grouped](.github/screenshots/tools.png)
+![Route planner: the steps from the Swamp of Despair to a chosen map](.github/screenshots/tools-route.png)
+![Scroll odds: the chance of each result across a run of scrolls](.github/screenshots/tools-scroll.png)
+![Your fight: hits to kill and EXP an hour against a monster, from Boltfinch's stats](.github/screenshots/tools-fight.png)
+
+## My layout
+
+Build your own page: put the cards you want on a board, in the order you like.
+
+![My layout: a board of chosen cards](.github/screenshots/layout.png)
+
+## The overlay
+
+In the program, a small overlay sits over the game:
+
+![The program over the game in Henesys: the overlay on the left on its Train tab, and pinned Train and Quests windows on the right, all at 85% opacity so the game shows through](.github/screenshots/game-overlay.png)
+
+- Five tabs: Now, Quests, Map, Train and Me, with one search box for everything.
+- Shrink it to a **compact HUD**, a single strip with your level, EXP bar, rates and time to level.
+- **Pin** any tab or card into its own small window.
+- **Lock** it so clicks pass through to the game.
+- Set how see-through it is, so the game shows behind it.
+
+On the website, **Pop out** opens the same tabs in a small window of their own, and on a phone the website uses this layout too.
+
+![The overlay layout on its own: the map strip, Boltfinch's build for this level, and the Now, Quests, Map, Train and Me tabs](.github/screenshots/ov-sheet.png)
+
+## Settings
+
+Choose what Leafline reads, your hotkeys and look, game pictures and data, your records file and account backup, and what is shared. **What Leafline sees** shows when each part of the game was last read, or why not.
+
+![Settings](.github/screenshots/settings.png)
+
+---
 
 ## What it never does
 
@@ -91,21 +227,7 @@ Screenshots, chat, your character's name and your records never leave your PC. L
 
 Your sessions, notes, drop log, builds and settings stay in `%APPDATA%\app.leafline.overlay`, with a daily backup of the last 7 days. **Settings → Data → Backups** lists them with what each holds beside your records now, and restores one, keeping your current records aside first so a restore can be undone. **Settings → Data** also opens the folder.
 
-## Website
-
-Leafline also runs in a browser at **[crazy3001.github.io/Leafline](https://crazy3001.github.io/Leafline/)**, with nothing to install, on Windows, Mac, Linux and phones. It is the same Leafline, built from the same code:
-
-- look up items, monsters, maps, NPCs, quests and skills, with who drops what and where to find it
-- Go here routes to any map or NPC you pick
-- where to train, with the assumptions you set
-- the build planner, scroll odds, Your fight and craft levelling
-- the drop log, timers and the training log
-- the four looks, a desk layout on a computer and the overlay's tabs on a phone
-- on a computer, in Chrome or Edge share the game window, or in Firefox the screen the game is on (Firefox can't film a game's window), and it reads your level, EXP, mesos, map, Quest Helper and loot as you play and tracks the session, the way the program does. Rest the mouse on an item for its card, and open your Stat, Skill, inventory or Quest window to have it read
-
-A **Get started** checklist on the website ticks itself off as Leafline reads your game, and every part read from the screen shows whether it is being read now and when it was last read.
-
-**It reads only a window you share,** in the browser, and the picture never leaves your computer. It carries the same ban risk as the program. Your records stay in that browser on that computer and are never sent anywhere. A browser can clear a site's storage, so save them with **Save records file** in the sidebar (or **Settings → Data → Records file**) now and then; the same file opens in the program or another browser. One tab at a time can use your records.
+On the website, **it reads only a window you share,** in the browser, and the picture never leaves your computer. Your records stay in that browser on that computer and are never sent anywhere. A browser can clear a site's storage, so save them with **Save records file** in the sidebar (or **Settings → Data → Records file**) now and then; the same file opens in the program or another browser. One tab at a time can use your records.
 
 ## Install
 
@@ -130,6 +252,8 @@ Setup walks you through six short steps while the community data downloads:
 6. **Views:** the overlay, the desk view, or both.
 
 Then play. Leafline finds the game window by itself and starts reading. Closing a window hides it; Leafline keeps running in the tray until you choose **Quit**. Run setup again any time from **Settings → About**.
+
+**On the website,** press **Share** at the top, pick the game window, and the **Get started** checklist on Now ticks itself off as Leafline reads it.
 
 ### Recommended game settings
 
@@ -159,7 +283,7 @@ The installer isn't code-signed, and SmartScreen warns about unsigned programs i
 Yes. Leafline is built with Claude, Anthropic's AI coding assistant. I decide what it does, test it in game and send back what goes wrong; Claude writes the code. All of it is open source here, so anyone can read exactly what it does and how.
 
 ### Does it work on Mac or Linux?
-The [website](#website) runs in any current browser. The program is Windows only for now.
+The [website](#program-or-website) runs in any current browser. The program is Windows only for now.
 
 ### Does it need the game's files, or log in to anything?
 No. It only looks at the game window. It has no login and never asks for your Nexon account.
