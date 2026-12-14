@@ -23,6 +23,7 @@
   import { mapData, watchMapData } from "$lib/mapdata.svelte";
   import { gives, standardStat } from "$lib/items.svelte";
   import { openPlanner } from "$lib/nav.svelte";
+  import { shownCharacter } from "$lib/profile.svelte";
   import { display, keyHint } from "$lib/settings.svelte";
   import type { BuildCatalog, BuildPlan, Fit, GearItem, GearPiece, ItemRecord, LevelStep, Outfit } from "$lib/types";
   import Segmented from "$lib/ui/Segmented.svelte";
@@ -85,7 +86,8 @@
   const statsKnown = $derived(plan?.build.start.stats != null);
   /** What gear added to each stat when the window was last read. */
   const gearBonus = $derived(plan?.build.start.gearBonus ?? null);
-  const at = $derived(level ?? plan?.build.start.level ?? 0);
+  // Nothing read now: the level last seen, as Train uses, not the plan's first level.
+  const at = $derived(level ?? shownCharacter().level.value ?? plan?.build.start.level ?? 0);
   const step = $derived(steps.findLast((s) => s.level <= at) ?? steps[0] ?? null);
   const hasWork = (s: LevelStep) => s.ap.length > 0 || s.sp.length > 0 || s.advance != null;
   const coming = $derived(steps.filter((s) => s.level > at && hasWork(s)).slice(0, COMING));
