@@ -53,6 +53,7 @@
   import type { Panel } from "$lib/types";
   import Sheet from "$lib/ui/Sheet.svelte";
   import AccountDialog from "$lib/components/desk/AccountDialog.svelte";
+  import UpdatePopup from "$lib/components/desk/UpdatePopup.svelte";
   import { startWayfinder } from "$lib/wayfinder.svelte";
 
   const TAB_KEY = "leafline.overlay.tab.v2";
@@ -352,6 +353,8 @@
         {/if}
       </div>
     {/if}
+
+    <UpdatePopup inline />
 
     <!-- The website's phone view has the desk's compass, one line under the header; the program
          keeps the fuller route bar over the game. -->
