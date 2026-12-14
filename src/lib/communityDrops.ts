@@ -4,7 +4,7 @@
 // Sharing must stay off until the player turns it on, and the Privacy page (Settings #privacy) must say
 // what it sends before it does. Reading the public totals sends nothing about the player.
 //
-// Privacy (CLAUDE.md hard rule): a shared session carries only item, map, count, kills, session
+// Privacy rule: a shared session carries only item, map, count, kills, session
 // length and client version, anonymous or signed in. Never the character name, chat or pictures.
 //
 // Map names: the loot tally keys maps by "street : name" (MapLoot.map). Resolve each to its numeric
