@@ -1,6 +1,6 @@
 # Leafline
 
-**A free, read-only companion for MapleStory Classic World that tells you what to do next.** It sits beside the game, follows your quests and gives directions one step at a time, checks items, keeps your build plan on track, and measures your EXP and meso rates, all from what the game already shows on screen.
+**A free, read-only companion for MapleStory Classic World.** Leafline sits beside the game and reads what is already on screen to tell you what to do next: where your quest leads, one step at a time, whether an item is worth keeping, how your build is coming along, and how fast you are earning EXP and mesos.
 
 <p>
 <a href="https://github.com/Crazy3001/Leafline/releases/latest"><b>⬇ Download for Windows</b></a> &nbsp;·&nbsp;
@@ -13,8 +13,6 @@
 
 > [!NOTE]
 > **Leafline is a work in progress.** This is an early version: some readings still slip, and plenty is still to come. It will keep growing and getting better with the community's help, so every bug report, misread picture and idea makes a difference. [How to help](#how-to-help)
-
-![Leafline's overlay beside the game: the Quests tab with each step's directions, and a pinned Route showing the next portal to take](https://github.com/user-attachments/assets/c67687d5-de72-4b6e-bbae-68838a2d9dd5)
 
 ## At a glance
 
