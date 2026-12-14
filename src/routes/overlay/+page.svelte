@@ -52,6 +52,7 @@
   import { watchTyping } from "$lib/typing";
   import type { Panel } from "$lib/types";
   import Sheet from "$lib/ui/Sheet.svelte";
+  import AccountDialog from "$lib/components/desk/AccountDialog.svelte";
   import { startWayfinder } from "$lib/wayfinder.svelte";
 
   const TAB_KEY = "leafline.overlay.tab.v2";
@@ -289,6 +290,7 @@
       liveError = String(e);
     }
   }
+  let accountOpen = $state(false);
   let misreadSaved = $state<string | null>(null);
   $effect(() => {
     if (!misreadSaved) return;
@@ -298,11 +300,10 @@
 
   function windowAction(action: WindowAction) {
     over = null;
-    if (action === "desk") void backend.showDesk();
+    if (action === "account") accountOpen = true;
     else if (action === "compact") void backend.setCompact(true);
     else if (action === "frame") void saveFrame();
     else if (action === "misread") void saveMisread();
-    else if (action === "settings") void backend.showSettings();
     else void backend.hideOverlay();
   }
 
@@ -311,6 +312,8 @@
 </script>
 
 <svelte:head><title>Leafline</title></svelte:head>
+
+{#if accountOpen}<AccountDialog onclose={() => (accountOpen = false)} />{/if}
 
 <div
   class="shell"
