@@ -2,7 +2,8 @@
   // Program only: a newer Leafline is out. Pops up in the desk's corner with Update, which
   // downloads the release's setup, checks it against the release's SHA-256, installs it with
   // nothing to click and starts Leafline again; or Not now, which puts it away until the next
-  // release. Settings keeps the same offer for later.
+  // release. Settings keeps the same offer for later. The overlay shows it too, in line under its
+  // header (`inline`), since many players never open the desk; Not now in one window puts both away.
   import { Download, ExternalLink, LoaderCircle, X } from "@lucide/svelte";
 
   import { backend } from "$lib/api";
@@ -11,6 +12,8 @@
 
   /** The release the player said Not now to, so it doesn't come back each start. */
   const DISMISSED_KEY = "leafline.updateDismissed";
+
+  let { inline = false }: { inline?: boolean } = $props();
 
   let update = $state<UpdateStatus>({ state: "off" });
   let dismissed = $state(typeof localStorage === "undefined" ? null : localStorage.getItem(DISMISSED_KEY));
@@ -33,6 +36,15 @@
       gone = true;
       off?.();
     };
+  });
+
+  // Not now in the other window (desk or overlay) puts this one away too.
+  $effect(() => {
+    const changed = (e: StorageEvent) => {
+      if (e.key === DISMISSED_KEY) dismissed = e.newValue;
+    };
+    window.addEventListener("storage", changed);
+    return () => window.removeEventListener("storage", changed);
   });
 
   const shown = $derived(
@@ -60,7 +72,7 @@
 </script>
 
 {#if shown}
-  <div class="popup" role="status" aria-live="polite">
+  <div class="popup" class:inline role="status" aria-live="polite">
     {#if update.state === "available"}
       <div class="head">
         <span class="icon"><Download size={16} /></span>
@@ -114,6 +126,14 @@
     border-radius: var(--radius-lg);
     background: color-mix(in srgb, var(--accent) 9%, var(--surface));
     box-shadow: var(--shadow-lg, 0 8px 24px rgb(0 0 0 / 0.25));
+  }
+
+  /* The overlay: a card in the column under the header, not floating over the tab bar. */
+  .popup.inline {
+    position: static;
+    width: auto;
+    margin: var(--space-2) var(--space-3) 0;
+    box-shadow: var(--card-shadow);
   }
 
   .head {
