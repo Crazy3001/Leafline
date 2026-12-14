@@ -107,7 +107,16 @@
     min-width: 0;
   }
 
+  /* A pinned window keeps the kinds on one line, sliding sideways, so the search stays near the top. */
   .modes.pinned {
-    margin: 0 0 var(--space-2);
+    margin: 0 calc(-1 * var(--space-3)) var(--space-2);
+    padding: 0 var(--space-3);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .modes.pinned :global(.seg) {
+    flex: none;
+    flex-wrap: nowrap;
   }
 </style>
