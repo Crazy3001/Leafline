@@ -1122,6 +1122,18 @@ mod records {
                 };
                 reply_result(service::records::map_heat(host, map, character))
             }
+            "session_heat" => {
+                #[derive(serde::Deserialize)]
+                #[serde(rename_all = "camelCase")]
+                struct Args {
+                id: i64,
+                }
+                let Args { id } = match parse(args) {
+                    Ok(args) => args,
+                    Err(err) => return Some(Err(err)),
+                };
+                reply_result(service::records::session_heat(host, id))
+            }
             "heat_spots" => {
                 #[derive(serde::Deserialize)]
                 #[serde(rename_all = "camelCase")]

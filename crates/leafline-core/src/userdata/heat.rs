@@ -57,6 +57,45 @@ impl UserData {
             whole: heat::whole_map(&cells),
         })
     }
+
+    /// Where one saved session's time went, a map each, the map with the most time first. Empty
+    /// for a session saved before Leafline kept heat, or one whose minimap dot was never placed.
+    pub fn session_heat(&self, id: i64) -> Result<Vec<MapHeat>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT map, x, y, seconds, exp, kills, mesos, percent FROM session_heat
+             WHERE session_id = ?1 ORDER BY map",
+        )?;
+        let cells = stmt
+            .query_map([id], |row| {
+                Ok(HeatCell {
+                    map: row.get(0)?,
+                    x: row.get(1)?,
+                    y: row.get(2)?,
+                    seconds: row.get(3)?,
+                    exp: row.get(4)?,
+                    kills: row.get::<_, i64>(5)? as u64,
+                    mesos: row.get(6)?,
+                    percent: row.get(7)?,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut maps: Vec<MapHeat> = Vec::new();
+        for chunk in cells.chunk_by(|a, b| a.map == b.map) {
+            let whole = heat::whole_map(chunk);
+            if whole.is_none() {
+                continue;
+            }
+            maps.push(MapHeat {
+                map: chunk[0].map.clone(),
+                sessions: 1,
+                areas: heat::hot_areas(chunk),
+                whole,
+            });
+        }
+        let seconds = |m: &MapHeat| m.whole.as_ref().map_or(0.0, |w| w.seconds);
+        maps.sort_by(|a, b| seconds(b).total_cmp(&seconds(a)));
+        Ok(maps)
+    }
 }
 
 /// Writes a session's heat cells to the row `id`, replacing what was there.
@@ -150,6 +189,23 @@ mod tests {
         );
         assert_eq!(heat.areas.len(), 1);
         assert!(!heat.areas[0].enough);
+    }
+
+    #[test]
+    fn one_sessions_heat_comes_a_map_each_busiest_first() {
+        let mut db = UserData::open_in_memory().unwrap();
+        let mut other = cell(5, 900.0, 100);
+        other.map = "Test Road : Hill".into();
+        let id = db
+            .save_session(&summary(vec![cell(3, 500.0, 5000), other]), "", 1)
+            .unwrap();
+        db.save_session(&summary(vec![cell(3, 200.0, 2100)]), "", 2)
+            .unwrap();
+        let maps = db.session_heat(id).unwrap();
+        assert_eq!(maps.len(), 2);
+        assert_eq!(maps[0].map, "Test Road : Hill");
+        assert_eq!(maps[1].whole.as_ref().unwrap().seconds, 500.0, "another session's time stays out");
+        assert!(db.session_heat(id + 10).unwrap().is_empty());
     }
 
     #[test]

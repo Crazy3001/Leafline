@@ -14,6 +14,7 @@
   import MapRecords from "./MapRecords.svelte";
   import PotionCosts from "./PotionCosts.svelte";
   import LootLog from "./LootLog.svelte";
+  import SessionHeat from "./map/SessionHeat.svelte";
   import { lootPerHour } from "$lib/loot.svelte";
   import { netMesosPerHour } from "$lib/potions.svelte";
   import ShareDialog from "./ShareDialog.svelte";
@@ -500,11 +501,22 @@
                   lootPerHour={s.loot ? lootPerHour(s.loot.items, s.loot.seconds) : null}
                 />
               </div>
-              {#if s.loot}
-                <div class="panel">
+              <div class="panel">
+                {#if s.loot}
                   <LootLog loot={s.loot} collapsible={false} />
-                </div>
-              {/if}
+                {:else}
+                  <h3>Drops</h3>
+                  <p class="quiet">
+                    No pickups logged for this session. Leafline counts what you pick up while the game's Pickup Log is on screen{sessionDropRows.length
+                      ? "; the drops you logged by hand are further down."
+                      : "."}
+                  </p>
+                {/if}
+              </div>
+
+              <div class="panel">
+                <SessionHeat session={s.id} />
+              </div>
 
               <div class="panel chart">
                 <div class="list-head">

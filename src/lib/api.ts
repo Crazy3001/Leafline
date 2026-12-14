@@ -369,6 +369,8 @@ export interface Backend {
   sessionTimeline(id: number): Promise<SessionTimeline>;
   /** Where on a map (`Street : Name`) the player stood, as hot areas; one character's or, with null, everyone's. */
   mapHeat(map: string, character: string | null): Promise<MapHeat>;
+  /** Where one saved session's time went, a map each, the busiest first; empty for older sessions. */
+  sessionHeat(id: number): Promise<MapHeat[]>;
   /** The heat zones kept as named spots on a map (`Street : Name`). */
   heatSpots(map: string): Promise<KeptSpot[]>;
   /** Replaces a map's kept spots; gives back what was saved. */

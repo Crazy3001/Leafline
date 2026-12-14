@@ -224,6 +224,7 @@ pub fn run() {
             generated::builds::crafting_recipes,
             generated::records::session_timeline,
             generated::records::map_heat,
+            generated::records::session_heat,
             generated::records::heat_spots,
             generated::records::set_heat_spots,
             records::show_training,

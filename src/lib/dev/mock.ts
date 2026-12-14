@@ -1150,6 +1150,12 @@ export const mockBackend: Backend = {
   ],
   sessionTimeline: async (id) => sampleTimelines.get(id) ?? { points: [], events: [] },
   mapHeat: async (map) => sampleHeat(map),
+  // Every fourth session plays one saved before heat was kept, for the empty state.
+  sessionHeat: async (id) => {
+    const session = savedSessions.find((s) => s.id === id);
+    if (!session || id % 4 === 0) return [];
+    return session.maps.slice(0, 2).map((m) => ({ ...sampleHeat(m.map), sessions: 1 }));
+  },
   heatSpots: async (map) => structuredClone(keptSpots.get(map) ?? []),
   setHeatSpots: async (map, spots) => {
     keptSpots.set(map, structuredClone(spots));

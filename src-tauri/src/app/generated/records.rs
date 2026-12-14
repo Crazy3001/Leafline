@@ -152,6 +152,11 @@ pub fn map_heat(app: AppHandle, map: String, character: Option<String>) -> Resul
 }
 
 #[tauri::command]
+pub fn session_heat(app: AppHandle, id: i64) -> Result<Vec<MapHeat>> {
+    service::records::session_heat(&AppHost(app), id)
+}
+
+#[tauri::command]
 pub fn heat_spots(app: AppHandle, map: String) -> Result<Vec<KeptSpot>> {
     service::records::heat_spots(&AppHost(app), map)
 }
