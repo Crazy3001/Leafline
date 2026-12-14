@@ -458,6 +458,12 @@ pub fn map_heat(h: &dyn Host, map: String, character: Option<String>) -> Result<
         .with(|db| db.map_heat(&map, character.as_deref()))
 }
 
+/// Where one saved session's time went, a map each, the busiest map first. Read from the
+/// player's own minimap; it never leaves this PC.
+pub fn session_heat(h: &dyn Host, id: i64) -> Result<Vec<MapHeat>> {
+    h.records().with(|db| db.session_heat(id))
+}
+
 /// The heat zones the player kept together as named spots on a map (`Street : Name`).
 pub fn heat_spots(h: &dyn Host, map: String) -> Result<Vec<KeptSpot>> {
     h.records().with(|db| db.heat_spots(&map))
