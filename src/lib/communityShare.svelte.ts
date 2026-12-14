@@ -1,7 +1,7 @@
 // Community drop lists, the player's side: the opt-in, sign-in, the session upload and its queue,
 // monster reports, and the public totals the pages show. Shared by the program and the website.
 //
-// Privacy (CLAUDE.md hard rule): sharing is off until the player turns it on. What a shared session
+// Privacy rule: sharing is off until the player turns it on. What a shared session
 // carries is listed, field by field, in communityWording.ts, which the toggle, the offer and the
 // Privacy page all show: map, items and counts from pickups made soon after a kill on that map
 // (LootSummary.afterKill), kills, and per map the training rates (active minutes, EXP from kills,

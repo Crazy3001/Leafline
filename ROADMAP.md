@@ -44,7 +44,6 @@ sends input, and stays free.
 - More NPC rides in routes, with their fares
 
 **Timers and alerts**
-- Timers you start yourself, for bosses and buffs
 - Field boss timers by channel, with respawn times you can correct
 - Level-up and rare-drop alerts, plus a daily and weekly summary
 
@@ -65,7 +64,6 @@ sends input, and stays free.
 - Town citizenship
 - Map rankings and records built from many players' training, only if you choose to share, and
   never with your name unless you add it
-- Community drop rates built from players' own kills, the same way
 - Market prices and spotting underpriced listings, if a source agrees to it
 - Showing what your gear is worth
 - Notes on what an item sells for, kept on your PC
@@ -82,4 +80,4 @@ sends input, and stays free.
   other players on the map, or EXP stopping
 - Reading chat
 - Reading game memory, files or network traffic
-- Ads, paid features or accounts
+- Ads or paid features, or an account you must have

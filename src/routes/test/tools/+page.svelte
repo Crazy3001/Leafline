@@ -155,13 +155,13 @@
       <li>Here: Show the pattern, then Check it with the program's capture. Every number should be 0.</li>
       <li>
         On the test page: Share a window… and pick “Leafline capture test pattern”. Leave it uncovered for a few
-        seconds, then Copy results and send them to Claude.
+        seconds, then Copy results and keep them with the test notes.
       </li>
       <li>If you have time, do the same in another browser (Chrome, Edge, Firefox).</li>
     </ol>
     <h3>B. Real game (about 15 minutes)</h3>
     <ol>
-      <li>Log in on the alt. Live reading can stay on.</li>
+      <li>Log in on a test account, not your main. Live reading can stay on.</li>
       <li>Here: pick the folder, 2 a second, Start saving.</li>
       <li>
         Test page: Share a window… and pick the MapleStory window. Pick the same folder (allow the browser to edit it), 2 a
@@ -178,8 +178,8 @@
         a few times.
       </li>
       <li>
-        Stop saving on both, then Compare the frames here. It takes a few minutes. Send Claude the table, or the
-        report file from the folder. The frames stay in the folder; delete them when we are done.
+        Stop saving on both, then Compare the frames here. It takes a few minutes. Keep the table, or the report
+        file from the folder. The frames stay in the folder; delete them when you are done.
       </li>
     </ol>
     <h3>C. Endurance (15 minutes)</h3>
@@ -190,7 +190,7 @@
       </li>
       <li>Endurance › Start. Click into the game and play normally for 15 minutes.</li>
       <li>Notice whether the game stutters or slows down at any point, and roughly when.</li>
-      <li>Come back to the test page, Stop, then Copy the log and send it to Claude with your notes.</li>
+      <li>Come back to the test page, Stop, then Copy the log and keep it with your notes.</li>
     </ol>
     <h3>Pass bar</h3>
     <ol>

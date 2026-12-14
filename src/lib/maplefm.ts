@@ -1,6 +1,6 @@
-// Links to Club FM (maplefm.gg), a player-run Free Market price board, in the form its maker, Maya,
-// asked for on 2026-12-05: every link carries `ref=leafline`. Her permission covers links the
-// player opens, and her logo with credit. Its prices stay on the site: nothing may be pulled from
+// Links to Club FM (maplefm.gg), a player-run Free Market price board, in the form its maker
+// asked for: every link carries `ref=leafline`. The permission covers links the player opens,
+// and the site's logo with credit. Its prices stay on the site: nothing may be pulled from
 // it automatically, so Leafline only builds addresses and never fetches anything from it.
 
 const SITE = "https://maplefm.gg/";
