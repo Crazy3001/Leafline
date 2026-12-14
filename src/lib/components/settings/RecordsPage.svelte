@@ -14,6 +14,9 @@
   import { tip } from "$lib/tip.svelte";
   import type { RecordsSummary } from "$lib/types";
   import Button from "$lib/ui/Button.svelte";
+  import AccountDialog from "$lib/components/desk/AccountDialog.svelte";
+  import { accountLine } from "$lib/accountBackup.svelte";
+  import { community } from "$lib/communityShare.svelte";
 
   import SettingGroup from "./SettingGroup.svelte";
   import SettingRow from "./SettingRow.svelte";
@@ -28,6 +31,7 @@
   let recordsBusy = $state(false);
   let showBackups = $state(false);
   /** When this browser last saved a records file (the website keeps its records in the browser). */
+  let accountOpen = $state(false);
   let savedAt = $state(isWeb ? recordsSavedAt() : null);
   /** Whether the browser has promised not to clear the site's storage on its own. */
   let persisted = $state<boolean | null>(null);
@@ -123,6 +127,18 @@
     </p>
   </div>
 {/if}
+
+{#if accountOpen}<AccountDialog onclose={() => (accountOpen = false)} />{/if}
+
+<SettingGroup title="Leafline account">
+  <SettingRow
+    title={community.token ? accountLine() : "Account backup"}
+    help={`Keeps an encrypted copy of your records on your account, to pick up on the ${isWeb ? "Windows program" : "website"} or another computer.`}
+    detail="Sign in with Discord or Google, then choose a passphrase only you know. Nobody can read the copy or reset the passphrase. Backs up every few minutes."
+  >
+    <Button variant={community.token ? "secondary" : "primary"} onclick={() => (accountOpen = true)}>{community.token ? "Account" : "Sign in"}</Button>
+  </SettingRow>
+</SettingGroup>
 
 <SettingGroup title="Records file">
   <SettingRow

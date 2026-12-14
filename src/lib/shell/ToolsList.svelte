@@ -1,11 +1,14 @@
 <script lang="ts" module>
-  export type WindowAction = "desk" | "compact" | "frame" | "misread" | "settings" | "hide";
+  export type WindowAction = "account" | "compact" | "frame" | "misread" | "hide";
 </script>
 
 <script lang="ts">
   // The Tools list: everything that isn't a tab, as a grid of named tiles, and the window's own
   // controls under it, with the light/dark switch. Search finds the same tools by name.
-  import { Bug, Camera, EyeOff, Minimize2, Moon, Sun } from "@lucide/svelte";
+  import { Bug, Camera, CircleUserRound, CloudCheck, EyeOff, Minimize2, Moon, Sun } from "@lucide/svelte";
+
+  import { account, accountLine } from "$lib/accountBackup.svelte";
+  import { community } from "$lib/communityShare.svelte";
 
   import { can } from "$lib/platform";
   import { changeSettings, hotkey } from "$lib/settings.svelte";
@@ -36,6 +39,16 @@
 </script>
 
 <div class="tools">
+  <!-- The account first: signing in is how records reach the website and another PC, and it is
+       easy to miss anywhere else. -->
+  <button class="tile account" class:due={account.phase === "locked" || account.phase === "behind" || account.phase === "off"} onclick={() => onwindow("account")}>
+    <span class="glyph">{#if community.token}<CloudCheck size={18} />{:else}<CircleUserRound size={18} />{/if}</span>
+    <span class="words">
+      <span class="title">{community.token ? "Leafline account" : "Sign in to back up your records"}</span>
+      <span class="line">{community.token ? accountLine() : "An encrypted copy on your account, to use on the website or another PC"}</span>
+    </span>
+  </button>
+
   <ul class="grid">
     {#each TOOLS as tool (tool.id)}
       {@const Icon = tool.icon}
@@ -119,6 +132,15 @@
   .win:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 1px;
+  }
+
+  .account {
+    margin-bottom: var(--space-2);
+  }
+
+  /* Waiting on the player: a passphrase to type, a copy to choose, or no backup yet. */
+  .account.due {
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
   }
 
   .glyph {

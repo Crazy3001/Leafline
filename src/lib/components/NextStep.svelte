@@ -760,9 +760,9 @@
   }
 
   /*
-   * Outside the compact HUD each bar is a card of its own under the header. The trip's card is
-   * filled with the accent while there is a way to go, so the next step is the boldest thing in
-   * the window; with no known way it falls back to a plain card with a warning edge.
+   * Outside the compact HUD each bar is a card of its own under the header. The trip's card has
+   * an accent edge and turn circle while there is a way to go, calm enough to sit over the game;
+   * with no known way it falls back to a plain card with a warning edge.
    */
   .bar:not(.hud) {
     margin: 0 var(--space-3) var(--space-2);
@@ -786,20 +786,24 @@
   }
 
   .go {
-    border-color: var(--tile-border);
-    background: var(--accent);
-    box-shadow: var(--go-shadow);
-    color: var(--accent-ink);
+    border-color: color-mix(in srgb, var(--accent) 28%, var(--line));
+    border-left: 3px solid var(--accent);
+    background: color-mix(in srgb, var(--accent) 6%, var(--surface));
   }
 
+  /* The turn is the one bright shape: a filled circle the eye finds over the game. */
   .go .turn,
   .go .turn.ride {
     width: 40px;
     height: 40px;
     border: 0;
     border-radius: 50%;
-    background: var(--accent-ink);
-    color: var(--accent);
+    background: var(--accent);
+    color: var(--accent-ink);
+  }
+
+  .go .turn.ride {
+    background: var(--travel);
   }
 
   .go .head {
@@ -807,29 +811,16 @@
     justify-content: flex-start;
     gap: var(--space-1);
     margin-bottom: var(--space-0-5);
-    color: var(--accent-sub);
-    font-weight: var(--weight-strong);
   }
 
   .go .head .label {
+    color: var(--accent-text);
     font-family: var(--font-sans);
     font-weight: var(--weight-strong);
   }
 
   .go .head .faint::before {
     content: "· ";
-  }
-
-  .go .head .label,
-  .go .head .faint,
-  .go .next .label,
-  .go .next .faint,
-  .go .next .arrow,
-  .go .next .hidden-hint,
-  .go .rest,
-  .go .rest .faint,
-  .go .rest .warn {
-    color: var(--accent-sub);
   }
 
   .go .next {
@@ -839,23 +830,9 @@
     line-height: 20px;
   }
 
-  .go .next .verb,
-  .go .next .map,
-  .go .next .ride,
-  .go .next :global(.ref),
-  .go .rest :global(.ref) {
-    color: var(--accent-ink);
-  }
-
   .go .rest {
     margin-top: var(--space-0-5);
     font-size: var(--text-xs);
-  }
-
-  .go .rest :global(.ref) {
-    text-decoration: underline;
-    text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
-    text-underline-offset: 2px;
   }
 
   .go .progress {
@@ -863,69 +840,9 @@
     margin-top: var(--space-1-5);
   }
 
-  .go .progress span {
+  .go .progress span,
+  .go .progress.whole {
     height: 4px;
     border-radius: 2px;
-    background: color-mix(in srgb, var(--accent-ink) 22%, transparent);
-  }
-
-  .go .progress .done {
-    background: color-mix(in srgb, var(--accent-ink) 48%, transparent);
-  }
-
-  .go .progress .now,
-  .go .progress.whole .fill {
-    background: var(--accent-ink);
-  }
-
-  .go .progress.whole {
-    border-radius: 2px;
-    background: color-mix(in srgb, var(--accent-ink) 22%, transparent);
-  }
-
-  .go .tool {
-    border-color: color-mix(in srgb, var(--accent-ink) 38%, transparent);
-    background: color-mix(in srgb, var(--accent-ink) 8%, transparent);
-    color: var(--accent-ink);
-  }
-
-  .go .tool:hover,
-  .go .tool:focus-visible {
-    border-color: var(--accent-ink);
-    color: var(--accent-ink);
-  }
-
-  .go .tool.lit,
-  .go .tool.square.lit {
-    color: var(--accent-ink);
-    font-weight: var(--weight-strong);
-  }
-
-  .go .tool.open {
-    border-color: var(--accent-ink);
-    background: var(--accent-ink);
-    color: var(--accent);
-  }
-
-  .go .chev {
-    color: inherit;
-  }
-
-  /* What a tool opens is a small card on the fill, in the window's usual colours. */
-  .go .drawer {
-    border: var(--line-w) solid var(--tile-border);
-    border-radius: var(--radius);
-    background: var(--surface);
-    color: var(--text);
-  }
-
-  .go > .close {
-    color: var(--accent-sub);
-  }
-
-  .go > .close:hover,
-  .go > .close:focus-visible {
-    background: color-mix(in srgb, var(--accent-ink) 14%, transparent);
-    color: var(--accent-ink);
   }
 </style>
